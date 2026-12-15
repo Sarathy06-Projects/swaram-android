@@ -88,6 +88,10 @@ describe("language capability registry and Deepgram parameter builder", () => {
     expect(taUrl.searchParams.getAll("keyterm")).toEqual(["Svaram", "Ananya Krishnan"]);
     expect(taUrl.searchParams.get("redact_usage")).toBe("true");
     expect(bilingualTa.language).toBe("ta");
+    expect(bilingualTa.allowedLanguages).toEqual(["ta", "en"]);
+    const strictTaUrl = new URL(bilingualTa.fallbackUploadUrl!);
+    expect(strictTaUrl.searchParams.get("language")).toBe("ta");
+    expect(strictTaUrl.searchParams.getAll("language_hint")).toEqual([]);
 
     const monoTa = buildDeepgramUploadConfig({
       recognitionMode: "fixed",
@@ -97,6 +101,8 @@ describe("language capability registry and Deepgram parameter builder", () => {
     });
     const monoUrl = new URL(monoTa.uploadUrl);
     expect(monoUrl.searchParams.get("language")).toBe("ta");
+    expect(monoTa.fallbackUploadUrl).toBeNull();
+    expect(monoTa.allowedLanguages).toEqual(["ta"]);
     expect(monoUrl.searchParams.get("smart_format")).toBeNull();
     expect(monoUrl.searchParams.get("punctuate")).toBe("false");
 

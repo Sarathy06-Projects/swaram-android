@@ -165,6 +165,8 @@ export async function authorizeTranscriptionJob(
   return {
     jobId: job.id,
     uploadUrl: uploadConfig.uploadUrl,
+    fallbackUploadUrl: uploadConfig.fallbackUploadUrl ?? null,
+    allowedLanguages: uploadConfig.allowedLanguages,
     accessToken: grant.accessToken,
     expiresIn: grant.expiresIn,
     maxDurationSeconds: maxAuthorizedSeconds,

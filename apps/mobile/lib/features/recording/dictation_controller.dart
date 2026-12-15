@@ -445,6 +445,10 @@ class DictationController extends StateNotifier<DictationState> {
 
       jobId = authData['jobId'] as String;
       final uploadUrl = authData['uploadUrl'] as String;
+      final fallbackUploadUrl = authData['fallbackUploadUrl'] as String?;
+      final allowedLanguages = ((authData['allowedLanguages'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(growable: false);
       final accessToken = authData['accessToken'] as String;
 
       if (mounted) {
@@ -458,6 +462,8 @@ class DictationController extends StateNotifier<DictationState> {
         uploadUrl: uploadUrl,
         accessToken: accessToken,
         filePath: filePath,
+        fallbackUploadUrl: fallbackUploadUrl,
+        allowedLanguages: allowedLanguages,
       );
 
       if (mounted) {

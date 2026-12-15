@@ -174,6 +174,8 @@ class _FakeDeepgramUploadService extends DeepgramUploadService {
     required String uploadUrl,
     required String accessToken,
     required String filePath,
+    String? fallbackUploadUrl,
+    List<String> allowedLanguages = const [],
   }) async {
     return nextResponse;
   }
@@ -261,6 +263,41 @@ void main() {
       );
       expect(urSpec['language'], 'ur');
       expect(urSpec['languageHints'], isEmpty);
+    });
+
+    test('flags cross-language drift such as Telugu when Tamil + English is configured', () {
+      expect(
+        responseHasDisallowedLanguage(
+          transcript: 'తెలుగు text',
+          detectedLanguages: ['te'],
+          allowedLanguages: ['ta', 'en'],
+        ),
+        isTrue,
+      );
+      expect(
+        responseHasDisallowedLanguage(
+          transcript: 'హలో మీటింగ్ ఉంది',
+          detectedLanguages: ['ta'],
+          allowedLanguages: ['ta', 'en'],
+        ),
+        isTrue,
+      );
+      expect(
+        responseHasDisallowedLanguage(
+          transcript: 'நாளைக்கு office meeting இருக்கு.',
+          detectedLanguages: ['ta', 'en'],
+          allowedLanguages: ['ta', 'en'],
+        ),
+        isFalse,
+      );
+      expect(
+        responseHasDisallowedLanguage(
+          transcript: 'Meeting tomorrow at 10 AM.',
+          detectedLanguages: ['en'],
+          allowedLanguages: ['ta', 'en'],
+        ),
+        isFalse,
+      );
     });
   });
 
@@ -780,6 +817,7 @@ void main() {
       await tester.tap(find.byKey(const Key('switch_multilingual_mode')));
       await tester.pumpAndSettle();
       expect(api.patchBodies.last['recognitionMode'], 'fixed');
+      expect(find.textContaining('+ English only.'), findsOneWidget);
 
       // Active recording banner appears
       bridge.emit({'type': 'started', 'maxDurationSeconds': 120});

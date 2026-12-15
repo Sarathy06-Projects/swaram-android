@@ -230,4 +230,36 @@ class SvaramNativeLogicTest {
         assertEquals("BE", NativeSessionStore.compactOverlayBadgeFor("fixed", "nl-BE"))
         assertEquals("UR", NativeSessionStore.compactOverlayBadgeFor("fixed", "ur"))
     }
+
+    @Test
+    fun flagsTeluguDriftWhenFixedModeIsTamilPlusEnglish() {
+        assertTrue(
+            OutputScriptFormatter.hasDisallowedLanguageOrScript(
+                transcript = "హలో మీటింగ్ ఉంది",
+                detectedLanguages = listOf("te"),
+                allowedLanguages = listOf("ta", "en"),
+            ),
+        )
+        assertTrue(
+            OutputScriptFormatter.hasDisallowedLanguageOrScript(
+                transcript = "మీటింగ్",
+                detectedLanguages = listOf("ta"),
+                allowedLanguages = listOf("ta", "en"),
+            ),
+        )
+        assertFalse(
+            OutputScriptFormatter.hasDisallowedLanguageOrScript(
+                transcript = "நாளைக்கு office meeting இருக்கு.",
+                detectedLanguages = listOf("ta", "en"),
+                allowedLanguages = listOf("ta", "en"),
+            ),
+        )
+        assertFalse(
+            OutputScriptFormatter.hasDisallowedLanguageOrScript(
+                transcript = "Tomorrow morning at 10 AM.",
+                detectedLanguages = listOf("en"),
+                allowedLanguages = listOf("ta", "en"),
+            ),
+        )
+    }
 }

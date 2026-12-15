@@ -350,9 +350,11 @@ class LanguagePreferencesController
     if (enabled) {
       await selectAutoMode();
     } else {
-      final fallback = state.preferredLanguageHints.isNotEmpty
-          ? state.preferredLanguageHints.first
-          : state.lastFixedLanguage;
+      final fallback = state.preferredLanguageHints.contains(state.lastFixedLanguage)
+          ? state.lastFixedLanguage
+          : (state.preferredLanguageHints.isNotEmpty
+              ? state.preferredLanguageHints.first
+              : state.lastFixedLanguage);
       await selectFixedLanguage(fallback);
     }
   }

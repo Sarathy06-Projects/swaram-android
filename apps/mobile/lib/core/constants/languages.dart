@@ -516,3 +516,69 @@ String formatSpeechSummaryLine({
       : '${cap.nativeName} (Native)';
   return '${cap.englishName} · $styleLabel';
 }
+
+const List<({int start, int end, List<String> langs})> _kScriptGuards = [
+  (start: 0x0900, end: 0x097F, langs: ['hi', 'mr', 'ne', 'kok', 'brx', 'ks', 'sd']),
+  (start: 0x0980, end: 0x09FF, langs: ['bn', 'as']),
+  (start: 0x0A00, end: 0x0A7F, langs: ['pa']),
+  (start: 0x0A80, end: 0x0AFF, langs: ['gu']),
+  (start: 0x0B00, end: 0x0B7F, langs: ['or']),
+  (start: 0x0B80, end: 0x0BFF, langs: ['ta']),
+  (start: 0x0C00, end: 0x0C7F, langs: ['te']),
+  (start: 0x0C80, end: 0x0CFF, langs: ['kn']),
+  (start: 0x0D00, end: 0x0D7F, langs: ['ml']),
+  (start: 0x0D80, end: 0x0DFF, langs: ['si']),
+  (start: 0x0600, end: 0x06FF, langs: ['ar', 'fa', 'ur', 'ps', 'ckb', 'sd', 'ug', 'ks']),
+  (start: 0x0590, end: 0x05FF, langs: ['he']),
+  (start: 0x0E00, end: 0x0E7F, langs: ['th']),
+  (
+    start: 0x0400,
+    end: 0x04FF,
+    langs: ['ru', 'uk', 'be', 'bg', 'sr', 'mk', 'kk', 'ky', 'mn', 'ab', 'ady', 'kbd', 'mhr'],
+  ),
+  (start: 0x0370, end: 0x03FF, langs: ['el']),
+  (start: 0xAC00, end: 0xD7AF, langs: ['ko']),
+  (start: 0x3040, end: 0x30FF, langs: ['ja']),
+  (start: 0x4E00, end: 0x9FFF, langs: ['zh', 'zh-HK', 'zh-TW', 'ja']),
+  (start: 0x1200, end: 0x137F, langs: ['am']),
+  (start: 0x0530, end: 0x058F, langs: ['hy']),
+  (start: 0x10A0, end: 0x10FF, langs: ['ka']),
+];
+
+/// Returns `true` when Deepgram's multilingual decoder drifted into a language
+/// or non-Latin script outside [allowedLanguages] (e.g. Telugu when fixed mode
+/// is configured for Tamil + English only).
+bool responseHasDisallowedLanguage({
+  required String transcript,
+  required List<String> detectedLanguages,
+  required List<String> allowedLanguages,
+}) {
+  if (allowedLanguages.isEmpty) return false;
+  final allowed = <String>{};
+  for (final code in allowedLanguages) {
+    final canonical = findSpeechLanguage(code)?.code ?? code.trim().toLowerCase();
+    if (canonical.isNotEmpty) allowed.add(canonical);
+  }
+  if (allowed.isEmpty) return false;
+
+  for (final raw in detectedLanguages) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    final canonical = findSpeechLanguage(trimmed)?.code ?? trimmed.toLowerCase();
+    if (!allowed.contains(canonical)) {
+      return true;
+    }
+  }
+
+  for (final rune in transcript.runes) {
+    for (final guard in _kScriptGuards) {
+      if (rune >= guard.start && rune <= guard.end) {
+        if (!guard.langs.any(allowed.contains)) {
+          return true;
+        }
+        break;
+      }
+    }
+  }
+  return false;
+}

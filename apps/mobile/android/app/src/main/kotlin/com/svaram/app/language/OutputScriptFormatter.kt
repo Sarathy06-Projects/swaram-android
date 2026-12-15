@@ -458,4 +458,79 @@ object OutputScriptFormatter {
             match.groupValues[1] + match.groupValues[2].uppercase()
         }
     }
+
+    private data class ScriptGuard(val start: Int, val end: Int, val langs: Set<String>)
+
+    private val scriptGuards = listOf(
+        ScriptGuard(0x0900, 0x097F, setOf("hi", "mr", "ne", "kok", "brx", "ks", "sd")),
+        ScriptGuard(0x0980, 0x09FF, setOf("bn", "as")),
+        ScriptGuard(0x0A00, 0x0A7F, setOf("pa")),
+        ScriptGuard(0x0A80, 0x0AFF, setOf("gu")),
+        ScriptGuard(0x0B00, 0x0B7F, setOf("or")),
+        ScriptGuard(0x0B80, 0x0BFF, setOf("ta")),
+        ScriptGuard(0x0C00, 0x0C7F, setOf("te")),
+        ScriptGuard(0x0C80, 0x0CFF, setOf("kn")),
+        ScriptGuard(0x0D00, 0x0D7F, setOf("ml")),
+        ScriptGuard(0x0D80, 0x0DFF, setOf("si")),
+        ScriptGuard(0x0600, 0x06FF, setOf("ar", "fa", "ur", "ps", "ckb", "sd", "ug", "ks")),
+        ScriptGuard(0x0590, 0x05FF, setOf("he")),
+        ScriptGuard(0x0E00, 0x0E7F, setOf("th")),
+        ScriptGuard(
+            0x0400,
+            0x04FF,
+            setOf("ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "mn", "ab", "ady", "kbd", "mhr"),
+        ),
+        ScriptGuard(0x0370, 0x03FF, setOf("el")),
+        ScriptGuard(0xAC00, 0xD7AF, setOf("ko")),
+        ScriptGuard(0x3040, 0x30FF, setOf("ja")),
+        ScriptGuard(0x4E00, 0x9FFF, setOf("zh", "zh-hk", "zh-tw", "ja")),
+        ScriptGuard(0x1200, 0x137F, setOf("am")),
+        ScriptGuard(0x0530, 0x058F, setOf("hy")),
+        ScriptGuard(0x10A0, 0x10FF, setOf("ka")),
+    )
+
+    private fun normalizeCode(raw: String): String {
+        val lower = raw.trim().lowercase()
+        return when (lower) {
+            "zh-hk", "zh-tw", "nl-be" -> lower
+            "zh-cn", "zh-hans" -> "zh"
+            "zh-hant" -> "zh-tw"
+            else -> lower.substringBefore('-')
+        }
+    }
+
+    /**
+     * Returns true when Deepgram's multilingual response drifted into a language
+     * or script outside [allowedLanguages] (e.g. Telugu when Tamil + English is configured).
+     */
+    fun hasDisallowedLanguageOrScript(
+        transcript: String,
+        detectedLanguages: List<String>,
+        allowedLanguages: List<String>,
+    ): Boolean {
+        if (allowedLanguages.isEmpty()) return false
+        val allowed = allowedLanguages.map { normalizeCode(it) }.filter { it.isNotEmpty() }.toSet()
+        if (allowed.isEmpty()) return false
+
+        for (raw in detectedLanguages) {
+            if (raw.isBlank()) continue
+            val norm = normalizeCode(raw)
+            if (norm !in allowed) return true
+        }
+
+        var idx = 0
+        while (idx < transcript.length) {
+            val cp = transcript.codePointAt(idx)
+            idx += Character.charCount(cp)
+            for (guard in scriptGuards) {
+                if (cp in guard.start..guard.end) {
+                    if (guard.langs.none { it in allowed }) {
+                        return true
+                    }
+                    break
+                }
+            }
+        }
+        return false
+    }
 }

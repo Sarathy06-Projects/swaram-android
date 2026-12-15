@@ -18,6 +18,8 @@ data class NativeAuthGrant(
     val sessionToken: String = "",
     val jobId: String = "",
     val uploadUrl: String = "",
+    val fallbackUploadUrl: String = "",
+    val allowedLanguages: List<String> = emptyList(),
     val accessToken: String = "",
     val errorCode: String? = null,
     val errorMessage: String? = null,
@@ -96,6 +98,16 @@ object NativeTranscriptionClient {
 
         val jobId = authRes.json?.optString("jobId").orEmpty()
         val uploadUrl = authRes.json?.optString("uploadUrl").orEmpty()
+        val fallbackUploadUrl = authRes.json?.optString("fallbackUploadUrl").orEmpty()
+            .let { if (it == "null") "" else it }
+        val allowedArr = authRes.json?.optJSONArray("allowedLanguages")
+        val allowedList = mutableListOf<String>()
+        if (allowedArr != null) {
+            for (i in 0 until allowedArr.length()) {
+                val c = allowedArr.optString(i).trim()
+                if (c.isNotEmpty()) allowedList.add(c)
+            }
+        }
         val dgAccessToken = authRes.json?.optString("accessToken").orEmpty()
         if (jobId.isEmpty() || uploadUrl.isEmpty() || dgAccessToken.isEmpty()) {
             return NativeAuthGrant(
@@ -113,6 +125,8 @@ object NativeTranscriptionClient {
             sessionToken = sessionToken,
             jobId = jobId,
             uploadUrl = uploadUrl,
+            fallbackUploadUrl = fallbackUploadUrl,
+            allowedLanguages = allowedList,
             accessToken = dgAccessToken,
         )
     }
@@ -200,22 +214,71 @@ object NativeTranscriptionClient {
             }
 
             val metadata = dgRes.json.optJSONObject("metadata")
-            val requestId = metadata?.optString("request_id").orEmpty().ifEmpty { null }
-            val dgDuration = metadata?.optDouble("duration", estimatedSec.toDouble()) ?: estimatedSec.toDouble()
+            var requestId = metadata?.optString("request_id").orEmpty().ifEmpty { null }
+            var dgDuration = metadata?.optDouble("duration", estimatedSec.toDouble()) ?: estimatedSec.toDouble()
 
             val channels = dgRes.json.optJSONObject("results")?.optJSONArray("channels")
             val firstChannel = if (channels != null && channels.length() > 0) channels.optJSONObject(0) else null
             val alternatives = firstChannel?.optJSONArray("alternatives")
             val firstAlt = if (alternatives != null && alternatives.length() > 0) alternatives.optJSONObject(0) else null
 
-            val rawTranscript = firstAlt?.optString("transcript").orEmpty().trim()
-            val detectedLanguages = extractLanguages(firstChannel, firstAlt)
-            val detectedLang = detectedLanguages.firstOrNull()
+            var rawTranscript = firstAlt?.optString("transcript").orEmpty().trim()
+            var detectedLanguages = extractLanguages(firstChannel, firstAlt)
+            var detectedLang = detectedLanguages.firstOrNull()
                 ?: sessionConfig.preferredLanguage
-            val confidence = if (firstAlt != null && firstAlt.has("confidence")) {
+            var confidence = if (firstAlt != null && firstAlt.has("confidence")) {
                 firstAlt.optDouble("confidence")
             } else {
                 null
+            }
+
+            // If fixed bilingual mode (`language + en`) drifted into another language (e.g. Telugu for Tamil),
+            // retry transparently against the strict monolingual `fallbackUploadUrl`.
+            if (grant.fallbackUploadUrl.isNotBlank() &&
+                grant.allowedLanguages.isNotEmpty() &&
+                OutputScriptFormatter.hasDisallowedLanguageOrScript(
+                    rawTranscript,
+                    detectedLanguages,
+                    grant.allowedLanguages,
+                )
+            ) {
+                val strictRes = postBinaryWithRetry(
+                    url = grant.fallbackUploadUrl,
+                    bearerToken = grant.accessToken,
+                    contentType = "audio/wav",
+                    bytes = wavBytes,
+                    timeoutMs = 120_000,
+                )
+                if (strictRes.ok && strictRes.json != null) {
+                    val sMeta = strictRes.json.optJSONObject("metadata")
+                    val sReqId = sMeta?.optString("request_id").orEmpty().ifEmpty { null }
+                    val sDur = sMeta?.optDouble("duration", dgDuration) ?: dgDuration
+                    val sChannels = strictRes.json.optJSONObject("results")?.optJSONArray("channels")
+                    val sFirstCh = if (sChannels != null && sChannels.length() > 0) sChannels.optJSONObject(0) else null
+                    val sAlts = sFirstCh?.optJSONArray("alternatives")
+                    val sFirstAlt = if (sAlts != null && sAlts.length() > 0) sAlts.optJSONObject(0) else null
+
+                    val strictTranscript = sFirstAlt?.optString("transcript").orEmpty().trim()
+                    val strictLangs = extractLanguages(sFirstCh, sFirstAlt)
+                    val primaryNonEn = grant.allowedLanguages.firstOrNull { !it.equals("en", ignoreCase = true) }
+
+                    requestId = sReqId ?: requestId
+                    dgDuration = sDur
+                    rawTranscript = strictTranscript
+                    detectedLang = strictLangs.firstOrNull() ?: primaryNonEn ?: sessionConfig.preferredLanguage
+                    detectedLanguages = if (strictLangs.isNotEmpty()) {
+                        strictLangs
+                    } else if (detectedLang != null) {
+                        listOf(detectedLang)
+                    } else {
+                        emptyList()
+                    }
+                    confidence = if (sFirstAlt != null && sFirstAlt.has("confidence")) {
+                        sFirstAlt.optDouble("confidence")
+                    } else {
+                        confidence
+                    }
+                }
             }
 
             // 3. Apply deterministic Output Script formatting (Native / Romanized)

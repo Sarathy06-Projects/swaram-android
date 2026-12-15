@@ -19,6 +19,8 @@ export interface DeepgramGrantResult {
 
 export interface DeepgramPrerecordedConfig {
   uploadUrl: string;
+  fallbackUploadUrl?: string | null;
+  allowedLanguages: string[];
   model: string;
   recognitionMode: RecognitionMode;
   language: string;
@@ -97,13 +99,36 @@ export async function grantDeepgramTemporaryToken(
   );
 }
 
+function buildBaseListenParams(
+  autoPunctuation: boolean,
+  keyterms: string[],
+): URLSearchParams {
+  const params = new URLSearchParams({
+    model: "nova-3",
+  });
+  if (autoPunctuation) {
+    params.set("smart_format", "true");
+    params.set("numerals", "true");
+  } else {
+    params.set("punctuate", "false");
+  }
+  for (const term of keyterms) {
+    params.append("keyterm", term);
+  }
+  if (keyterms.length > 0) {
+    params.set("redact_usage", "true");
+  }
+  return params;
+}
+
 /**
  * Builds the verified Nova-3 prerecorded upload URL using the centralized capability
  * registry:
  * - Automatic mode: `model=nova-3&language=multi`, appending repeated `language_hint`
  *   only when explicitly configured and supported in Nova-3 multilingual.
- * - Fixed-language mode: `model=nova-3&language=<code>` (e.g. `ml` uses Nova-3
- *   monolingual, never silently falling back to English).
+ * - Fixed-language mode: bilingual `language + English` when enabled, with a strict
+ *   monolingual `fallbackUploadUrl` and `allowedLanguages` so accidental drift into
+ *   other languages (e.g. Tamil misclassified as Telugu) is rejected and retried strictly.
  */
 export function buildDeepgramUploadConfig(options: {
   recognitionMode?: RecognitionMode;
@@ -119,24 +144,8 @@ export function buildDeepgramUploadConfig(options: {
     options.recognitionMode ??
     (!rawLang || rawLang === "multi" ? "auto" : "fixed");
 
-  const params = new URLSearchParams({
-    model: "nova-3",
-  });
-
-  if (options.autoPunctuation) {
-    params.set("smart_format", "true");
-    params.set("numerals", "true");
-  } else {
-    params.set("punctuate", "false");
-  }
-
   const keyterms = sanitizeCustomKeyterms(options.customKeyterms);
-  for (const term of keyterms) {
-    params.append("keyterm", term);
-  }
-  if (keyterms.length > 0) {
-    params.set("redact_usage", "true");
-  }
+  const params = buildBaseListenParams(options.autoPunctuation, keyterms);
 
   if (inferredMode === "auto") {
     const { validHints, excludedHints } = sanitizeMultilingualHints(
@@ -148,6 +157,8 @@ export function buildDeepgramUploadConfig(options: {
         params.set("language", standalone.code);
         return {
           uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
+          fallbackUploadUrl: null,
+          allowedLanguages: [standalone.code],
           model: "nova-3",
           recognitionMode: "auto",
           language: standalone.code,
@@ -173,6 +184,8 @@ export function buildDeepgramUploadConfig(options: {
 
     return {
       uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
+      fallbackUploadUrl: null,
+      allowedLanguages: [],
       model: "nova-3",
       recognitionMode: "auto",
       language: "multi",
@@ -197,8 +210,13 @@ export function buildDeepgramUploadConfig(options: {
     params.append("language_hint", capability.code);
     params.append("language_hint", enHint);
 
+    const strictParams = buildBaseListenParams(options.autoPunctuation, keyterms);
+    strictParams.set("language", capability.code);
+
     return {
       uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
+      fallbackUploadUrl: `${DEEPGRAM_LISTEN_URL}?${strictParams.toString()}`,
+      allowedLanguages: [capability.code, "en"],
       model: "nova-3",
       recognitionMode: "fixed",
       language: capability.code,
@@ -219,6 +237,8 @@ export function buildDeepgramUploadConfig(options: {
 
   return {
     uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
+    fallbackUploadUrl: null,
+    allowedLanguages: [capability.code],
     model: "nova-3",
     recognitionMode: "fixed",
     language: capability.code,

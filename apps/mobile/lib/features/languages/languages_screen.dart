@@ -143,6 +143,8 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                   _MultilingualModeCard(
                     enabled: prefs.isAutoMode,
                     selectedCount: prefs.preferredLanguageHints.length,
+                    selectedFixedLanguage: prefs.selectedCapability,
+                    codeSwitchEnglish: prefs.codeSwitchEnglish,
                     cardColor: cardColor,
                     borderColor: borderColor,
                     textPrimary: textPrimary,
@@ -448,6 +450,8 @@ class _MultilingualModeCard extends StatelessWidget {
   const _MultilingualModeCard({
     required this.enabled,
     required this.selectedCount,
+    required this.selectedFixedLanguage,
+    required this.codeSwitchEnglish,
     required this.cardColor,
     required this.borderColor,
     required this.textPrimary,
@@ -458,6 +462,8 @@ class _MultilingualModeCard extends StatelessWidget {
 
   final bool enabled;
   final int selectedCount;
+  final LanguageCapability? selectedFixedLanguage;
+  final bool codeSwitchEnglish;
   final Color cardColor;
   final Color borderColor;
   final Color textPrimary;
@@ -524,6 +530,21 @@ class _MultilingualModeCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'Auto-detecting all supported languages. Check languages below to prioritize them.',
+              style: TextStyle(
+                fontSize: 12,
+                color: SvaramTheme.infoBlue,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ] else if (!enabled && selectedFixedLanguage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              selectedFixedLanguage!.code == 'en'
+                  ? 'Single-language mode: Transcribing English only.'
+                  : (codeSwitchEnglish &&
+                          selectedFixedLanguage!.supportsEnglishCodeSwitching
+                      ? 'Transcribing ${selectedFixedLanguage!.englishName} + English only.'
+                      : 'Single-language mode: Transcribing ${selectedFixedLanguage!.englishName} only.'),
               style: TextStyle(
                 fontSize: 12,
                 color: SvaramTheme.infoBlue,

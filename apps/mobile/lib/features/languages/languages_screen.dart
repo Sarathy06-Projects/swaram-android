@@ -1,1129 +1,478 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/constants/languages.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../recording/dictation_controller.dart';
 import 'languages_controller.dart';
 
-class LanguagesScreen extends ConsumerWidget {
+class LanguagesScreen extends ConsumerStatefulWidget {
   const LanguagesScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LanguagesScreen> createState() => _LanguagesScreenState();
+}
+
+class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _keytermController = TextEditingController();
+  String _query = '';
+  bool _showAdvancedAccuracy = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _keytermController.dispose();
+    super.dispose();
+  }
+
+  List<LanguageCapability> _filterLanguages(List<LanguageCapability> source) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return source;
+    return source.where((lang) {
+      return lang.englishName.toLowerCase().contains(q) ||
+          lang.nativeName.toLowerCase().contains(q) ||
+          lang.code.toLowerCase().contains(q) ||
+          (lang.romanizedShortName?.toLowerCase().contains(q) ?? false);
+    }).toList(growable: false);
+  }
+
+  void _submitKeyterm(LanguagePreferencesController ctrl) {
+    final text = _keytermController.text.trim();
+    if (text.isEmpty) return;
+    ctrl.addCustomKeyterm(text);
+    _keytermController.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final prefs = ref.watch(languagePreferencesProvider);
-    final controller = ref.read(languagePreferencesProvider.notifier);
+    final ctrl = ref.read(languagePreferencesProvider.notifier);
     final dictation = ref.watch(dictationControllerProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? SvaramTheme.darkSurface : Colors.white;
-    final softBg = isDark ? const Color(0xFF1A1B24) : const Color(0xFFF3F3F7);
+    final bgColor = isDark ? SvaramTheme.darkBackground : const Color(0xFFF6F6FA);
+    final cardColor = isDark ? SvaramTheme.darkSurface : SvaramTheme.surfaceWhite;
     final borderColor =
-        isDark ? SvaramTheme.darkBorder : SvaramTheme.borderNeutral;
+        isDark ? SvaramTheme.darkBorder : const Color(0xFFE9E9F0);
+    final dividerColor =
+        isDark ? SvaramTheme.darkBorder : const Color(0xFFF0F0F5);
     final textPrimary =
         isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
-    final isSessionActive = dictation.phase == DictationPhase.recording ||
-        dictation.phase == DictationPhase.paused ||
-        dictation.phase == DictationPhase.processing;
-    final selectedCap = prefs.selectedCapability;
+    final romanizedList = _filterLanguages(kRomanizedLanguages);
+    final otherList = _filterLanguages(kOtherLanguages);
+
+    final bool hasMalayalamMixed = prefs.isAutoMode &&
+        prefs.preferredLanguageHints.contains('ml') &&
+        prefs.preferredLanguageHints.length > 1;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Speech & Language'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Center(child: _SyncStatusPill(state: prefs)),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-        children: [
-          Text(
-            'Choose how Svaram understands and writes your voice.',
-            style: TextStyle(
-              fontSize: 15,
-              height: 1.4,
-              color: textSecondary,
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (isSessionActive) ...[
-            _StatusNoticeCard(
-              icon: Icons.mic_rounded,
-              accent: SvaramTheme.warningOrange,
-              title: 'Recording session active',
-              message:
-                  'Your current recording continues with its active settings. Changes here apply cleanly to your next recording session.',
-            ),
-            const SizedBox(height: 14),
-          ],
-          if (prefs.syncStatus == SpeechSyncStatus.offline ||
-              prefs.syncStatus == SpeechSyncStatus.authError ||
-              prefs.syncStatus == SpeechSyncStatus.unsupportedLanguage ||
-              prefs.syncStatus == SpeechSyncStatus.syncError) ...[
-            _StatusNoticeCard(
-              icon: prefs.syncStatus == SpeechSyncStatus.offline
-                  ? Icons.cloud_off_rounded
-                  : (prefs.syncStatus == SpeechSyncStatus.authError
-                      ? Icons.lock_outline_rounded
-                      : Icons.info_outline_rounded),
-              accent: prefs.syncStatus == SpeechSyncStatus.unsupportedLanguage
-                  ? SvaramTheme.warningOrange
-                  : (prefs.syncStatus == SpeechSyncStatus.offline
-                      ? SvaramTheme.infoBlue
-                      : SvaramTheme.dangerRed),
-              title: switch (prefs.syncStatus) {
-                SpeechSyncStatus.offline => 'Saved on device · Offline',
-                SpeechSyncStatus.authError => 'Cloud sync paused',
-                SpeechSyncStatus.unsupportedLanguage => 'Language configuration notice',
-                _ => 'Sync issue',
+      backgroundColor: bgColor,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _HeaderBar(
+              title: 'Languages',
+              syncStatus: prefs.syncStatus,
+              isDark: isDark,
+              cardColor: cardColor,
+              borderColor: borderColor,
+              textPrimary: textPrimary,
+              onBack: () {
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  Navigator.of(context).maybePop();
+                }
               },
-              message: prefs.syncMessage ??
-                  'Your selection is saved locally on your phone.',
-              actionLabel: prefs.hasPendingCloudSync &&
-                      prefs.syncStatus != SpeechSyncStatus.unsupportedLanguage
-                  ? 'Retry sync'
-                  : null,
-              onAction: prefs.hasPendingCloudSync
-                  ? () => controller.retryCloudSync()
-                  : null,
             ),
-            const SizedBox(height: 14),
-          ],
-          if (prefs.isLoading)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
-          const _SectionHeader(title: 'Recognition language'),
-          const SizedBox(height: 10),
-          _ModeOptionCard(
-            key: const Key('mode_auto_card'),
-            selected: prefs.isAutoMode,
-            icon: Icons.auto_awesome_rounded,
-            title: 'Automatic detection',
-            description:
-                "Automatically recognize the language you're speaking.",
-            surface: surface,
-            borderColor: borderColor,
-            textPrimary: textPrimary,
-            textSecondary: textSecondary,
-            onTap: () => controller.selectAutoMode(),
-            expandedChild: prefs.isAutoMode
-                ? _AutoModeDetails(
-                    prefs: prefs,
-                    softBg: softBg,
+            Expanded(
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 36),
+                children: [
+                  _SearchPill(
+                    controller: _searchController,
+                    query: _query,
+                    cardColor: cardColor,
                     borderColor: borderColor,
                     textPrimary: textPrimary,
                     textSecondary: textSecondary,
-                    onSelectAutoScript: controller.setWritingStyle,
-                    onToggleHint: controller.toggleLanguageHint,
-                    onClearHints: controller.clearLanguageHints,
-                  )
-                : null,
-          ),
-          const SizedBox(height: 12),
-          _ModeOptionCard(
-            key: const Key('mode_fixed_card'),
-            selected: prefs.isFixedMode,
-            icon: Icons.translate_rounded,
-            title: 'Choose a language',
-            description: 'Tell Svaram which language you normally speak.',
-            surface: surface,
-            borderColor: borderColor,
-            textPrimary: textPrimary,
-            textSecondary: textSecondary,
-            onTap: () => controller.selectFixedLanguage(prefs.lastFixedLanguage),
-          ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            child: prefs.isFixedMode
-                ? Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    isDark: isDark,
+                    onChanged: (value) => setState(() => _query = value),
+                    onClear: () {
+                      _searchController.clear();
+                      setState(() => _query = '');
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  if (dictation.isSessionActive) ...[
+                    _InlineNoticeBanner(
+                      icon: Icons.mic_rounded,
+                      color: SvaramTheme.warningOrange,
+                      message:
+                          'Recording session active — updated settings apply after this recording ends.',
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (prefs.syncMessage != null &&
+                      (prefs.syncStatus == SpeechSyncStatus.offline ||
+                          prefs.syncStatus == SpeechSyncStatus.authError ||
+                          prefs.syncStatus ==
+                              SpeechSyncStatus.unsupportedLanguage ||
+                          prefs.syncStatus == SpeechSyncStatus.syncError)) ...[
+                    _InlineNoticeBanner(
+                      icon: prefs.syncStatus == SpeechSyncStatus.offline
+                          ? Icons.cloud_off_rounded
+                          : Icons.info_outline_rounded,
+                      color: prefs.syncStatus ==
+                                  SpeechSyncStatus.unsupportedLanguage ||
+                              prefs.syncStatus == SpeechSyncStatus.offline
+                          ? SvaramTheme.warningOrange
+                          : SvaramTheme.dangerRed,
+                      message: prefs.syncMessage!,
+                      actionLabel:
+                          prefs.hasPendingCloudSync ? 'Retry' : null,
+                      onAction:
+                          prefs.hasPendingCloudSync ? ctrl.retryCloudSync : null,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  _MultilingualModeCard(
+                    enabled: prefs.isAutoMode,
+                    selectedCount: prefs.preferredLanguageHints.length,
+                    cardColor: cardColor,
+                    borderColor: borderColor,
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                    isDark: isDark,
+                    onChanged: ctrl.setMultilingualMode,
+                  ),
+                  if (romanizedList.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    _SectionHeading(
+                      title: 'Romanized Supported Language',
+                      color: textSecondary,
+                    ),
+                    const SizedBox(height: 10),
+                    _GroupedCard(
+                      cardColor: cardColor,
+                      borderColor: borderColor,
+                      isDark: isDark,
                       children: [
-                        for (final cap in kSpeechLanguages) ...[
-                          _LanguageSelectionCard(
-                            key: Key('lang_card_${cap.code}'),
-                            capability: cap,
-                            selected: prefs.preferredLanguage == cap.code,
-                            savedWritingStyle:
-                                prefs.perLanguageWritingPreferences[cap.code] ??
-                                    'native',
-                            surface: surface,
-                            borderColor: borderColor,
+                        for (int i = 0; i < romanizedList.length; i++) ...[
+                          if (i > 0)
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: dividerColor,
+                            ),
+                          _RomanizedLanguageRow(
+                            language: romanizedList[i],
+                            selected:
+                                prefs.isLanguageSelected(romanizedList[i].code),
+                            style: prefs.styleForLanguage(romanizedList[i].code),
+                            standaloneNote:
+                                hasMalayalamMixed && romanizedList[i].code == 'ml',
                             textPrimary: textPrimary,
                             textSecondary: textSecondary,
-                            onTap: () => controller.selectFixedLanguage(cap.code),
+                            cardColor: cardColor,
+                            borderColor: borderColor,
+                            isDark: isDark,
+                            onToggleLanguage: () =>
+                                ctrl.toggleSelectedLanguage(romanizedList[i].code),
+                            onSelectStyle: (newStyle) => ctrl
+                                .setLanguageWritingStyle(romanizedList[i].code, newStyle),
                           ),
-                          const SizedBox(height: 10),
                         ],
                       ],
                     ),
-                  )
-                : const SizedBox.shrink(),
-          ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            child: prefs.showWritingStyleSection && selectedCap != null
-                ? Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      child: _WritingPreferenceSection(
-                        key: ValueKey('writing_${selectedCap.code}'),
-                        capability: selectedCap,
-                        selectedStyle: prefs.writingStyle,
-                        surface: surface,
-                        softBg: softBg,
-                        borderColor: borderColor,
-                        textPrimary: textPrimary,
-                        textSecondary: textSecondary,
-                        onSelectStyle: controller.setWritingStyle,
-                      ),
+                  ],
+                  if (otherList.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    _SectionHeading(
+                      title: 'Other Languages',
+                      color: textSecondary,
                     ),
-                  )
-                : const SizedBox.shrink(),
-          ),
-          if (prefs.isFixedMode && selectedCap?.code == 'ml') ...[
-            const SizedBox(height: 12),
-            _StatusNoticeCard(
-              icon: Icons.verified_outlined,
-              accent: SvaramTheme.infoBlue,
-              title: 'Nova-3 Malayalam mode',
-              message: selectedCap!.multilingualLimitationNote ??
-                  'Malayalam runs directly on Deepgram Nova-3 monolingual mode.',
-            ),
-          ],
-          const SizedBox(height: 22),
-          const _SectionHeader(title: 'Transcript formatting'),
-          const SizedBox(height: 10),
-          Material(
-            color: surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: borderColor),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                SwitchListTile(
-                  title: const Text('Smart punctuation'),
-                  subtitle: const Text(
-                    'Add periods, commas, and question marks automatically.',
-                  ),
-                  value: prefs.autoPunctuation,
-                  activeThumbColor: SvaramTheme.primaryPurple,
-                  onChanged: controller.setAutoPunctuation,
-                ),
-                Divider(height: 1, color: borderColor),
-                SwitchListTile(
-                  title: const Text('Auto-capitalization'),
-                  subtitle: const Text(
-                    'Capitalize sentence starts for English and Romanized text.',
-                  ),
-                  value: prefs.autoCapitalization,
-                  activeThumbColor: SvaramTheme.primaryPurple,
-                  onChanged: controller.setAutoCapitalization,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
-          const _SectionHeader(title: 'Accuracy & vocabulary'),
-          const SizedBox(height: 10),
-          Material(
-            color: surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: borderColor),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                if (prefs.isFixedMode &&
-                    (selectedCap?.supportsEnglishCodeSwitching ?? false)) ...[
-                  SwitchListTile(
-                    key: const Key('switch_code_switch_english'),
-                    title: Text(
-                      'Mixed English with ${selectedCap?.englishName ?? ''}',
-                    ),
-                    subtitle: const Text(
-                      'Keep English words intact inside native speech. Turn off for pure single-language focus.',
-                    ),
-                    value: prefs.codeSwitchEnglish,
-                    activeThumbColor: SvaramTheme.primaryPurple,
-                    onChanged: controller.setCodeSwitchEnglish,
-                  ),
-                  Divider(height: 1, color: borderColor),
-                ],
-                SwitchListTile(
-                  key: const Key('switch_indian_english_accent'),
-                  title: const Text('Indian English tuning (en-IN)'),
-                  subtitle: const Text(
-                    'Improve accuracy for Indian accents, rupee/lakh figures, and local names.',
-                  ),
-                  value: prefs.indianEnglishAccent,
-                  activeThumbColor: SvaramTheme.primaryPurple,
-                  onChanged: controller.setIndianEnglishAccent,
-                ),
-                Divider(height: 1, color: borderColor),
-                _CustomKeytermsCard(
-                  keyterms: prefs.customKeyterms,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                  borderColor: borderColor,
-                  onAdd: controller.addCustomKeyterm,
-                  onRemove: controller.removeCustomKeyterm,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Icon(Icons.bubble_chart_outlined, size: 16, color: textSecondary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Both the floating microphone bubble and Svaram Keyboard automatically use these saved preferences.',
-                  style: TextStyle(fontSize: 12, color: textSecondary),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: const TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.2,
-      ),
-    );
-  }
-}
-
-class _SyncStatusPill extends StatelessWidget {
-  const _SyncStatusPill({required this.state});
-
-  final LanguagePreferencesState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, color) = switch (state.syncStatus) {
-      SpeechSyncStatus.loading => ('Loading', SvaramTheme.infoBlue),
-      SpeechSyncStatus.saving => ('Saving…', SvaramTheme.primaryPurple),
-      SpeechSyncStatus.saved => (
-          state.hasPendingCloudSync ? 'Saved on device' : 'Saved',
-          SvaramTheme.successGreen,
-        ),
-      SpeechSyncStatus.offline => ('Offline · Saved', SvaramTheme.infoBlue),
-      SpeechSyncStatus.authError => ('Local only', SvaramTheme.warningOrange),
-      SpeechSyncStatus.unsupportedLanguage => ('Check notice', SvaramTheme.warningOrange),
-      SpeechSyncStatus.syncError => ('Retry needed', SvaramTheme.dangerRed),
-      SpeechSyncStatus.idle => (
-          state.hasPendingCloudSync ? 'Pending sync' : 'Synced',
-          state.hasPendingCloudSync
-              ? SvaramTheme.warningOrange
-              : SvaramTheme.successGreen,
-        ),
-    };
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusNoticeCard extends StatelessWidget {
-  const _StatusNoticeCard({
-    required this.icon,
-    required this.accent,
-    required this.title,
-    required this.message,
-    this.actionLabel,
-    this.onAction,
-  });
-
-  final IconData icon;
-  final Color accent;
-  final String title;
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: accent.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: accent),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: accent,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  message,
-                  style: const TextStyle(fontSize: 12.5, height: 1.35),
-                ),
-              ],
-            ),
-          ),
-          if (actionLabel != null && onAction != null)
-            TextButton(
-              onPressed: onAction,
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                foregroundColor: accent,
-              ),
-              child: Text(actionLabel!),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ModeOptionCard extends StatelessWidget {
-  const _ModeOptionCard({
-    super.key,
-    required this.selected,
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.surface,
-    required this.borderColor,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.onTap,
-    this.expandedChild,
-  });
-
-  final bool selected;
-  final IconData icon;
-  final String title;
-  final String description;
-  final Color surface;
-  final Color borderColor;
-  final Color textPrimary;
-  final Color textSecondary;
-  final VoidCallback onTap;
-  final Widget? expandedChild;
-
-  @override
-  Widget build(BuildContext context) {
-    final activeBorder =
-        selected ? SvaramTheme.primaryPurple : borderColor;
-
-    return Semantics(
-      selected: selected,
-      button: true,
-      label: '$title. $description',
-      child: Material(
-        color: surface,
-        borderRadius: BorderRadius.circular(22),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: activeBorder,
-                width: selected ? 1.8 : 1.0,
-              ),
-              color: selected
-                  ? SvaramTheme.primaryPurple.withValues(alpha: 0.04)
-                  : surface,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: selected
-                            ? SvaramTheme.primaryPurple.withValues(alpha: 0.14)
-                            : borderColor.withValues(alpha: 0.35),
-                      ),
-                      child: Icon(
-                        icon,
-                        size: 20,
-                        color: selected
-                            ? SvaramTheme.primaryPurple
-                            : textSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: textPrimary,
+                    const SizedBox(height: 10),
+                    _GroupedCard(
+                      cardColor: cardColor,
+                      borderColor: borderColor,
+                      isDark: isDark,
+                      children: [
+                        for (int i = 0; i < otherList.length; i++) ...[
+                          if (i > 0)
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: dividerColor,
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            description,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.35,
-                              color: textSecondary,
-                            ),
+                          _OtherLanguageRow(
+                            language: otherList[i],
+                            selected:
+                                prefs.isLanguageSelected(otherList[i].code),
+                            textPrimary: textPrimary,
+                            onTap: () =>
+                                ctrl.toggleSelectedLanguage(otherList[i].code),
                           ),
                         ],
-                      ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    _SelectionRadioCircle(selected: selected),
                   ],
-                ),
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOutCubic,
-                  child: expandedChild ?? const SizedBox.shrink(),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AutoModeDetails extends StatelessWidget {
-  const _AutoModeDetails({
-    required this.prefs,
-    required this.softBg,
-    required this.borderColor,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.onSelectAutoScript,
-    required this.onToggleHint,
-    required this.onClearHints,
-  });
-
-  final LanguagePreferencesState prefs;
-  final Color softBg;
-  final Color borderColor;
-  final Color textPrimary;
-  final Color textSecondary;
-  final ValueChanged<String> onSelectAutoScript;
-  final ValueChanged<String> onToggleHint;
-  final VoidCallback onClearHints;
-
-  @override
-  Widget build(BuildContext context) {
-    final hintCaps =
-        kSpeechLanguages.where((c) => c.supportsNova3MultilingualHint).toList();
-    final mlCap = kSpeechLanguages.firstWhere((c) => c.code == 'ml');
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: softBg,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: borderColor),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Default output script for supported Indian languages',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _CompactChoiceChip(
-                    key: const Key('auto_script_native'),
-                    label: 'Native script',
-                    selected: prefs.writingStyle == 'native',
-                    onTap: () => onSelectAutoScript('native'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _CompactChoiceChip(
-                    key: const Key('auto_script_romanized'),
-                    label: 'Romanized (Indian)',
-                    selected: prefs.writingStyle == 'romanized',
-                    onTap: () => onSelectAutoScript('romanized'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              prefs.writingStyle == 'romanized'
-                  ? 'Transliterates detected Tamil, Telugu, Kannada, Malayalam & Hindi into Latin script without translating. Other detected languages keep their native script.'
-                  : 'Displays each detected language in its recognized native script.',
-              style: TextStyle(fontSize: 11.5, height: 1.35, color: textSecondary),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Optional language hints',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: textPrimary,
-                  ),
-                ),
-                if (prefs.preferredLanguageHints.isNotEmpty)
-                  GestureDetector(
-                    onTap: onClearHints,
-                    child: const Text(
-                      'Reset all',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: SvaramTheme.primaryPurple,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              prefs.preferredLanguageHints.isEmpty
-                  ? 'Unrestricted Nova-3 multilingual detection across speech turns.'
-                  : 'Biases detection toward your checked languages without blocking switching.',
-              style: TextStyle(fontSize: 11.5, color: textSecondary),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final cap in hintCaps)
-                  FilterChip(
-                    key: Key('hint_chip_${cap.code}'),
-                    label: Text(
-                      cap.code == 'en'
-                          ? 'English'
-                          : '${cap.englishName} (${cap.nativeName})',
-                    ),
-                    selected: prefs.preferredLanguageHints.contains(cap.code),
-                    selectedColor:
-                        SvaramTheme.primaryPurple.withValues(alpha: 0.16),
-                    checkmarkColor: SvaramTheme.primaryPurple,
-                    onSelected: (_) => onToggleHint(cap.code),
-                  ),
-                ActionChip(
-                  key: const Key('hint_chip_ml_info'),
-                  avatar: Icon(
-                    Icons.info_outline_rounded,
-                    size: 16,
-                    color: textSecondary,
-                  ),
-                  label: Text('${mlCap.englishName} (Fixed only)'),
-                  onPressed: () => onToggleHint('ml'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LanguageSelectionCard extends StatelessWidget {
-  const _LanguageSelectionCard({
-    super.key,
-    required this.capability,
-    required this.selected,
-    required this.savedWritingStyle,
-    required this.surface,
-    required this.borderColor,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.onTap,
-  });
-
-  final LanguageCapability capability;
-  final bool selected;
-  final String savedWritingStyle;
-  final Color surface;
-  final Color borderColor;
-  final Color textPrimary;
-  final Color textSecondary;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final activeBorder = selected ? SvaramTheme.primaryPurple : borderColor;
-
-    return Semantics(
-      selected: selected,
-      button: true,
-      label: '${capability.englishName}, ${capability.nativeName}',
-      child: Material(
-        color: surface,
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: activeBorder,
-                width: selected ? 1.8 : 1.0,
-              ),
-              color: selected
-                  ? SvaramTheme.primaryPurple.withValues(alpha: 0.05)
-                  : surface,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? SvaramTheme.primaryPurple
-                        : borderColor.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    capability.code.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.4,
-                      color: selected ? Colors.white : textPrimary,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        capability.englishName,
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w700,
-                          color: textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        capability.code == 'en'
-                            ? 'English'
-                            : capability.nativeName,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (capability.supportsWritingStyle && savedWritingStyle == 'romanized')
-                  Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: SvaramTheme.primaryPurple.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        capability.code == 'ta' ? 'Tanglish' : 'Romanized',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: SvaramTheme.primaryPurple,
-                        ),
-                      ),
-                    ),
-                  ),
-                _SelectionRadioCircle(selected: selected),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _WritingPreferenceSection extends StatelessWidget {
-  const _WritingPreferenceSection({
-    super.key,
-    required this.capability,
-    required this.selectedStyle,
-    required this.surface,
-    required this.softBg,
-    required this.borderColor,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.onSelectStyle,
-  });
-
-  final LanguageCapability capability;
-  final String selectedStyle;
-  final Color surface;
-  final Color softBg;
-  final Color borderColor;
-  final Color textPrimary;
-  final Color textSecondary;
-  final ValueChanged<String> onSelectStyle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          capability.selectionPrompt,
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: textPrimary,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Output script formatting only — your spoken ${capability.englishName}, English words, numbers, and punctuation stay preserved without translation.',
-          style: TextStyle(fontSize: 12.5, height: 1.35, color: textSecondary),
-        ),
-        const SizedBox(height: 12),
-        _WritingOptionCard(
-          key: Key('writing_native_${capability.code}'),
-          selected: selectedStyle == 'native',
-          title: '${capability.nativeName} · Native script',
-          example: capability.nativeExample ?? '',
-          mixedExample: capability.mixedNativeExample ?? '',
-          surface: surface,
-          softBg: softBg,
-          borderColor: borderColor,
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-          onTap: () => onSelectStyle('native'),
-        ),
-        const SizedBox(height: 10),
-        _WritingOptionCard(
-          key: Key('writing_romanized_${capability.code}'),
-          selected: selectedStyle == 'romanized',
-          title: capability.romanizedLabel ?? 'Romanized',
-          example: capability.romanizedExample ?? '',
-          mixedExample: capability.mixedRomanizedExample ?? '',
-          surface: surface,
-          softBg: softBg,
-          borderColor: borderColor,
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-          onTap: () => onSelectStyle('romanized'),
-        ),
-      ],
-    );
-  }
-}
-
-class _WritingOptionCard extends StatelessWidget {
-  const _WritingOptionCard({
-    super.key,
-    required this.selected,
-    required this.title,
-    required this.example,
-    required this.mixedExample,
-    required this.surface,
-    required this.softBg,
-    required this.borderColor,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.onTap,
-  });
-
-  final bool selected;
-  final String title;
-  final String example;
-  final String mixedExample;
-  final Color surface;
-  final Color softBg;
-  final Color borderColor;
-  final Color textPrimary;
-  final Color textSecondary;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final activeBorder = selected ? SvaramTheme.primaryPurple : borderColor;
-
-    return Semantics(
-      selected: selected,
-      button: true,
-      label: title,
-      child: Material(
-        color: surface,
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: activeBorder,
-                width: selected ? 1.8 : 1.0,
-              ),
-              color: selected
-                  ? SvaramTheme.primaryPurple.withValues(alpha: 0.05)
-                  : surface,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: textPrimary,
-                        ),
-                      ),
-                    ),
-                    _SelectionRadioCircle(selected: selected),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: softBg,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        example,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          color: textPrimary,
-                        ),
-                      ),
-                      if (mixedExample.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Mixed speech: $mixedExample',
-                          style: TextStyle(
-                            fontSize: 12,
+                  if (romanizedList.isEmpty && otherList.isEmpty) ...[
+                    const SizedBox(height: 28),
+                    Center(
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.search_off_rounded,
+                            size: 36,
                             color: textSecondary,
                           ),
-                        ),
-                      ],
-                    ],
+                          const SizedBox(height: 8),
+                          Text(
+                            'No languages match "$_query"',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                  _AccuracyAndVocabularySection(
+                    expanded: _showAdvancedAccuracy,
+                    prefs: prefs,
+                    ctrl: ctrl,
+                    keytermController: _keytermController,
+                    onSubmitKeyterm: () => _submitKeyterm(ctrl),
+                    onToggleExpanded: () => setState(
+                      () => _showAdvancedAccuracy = !_showAdvancedAccuracy,
+                    ),
+                    cardColor: cardColor,
+                    borderColor: borderColor,
+                    dividerColor: dividerColor,
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                    isDark: isDark,
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _CompactChoiceChip extends StatelessWidget {
-  const _CompactChoiceChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected
-          ? SvaramTheme.primaryPurple
-          : SvaramTheme.primaryPurple.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : SvaramTheme.primaryPurple,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SelectionRadioCircle extends StatelessWidget {
-  const _SelectionRadioCircle({required this.selected});
-
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: selected ? SvaramTheme.primaryPurple : Colors.transparent,
-        border: Border.all(
-          color: selected
-              ? SvaramTheme.primaryPurple
-              : SvaramTheme.textSecondary.withValues(alpha: 0.45),
-          width: 1.8,
-        ),
-      ),
-      child: selected
-          ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
-          : null,
-    );
-  }
-}
-
-class _CustomKeytermsCard extends StatefulWidget {
-  const _CustomKeytermsCard({
-    required this.keyterms,
-    required this.textPrimary,
-    required this.textSecondary,
+class _HeaderBar extends StatelessWidget {
+  const _HeaderBar({
+    required this.title,
+    required this.syncStatus,
+    required this.isDark,
+    required this.cardColor,
     required this.borderColor,
-    required this.onAdd,
-    required this.onRemove,
+    required this.textPrimary,
+    required this.onBack,
   });
 
-  final List<String> keyterms;
-  final Color textPrimary;
-  final Color textSecondary;
+  final String title;
+  final SpeechSyncStatus syncStatus;
+  final bool isDark;
+  final Color cardColor;
   final Color borderColor;
-  final ValueChanged<String> onAdd;
-  final ValueChanged<String> onRemove;
-
-  @override
-  State<_CustomKeytermsCard> createState() => _CustomKeytermsCardState();
-}
-
-class _CustomKeytermsCardState extends State<_CustomKeytermsCard> {
-  final TextEditingController _inputController = TextEditingController();
-
-  @override
-  void dispose() {
-    _inputController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final text = _inputController.text.trim();
-    if (text.isEmpty) return;
-    widget.onAdd(text);
-    _inputController.clear();
-  }
+  final Color textPrimary;
+  final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+      child: Row(
+        children: [
+          Material(
+            color: cardColor,
+            shape: const CircleBorder(),
+            elevation: isDark ? 0 : 1,
+            shadowColor: Colors.black.withValues(alpha: 0.08),
+            child: InkWell(
+              key: const Key('languages_back_button'),
+              customBorder: const CircleBorder(),
+              onTap: onBack,
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: borderColor),
+                ),
+                child: Icon(
+                  Icons.arrow_back_rounded,
+                  size: 20,
+                  color: textPrimary,
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w600,
+                color: textPrimary,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: syncStatus == SpeechSyncStatus.saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: SvaramTheme.primaryPurple,
+                      ),
+                    )
+                  : syncStatus == SpeechSyncStatus.saved
+                      ? const Icon(
+                          Icons.cloud_done_rounded,
+                          size: 18,
+                          color: SvaramTheme.successGreen,
+                        )
+                      : const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SearchPill extends StatelessWidget {
+  const _SearchPill({
+    required this.controller,
+    required this.query,
+    required this.cardColor,
+    required this.borderColor,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.isDark,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String query;
+  final Color cardColor;
+  final Color borderColor;
+  final Color textPrimary;
+  final Color textSecondary;
+  final bool isDark;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 50,
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(25),
+        border: Border.all(color: borderColor),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+      ),
+      child: TextField(
+        key: const Key('languages_search_field'),
+        controller: controller,
+        onChanged: onChanged,
+        style: TextStyle(fontSize: 15, color: textPrimary),
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: 'Search languages...',
+          hintStyle: TextStyle(fontSize: 15, color: textSecondary),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 20,
+            color: textSecondary,
+          ),
+          suffixIcon: query.isEmpty
+              ? null
+              : IconButton(
+                  onPressed: onClear,
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: textSecondary,
+                  ),
+                ),
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
+        ),
+      ),
+    );
+  }
+}
+
+class _MultilingualModeCard extends StatelessWidget {
+  const _MultilingualModeCard({
+    required this.enabled,
+    required this.selectedCount,
+    required this.cardColor,
+    required this.borderColor,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.isDark,
+    required this.onChanged,
+  });
+
+  final bool enabled;
+  final int selectedCount;
+  final Color cardColor;
+  final Color borderColor;
+  final Color textPrimary;
+  final Color textSecondary;
+  final bool isDark;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: borderColor),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.035),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1131,94 +480,631 @@ class _CustomKeytermsCardState extends State<_CustomKeytermsCard> {
             children: [
               Expanded(
                 child: Text(
-                  'Custom vocabulary',
+                  'Multilingual mode',
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 16.5,
                     fontWeight: FontWeight.w600,
-                    color: widget.textPrimary,
+                    color: textPrimary,
                   ),
                 ),
               ),
-              Text(
-                '${widget.keyterms.length}/50',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: widget.textSecondary,
-                ),
+              Switch.adaptive(
+                key: const Key('switch_multilingual_mode'),
+                value: enabled,
+                activeThumbColor: Colors.white,
+                activeTrackColor:
+                    isDark ? SvaramTheme.primaryPurple : const Color(0xFF1A1A20),
+                inactiveThumbColor: Colors.white,
+                inactiveTrackColor:
+                    isDark ? SvaramTheme.darkBorder : const Color(0xFFD2D2DC),
+                onChanged: onChanged,
               ),
             ],
           ),
           const SizedBox(height: 4),
           Text(
-            'Add names, brands, or jargon to boost Deepgram Nova-3 recognition across all languages.',
+            'Speak naturally in supported languages, including mixed-language speech.',
             style: TextStyle(
-              fontSize: 12.5,
-              height: 1.35,
-              color: widget.textSecondary,
+              fontSize: 13.5,
+              height: 1.4,
+              color: textSecondary,
             ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const Key('keyterm_input_field'),
-                  controller: _inputController,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _submit(),
-                  decoration: InputDecoration(
-                    hintText: 'e.g. Sarathy, Svaram, Bengaluru',
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 11,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: widget.borderColor),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: widget.borderColor),
-                    ),
-                  ),
-                ),
+          if (enabled && selectedCount == 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Auto-detecting all supported languages. Check languages below to prioritize them.',
+              style: TextStyle(
+                fontSize: 12,
+                color: SvaramTheme.infoBlue,
+                fontWeight: FontWeight.w500,
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                key: const Key('keyterm_add_button'),
-                onPressed: widget.keyterms.length >= 50 ? null : _submit,
-                style: FilledButton.styleFrom(
-                  backgroundColor: SvaramTheme.primaryPurple,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: const Text('Add'),
-              ),
-            ],
-          ),
-          if (widget.keyterms.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final term in widget.keyterms)
-                  InputChip(
-                    label: Text(term),
-                    deleteIcon: const Icon(Icons.close_rounded, size: 16),
-                    onDeleted: () => widget.onRemove(term),
-                  ),
-              ],
             ),
           ],
         ],
       ),
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, required this.color});
+
+  final String title;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 2),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupedCard extends StatelessWidget {
+  const _GroupedCard({
+    required this.cardColor,
+    required this.borderColor,
+    required this.isDark,
+    required this.children,
+  });
+
+  final Color cardColor;
+  final Color borderColor;
+  final bool isDark;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+      ),
+      child: Material(
+        color: cardColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: borderColor),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectionCircle extends StatelessWidget {
+  const _SelectionCircle({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    const activeBlue = Color(0xFF3A94E8);
+    if (selected) {
+      return const Icon(
+        Icons.check_circle_outline_rounded,
+        size: 22,
+        color: activeBlue,
+      );
+    }
+    return Container(
+      width: 20,
+      height: 20,
+      margin: const EdgeInsets.all(1),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFC8C8D4), width: 1.5),
+      ),
+    );
+  }
+}
+
+class _RomanizedLanguageRow extends StatelessWidget {
+  const _RomanizedLanguageRow({
+    required this.language,
+    required this.selected,
+    required this.style,
+    required this.standaloneNote,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.cardColor,
+    required this.borderColor,
+    required this.isDark,
+    required this.onToggleLanguage,
+    required this.onSelectStyle,
+  });
+
+  final LanguageCapability language;
+  final bool selected;
+  final String style;
+  final bool standaloneNote;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color cardColor;
+  final Color borderColor;
+  final bool isDark;
+  final VoidCallback onToggleLanguage;
+  final ValueChanged<String> onSelectStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final romanizedName = language.romanizedShortName ?? 'Romanized';
+    final currentLabel = style == 'romanized' ? romanizedName : 'Native';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              key: Key('lang_row_${language.code}'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: onToggleLanguage,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    _SelectionCircle(selected: selected),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            language.englishName,
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight:
+                                  selected ? FontWeight.w500 : FontWeight.w400,
+                              color: textPrimary,
+                            ),
+                          ),
+                          if (standaloneNote) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              'Runs standalone when solo; not mixed in multi-speech.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: SvaramTheme.warningOrange,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          PopupMenuButton<String>(
+            key: Key('style_dropdown_${language.code}'),
+            initialValue: style,
+            color: cardColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: borderColor),
+            ),
+            onSelected: onSelectStyle,
+            itemBuilder: (context) => [
+              PopupMenuItem<String>(
+                value: 'native',
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Native (${language.nativeName})',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: style == 'native'
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: textPrimary,
+                      ),
+                    ),
+                    if (style == 'native')
+                      const Padding(
+                        padding: EdgeInsets.only(left: 10),
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 16,
+                          color: Color(0xFF3A94E8),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'romanized',
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      romanizedName,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: style == 'romanized'
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: textPrimary,
+                      ),
+                    ),
+                    if (style == 'romanized')
+                      const Padding(
+                        padding: EdgeInsets.only(left: 10),
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 16,
+                          color: Color(0xFF3A94E8),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: style == 'romanized'
+                    ? const Color(0xFF3A94E8).withValues(alpha: 0.08)
+                    : (isDark
+                        ? SvaramTheme.darkBackground
+                        : const Color(0xFFFCFCFE)),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: style == 'romanized'
+                      ? const Color(0xFF3A94E8).withValues(alpha: 0.45)
+                      : borderColor,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    currentLabel,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      color: style == 'romanized'
+                          ? const Color(0xFF2377C7)
+                          : textPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 18,
+                    color: style == 'romanized'
+                        ? const Color(0xFF2377C7)
+                        : textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OtherLanguageRow extends StatelessWidget {
+  const _OtherLanguageRow({
+    required this.language,
+    required this.selected,
+    required this.textPrimary,
+    required this.onTap,
+  });
+
+  final LanguageCapability language;
+  final bool selected;
+  final Color textPrimary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: Key('lang_row_${language.code}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        child: Row(
+          children: [
+            _SelectionCircle(selected: selected),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                language.englishName,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                  color: textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineNoticeBanner extends StatelessWidget {
+  const _InlineNoticeBanner({
+    required this.icon,
+    required this.color,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(fontSize: 12.5, height: 1.35, color: color),
+            ),
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: onAction,
+              child: Text(
+                actionLabel!,
+                style: TextStyle(color: color, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AccuracyAndVocabularySection extends StatelessWidget {
+  const _AccuracyAndVocabularySection({
+    required this.expanded,
+    required this.prefs,
+    required this.ctrl,
+    required this.keytermController,
+    required this.onSubmitKeyterm,
+    required this.onToggleExpanded,
+    required this.cardColor,
+    required this.borderColor,
+    required this.dividerColor,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.isDark,
+  });
+
+  final bool expanded;
+  final LanguagePreferencesState prefs;
+  final LanguagePreferencesController ctrl;
+  final TextEditingController keytermController;
+  final VoidCallback onSubmitKeyterm;
+  final VoidCallback onToggleExpanded;
+  final Color cardColor;
+  final Color borderColor;
+  final Color dividerColor;
+  final Color textPrimary;
+  final Color textSecondary;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _GroupedCard(
+          cardColor: cardColor,
+          borderColor: borderColor,
+          isDark: isDark,
+          children: [
+            InkWell(
+              key: const Key('accuracy_vocabulary_toggle'),
+              onTap: onToggleExpanded,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.tune_rounded,
+                      size: 19,
+                      color: SvaramTheme.primaryPurple,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Accuracy & vocabulary',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'Indian English tuning, punctuation & custom names',
+                            style: TextStyle(fontSize: 12, color: textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      expanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      color: textSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (expanded) ...[
+              Divider(height: 1, thickness: 1, color: dividerColor),
+              SwitchListTile(
+                key: const Key('switch_indian_english_accent'),
+                title: Text(
+                  'Indian English tuning (en-IN)',
+                  style: TextStyle(fontSize: 14.5, color: textPrimary),
+                ),
+                subtitle: Text(
+                  'Improves Indian accent & code-switched English words',
+                  style: TextStyle(fontSize: 12, color: textSecondary),
+                ),
+                value: prefs.indianEnglishAccent,
+                activeThumbColor: SvaramTheme.primaryPurple,
+                onChanged: ctrl.setIndianEnglishAccent,
+              ),
+              Divider(height: 1, thickness: 1, color: dividerColor),
+              SwitchListTile(
+                title: Text(
+                  'Mix English words naturally',
+                  style: TextStyle(fontSize: 14.5, color: textPrimary),
+                ),
+                value: prefs.codeSwitchEnglish,
+                activeThumbColor: SvaramTheme.primaryPurple,
+                onChanged: ctrl.setCodeSwitchEnglish,
+              ),
+              Divider(height: 1, thickness: 1, color: dividerColor),
+              SwitchListTile(
+                title: Text(
+                  'Smart punctuation & formatting',
+                  style: TextStyle(fontSize: 14.5, color: textPrimary),
+                ),
+                value: prefs.autoPunctuation,
+                activeThumbColor: SvaramTheme.primaryPurple,
+                onChanged: ctrl.setAutoPunctuation,
+              ),
+              Divider(height: 1, thickness: 1, color: dividerColor),
+              SwitchListTile(
+                title: Text(
+                  'Auto-capitalization',
+                  style: TextStyle(fontSize: 14.5, color: textPrimary),
+                ),
+                value: prefs.autoCapitalization,
+                activeThumbColor: SvaramTheme.primaryPurple,
+                onChanged: ctrl.setAutoCapitalization,
+              ),
+              Divider(height: 1, thickness: 1, color: dividerColor),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Custom words & names',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const Key('keyterm_input_field'),
+                            controller: keytermController,
+                            onSubmitted: (_) => onSubmitKeyterm(),
+                            decoration: InputDecoration(
+                              hintText: 'Add name, brand or technical word',
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 11,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(color: borderColor),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(color: borderColor),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          key: const Key('keyterm_add_button'),
+                          onPressed: onSubmitKeyterm,
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(64, 42),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: const Text('Add'),
+                        ),
+                      ],
+                    ),
+                    if (prefs.customKeyterms.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final term in prefs.customKeyterms)
+                            InputChip(
+                              label: Text(term),
+                              onDeleted: () => ctrl.removeCustomKeyterm(term),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
     );
   }
 }

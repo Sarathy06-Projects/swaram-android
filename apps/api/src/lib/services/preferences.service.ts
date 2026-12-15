@@ -5,7 +5,7 @@ import { NotFoundError } from "@/lib/errors/api-error";
 import {
   DEFAULT_PER_LANGUAGE_WRITING_PREFS,
   resolveFixedLanguageOrThrow,
-  sanitizeMultilingualHints,
+  sanitizeSelectedLanguages,
   type RecognitionMode,
   type WritingStyle,
 } from "@/lib/language/capabilities";
@@ -146,8 +146,7 @@ export async function updateUserSpeechPreferences(
 
   let nextHints = existing.preferredLanguageHints ?? [];
   if (input.preferredLanguageHints !== undefined) {
-    const { validHints } = sanitizeMultilingualHints(input.preferredLanguageHints);
-    nextHints = validHints;
+    nextHints = sanitizeSelectedLanguages(input.preferredLanguageHints);
   }
 
   const now = new Date();

@@ -159,6 +159,34 @@ class SvaramNativeLogicTest {
         assertEquals("ಕನ್ನಡ", NativeSessionStore.compactOverlayBadgeFor("fixed", "kn"))
         assertEquals("മലയാളം", NativeSessionStore.compactOverlayBadgeFor("fixed", "ml"))
         assertEquals("हिन्दी", NativeSessionStore.compactOverlayBadgeFor("fixed", "hi"))
+        assertEquals("中文", NativeSessionStore.compactOverlayBadgeFor("fixed", "zh"))
+        assertEquals("日本語", NativeSessionStore.compactOverlayBadgeFor("fixed", "ja"))
+        assertEquals("ES", NativeSessionStore.compactOverlayBadgeFor("fixed", "es"))
+        assertEquals("DE", NativeSessionStore.compactOverlayBadgeFor("fixed", "de"))
+    }
+
+    @Test
+    fun formatsMultilingualMixedSpeechByPerLanguageStyle() {
+        val mixed = "நாளைக்கு meeting இருக்கு और मैं office में हूँ तथा తెలుగులో మాట్లాడుతున్నాను."
+        val formatted = OutputScriptFormatter.format(
+            mixed,
+            SpeechConfigSnapshot(
+                recognitionMode = "auto",
+                writingStyle = "native",
+                perLanguageWritingPreferences = mapOf(
+                    "ta" to "romanized",
+                    "te" to "native",
+                    "kn" to "native",
+                    "ml" to "native",
+                    "hi" to "romanized",
+                ),
+            ),
+        )
+        assertFalse(Regex("[\\u0B80-\\u0BFF]").containsMatchIn(formatted))
+        assertFalse(Regex("[\\u0900-\\u097F]").containsMatchIn(formatted))
+        assertTrue(Regex("[\\u0C00-\\u0C7F]").containsMatchIn(formatted))
+        assertTrue(formatted.contains("meeting"))
+        assertTrue(formatted.contains("office"))
     }
 
     @Test

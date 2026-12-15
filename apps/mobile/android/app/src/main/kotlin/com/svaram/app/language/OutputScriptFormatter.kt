@@ -236,22 +236,11 @@ object OutputScriptFormatter {
         tables.firstOrNull { cp in it.start..it.end }
 
     private fun shouldTransliterate(table: ScriptTable, config: SpeechConfigSnapshot): Boolean {
-        if (config.recognitionMode == "fixed") {
-            val lang = config.preferredLanguage
-            val effectiveStyle = if (lang != null) {
-                config.perLanguageWritingPreferences[lang] ?: config.writingStyle
-            } else {
-                config.writingStyle
-            }
-            if (lang != null && lang == table.code) {
-                return effectiveStyle == "romanized"
-            }
-            return config.writingStyle == "romanized"
-        }
-
-        if (config.writingStyle == "native") return false
         val perLang = config.perLanguageWritingPreferences[table.code]
-        return perLang == null || perLang == "romanized"
+        if (perLang != null) {
+            return perLang == "romanized"
+        }
+        return config.writingStyle == "romanized"
     }
 
     private val devanagariBilabials = setOf(0x092A, 0x092B, 0x092C, 0x092D, 0x092E)
@@ -262,10 +251,11 @@ object OutputScriptFormatter {
             .replace(Regex(" +([.,!?;:])"), "$1")
             .trim()
         if (normalized.isEmpty()) return ""
-        if (config.recognitionMode == "auto" && config.writingStyle == "native") {
+        val hasAnyRomanizedPref = config.perLanguageWritingPreferences.values.any { it == "romanized" }
+        if (config.recognitionMode == "auto" && config.writingStyle == "native" && !hasAnyRomanizedPref) {
             return if (config.autoCapitalization) capitalizeSentenceStarts(normalized) else normalized
         }
-        if (config.recognitionMode == "fixed" && config.preferredLanguage == "en") {
+        if (config.recognitionMode == "fixed" && config.preferredLanguage in setOf("en", "zh", "ja", "es", "de") && !hasAnyRomanizedPref) {
             return if (config.autoCapitalization) capitalizeSentenceStarts(normalized) else normalized
         }
 

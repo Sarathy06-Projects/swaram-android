@@ -2,7 +2,17 @@ import { BadRequestError } from "@/lib/errors/api-error";
 
 export type RecognitionMode = "auto" | "fixed";
 export type WritingStyle = "native" | "romanized";
-export type SupportedLanguageCode = "en" | "ta" | "te" | "kn" | "ml" | "hi";
+export type SupportedLanguageCode =
+  | "en"
+  | "ta"
+  | "te"
+  | "kn"
+  | "ml"
+  | "hi"
+  | "zh"
+  | "ja"
+  | "es"
+  | "de";
 export type PerLanguageWritingPrefs = Record<string, WritingStyle>;
 
 export interface LanguageCapability {
@@ -10,6 +20,7 @@ export interface LanguageCapability {
   name: string;
   nativeName: string;
   romanizedLabel: string;
+  romanizedShortName?: string;
   overlayBadge: string;
   supportsNova3Multilingual: boolean;
   supportsNova3MultilingualHint: boolean;
@@ -38,6 +49,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     name: "Tamil",
     nativeName: "தமிழ்",
     romanizedLabel: "Romanized (Tanglish)",
+    romanizedShortName: "Tanglish",
     overlayBadge: "தமிழ்",
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
@@ -50,6 +62,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     name: "Telugu",
     nativeName: "తెలుగు",
     romanizedLabel: "Romanized Telugu",
+    romanizedShortName: "Tenglish",
     overlayBadge: "తెలుగు",
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
@@ -62,6 +75,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     name: "Kannada",
     nativeName: "ಕನ್ನಡ",
     romanizedLabel: "Romanized Kannada",
+    romanizedShortName: "Kanglish",
     overlayBadge: "ಕನ್ನಡ",
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
@@ -74,6 +88,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     name: "Malayalam",
     nativeName: "മലയാളം",
     romanizedLabel: "Romanized Malayalam",
+    romanizedShortName: "Manglish",
     overlayBadge: "മലയാളം",
     supportsNova3Multilingual: false,
     supportsNova3MultilingualHint: false,
@@ -81,19 +96,68 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     supportsEnglishCodeSwitching: false,
     supportsRomanized: true,
     compatibilityNote:
-      "Malayalam uses Nova-3 single-language recognition and cannot be passed as a Nova-3 multilingual hint.",
+      "Malayalam uses Nova-3 single-language recognition and runs standalone when selected.",
   },
   hi: {
     code: "hi",
     name: "Hindi",
     nativeName: "हिन्दी",
     romanizedLabel: "Romanized Hindi",
+    romanizedShortName: "Hinglish",
     overlayBadge: "हिन्दी",
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
     supportsNova3Monolingual: true,
     supportsEnglishCodeSwitching: true,
     supportsRomanized: true,
+  },
+  zh: {
+    code: "zh",
+    name: "Chinese",
+    nativeName: "中文",
+    romanizedLabel: "Chinese",
+    overlayBadge: "中文",
+    supportsNova3Multilingual: true,
+    supportsNova3MultilingualHint: true,
+    supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: true,
+    supportsRomanized: false,
+  },
+  ja: {
+    code: "ja",
+    name: "Japanese",
+    nativeName: "日本語",
+    romanizedLabel: "Japanese",
+    overlayBadge: "日本語",
+    supportsNova3Multilingual: true,
+    supportsNova3MultilingualHint: true,
+    supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: true,
+    supportsRomanized: false,
+  },
+  es: {
+    code: "es",
+    name: "Spanish",
+    nativeName: "Español",
+    romanizedLabel: "Spanish",
+    overlayBadge: "ES",
+    supportsNova3Multilingual: true,
+    supportsNova3MultilingualHint: true,
+    supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: true,
+    supportsRomanized: false,
+  },
+  de: {
+    code: "de",
+    name: "German",
+    nativeName: "Deutsch",
+    romanizedLabel: "German",
+    overlayBadge: "DE",
+    supportsNova3Multilingual: true,
+    supportsNova3MultilingualHint: true,
+    supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: true,
+    supportsRomanized: false,
   },
 };
 
@@ -142,7 +206,7 @@ export function resolveFixedLanguageOrThrow(
   const cap = getLanguageCapability(raw);
   if (!cap || !cap.supportsNova3Monolingual) {
     throw new BadRequestError(
-      `Unsupported recognition language "${raw ?? ""}". Supported languages: en, ta, te, kn, ml, hi.`,
+      `Unsupported recognition language "${raw ?? ""}". Supported languages: ${Object.keys(LANGUAGE_CAPABILITIES).join(", ")}.`,
       "UNSUPPORTED_LANGUAGE",
     );
   }
@@ -176,6 +240,22 @@ export function sanitizeMultilingualHints(hints?: string[] | null): {
     }
   }
   return { validHints, excludedHints };
+}
+
+export function sanitizeSelectedLanguages(
+  codes?: string[] | null,
+): SupportedLanguageCode[] {
+  if (!codes || codes.length === 0) return [];
+  const valid: SupportedLanguageCode[] = [];
+  const seen = new Set<string>();
+  for (const raw of codes) {
+    const cap = getLanguageCapability(raw);
+    if (!cap || seen.has(cap.code)) continue;
+    seen.add(cap.code);
+    valid.push(cap.code);
+    if (valid.length >= 20) break;
+  }
+  return valid;
 }
 
 export function sanitizeCustomKeyterms(terms?: string[] | null): string[] {

@@ -288,6 +288,9 @@ object NativeSessionStore {
 
     fun getCompactOverlayLanguageBadge(context: Context): String {
         val snap = getSpeechPreferencesSnapshot(context)
+        if (snap.recognitionMode == "auto" && snap.preferredLanguageHints.size == 1) {
+            return compactOverlayBadgeFor("fixed", snap.preferredLanguageHints.first())
+        }
         return compactOverlayBadgeFor(snap.recognitionMode, snap.preferredLanguage)
     }
 
@@ -300,6 +303,10 @@ object NativeSessionStore {
             "ml" -> "മലയാളം"
             "hi" -> "हिन्दी"
             "en" -> "EN"
+            "zh" -> "中文"
+            "ja" -> "日本語"
+            "es" -> "ES"
+            "de" -> "DE"
             else -> "Auto"
         }
     }

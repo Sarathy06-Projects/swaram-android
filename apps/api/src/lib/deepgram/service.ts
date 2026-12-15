@@ -138,10 +138,28 @@ export function buildDeepgramUploadConfig(options: {
   }
 
   if (inferredMode === "auto") {
-    params.set("language", "multi");
     const { validHints, excludedHints } = sanitizeMultilingualHints(
       options.preferredLanguageHints,
     );
+    if (validHints.length === 0 && excludedHints.includes("ml")) {
+      params.set("language", "ml");
+      return {
+        uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
+        model: "nova-3",
+        recognitionMode: "auto",
+        language: "ml",
+        deepgramLanguage: "ml",
+        languageHints: [],
+        excludedHints: [],
+        codeSwitchActive: false,
+        keyterms,
+        smartFormat: options.autoPunctuation,
+        numerals: options.autoPunctuation,
+        punctuate: options.autoPunctuation,
+      };
+    }
+
+    params.set("language", "multi");
     for (const hint of validHints) {
       params.append(
         "language_hint",

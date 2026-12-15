@@ -189,18 +189,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               Divider(height: 1, color: borderColor),
               SwitchListTile(
-                title: const Text('Automatic language detection'),
+                title: const Text('Multilingual mode'),
                 value: langPrefs.isAutoMode,
                 activeThumbColor: SvaramTheme.primaryPurple,
-                onChanged: (enabled) {
-                  final controller =
-                      ref.read(languagePreferencesProvider.notifier);
-                  if (enabled) {
-                    controller.selectAutoMode();
-                  } else {
-                    controller.selectFixedLanguage(langPrefs.lastFixedLanguage);
-                  }
-                },
+                onChanged: (enabled) => ref
+                    .read(languagePreferencesProvider.notifier)
+                    .setMultilingualMode(enabled),
               ),
               Divider(height: 1, color: borderColor),
               SwitchListTile(

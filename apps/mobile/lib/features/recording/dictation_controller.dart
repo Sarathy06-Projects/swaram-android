@@ -71,6 +71,11 @@ class DictationState {
   final String? errorMessage;
   final SpeechLanguageSnapshot? sessionLanguage;
 
+  bool get isSessionActive =>
+      phase == DictationPhase.recording ||
+      phase == DictationPhase.paused ||
+      phase == DictationPhase.processing;
+
   DictationState copyWith({
     DictationPhase? phase,
     DictationProcessingStep? processingStep,
@@ -306,8 +311,8 @@ class DictationController extends StateNotifier<DictationState> {
         if (snapshot.preferredLanguage != null)
           'preferredLanguage': snapshot.preferredLanguage,
         'writingStyle': snapshot.writingStyle,
-        if ((querySpec['languageHints'] as List).isNotEmpty)
-          'preferredLanguageHints': querySpec['languageHints'],
+        if (snapshot.preferredLanguageHints.isNotEmpty)
+          'preferredLanguageHints': snapshot.preferredLanguageHints,
         'codeSwitchEnglish': snapshot.codeSwitchEnglish,
         'indianEnglishAccent': snapshot.indianEnglishAccent,
         if (snapshot.customKeyterms.isNotEmpty)

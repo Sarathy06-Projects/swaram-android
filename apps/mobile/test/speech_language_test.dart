@@ -354,6 +354,29 @@ void main() {
       expect(taOut.toLowerCase(), contains('romba'));
       expect(taOut.toLowerCase(), contains('nandri'));
     });
+
+    test('applies per-language styles independently in Multilingual auto mode', () {
+      const mixed = 'நாளைக்கு meeting இருக்கு और मैं office में हूँ तथा తెలుగులో మాట్లాడుతున్నాను.';
+      final out = OutputScriptFormatter.format(
+        mixed,
+        const SpeechLanguageSnapshot(
+          recognitionMode: 'auto',
+          writingStyle: 'native',
+          perLanguageWritingPreferences: {
+            'ta': 'romanized',
+            'te': 'native',
+            'kn': 'native',
+            'ml': 'native',
+            'hi': 'romanized',
+          },
+        ),
+      );
+      expect(RegExp(r'[\u0B80-\u0BFF]').hasMatch(out), isFalse);
+      expect(RegExp(r'[\u0900-\u097F]').hasMatch(out), isFalse);
+      expect(RegExp(r'[\u0C00-\u0C7F]').hasMatch(out), isTrue);
+      expect(out, contains('meeting'));
+      expect(out, contains('office'));
+    });
   });
 
   group('LanguagePreferencesController state, persistence & offline recovery', () {
@@ -620,7 +643,7 @@ void main() {
   });
 
   group('Speech & Language screen UI', () {
-    testWidgets('expands fixed languages, shows Tanglish for Tamil, hides script cards for English, and warns during active recording', (tester) async {
+    testWidgets('renders Languages sections, toggles Multilingual mode, multi-selects, filters search, switches per-language styles & warns during active recording', (tester) async {
       final bridge = _MemoryNativeBridge();
       final storage = _MemorySessionStorage();
       final api = _ConfigurableApiClient(storage);
@@ -652,86 +675,92 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Speech & Language'), findsOneWidget);
-      expect(
-        find.text('Choose how Svaram understands and writes your voice.'),
-        findsOneWidget,
-      );
-      expect(find.text('Automatic detection'), findsOneWidget);
+      expect(find.text('Languages'), findsOneWidget);
+      expect(find.text('Multilingual mode'), findsOneWidget);
+      expect(find.text('Romanized Supported Language'), findsOneWidget);
+      expect(find.text('Tamil'), findsOneWidget);
+      expect(find.text('Telugu'), findsOneWidget);
+      expect(find.text('Kannada'), findsOneWidget);
+      expect(find.text('Malayalam'), findsOneWidget);
+      expect(find.text('Hindi'), findsOneWidget);
+      // All 5 Romanized languages default to Native
+      expect(find.text('Native'), findsNWidgets(5));
 
       final outerScroll = find.byType(Scrollable).first;
 
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('mode_fixed_card')),
-        200,
-        scrollable: outerScroll,
-      );
-      await tester.tap(find.byKey(const Key('mode_fixed_card')));
+      // Multi-select Tamil in Multilingual mode
+      await tester.tap(find.byKey(const Key('lang_row_ta')));
       await tester.pumpAndSettle();
 
-      expect(find.text('English'), findsAtLeastNWidgets(1));
-      expect(find.text('தமிழ்'), findsAtLeastNWidgets(1));
-      expect(find.text('తెలుగు'), findsAtLeastNWidgets(1));
-      expect(find.text('ಕನ್ನಡ'), findsAtLeastNWidgets(1));
-      expect(find.text('മലയാളം'), findsAtLeastNWidgets(1));
-      expect(find.text('हिन्दी'), findsAtLeastNWidgets(1));
+      // Switch Tamil dropdown from Native -> Tanglish
+      await tester.tap(find.byKey(const Key('style_dropdown_ta')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tanglish').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Tanglish'), findsOneWidget);
+      expect(find.text('Native'), findsNWidgets(4));
 
-      // Tamil shows Native vs Tanglish cards
+      // Scroll down to Other Languages (including Chinese, Japanese, English, Spanish, German)
       await tester.scrollUntilVisible(
-        find.byKey(const Key('writing_romanized_ta')),
+        find.byKey(const Key('lang_row_de')),
         250,
         scrollable: outerScroll,
       );
-      expect(find.text('How should Svaram write your speech?'), findsOneWidget);
-      expect(find.text('Romanized (Tanglish)'), findsOneWidget);
+      expect(find.text('Other Languages'), findsOneWidget);
+      expect(find.text('Chinese'), findsOneWidget);
+      expect(find.text('Japanese'), findsOneWidget);
+      expect(find.text('English'), findsOneWidget);
+      expect(find.text('Spanish'), findsOneWidget);
+      expect(find.text('German'), findsOneWidget);
 
-      // Switching to English hides Indian writing preference section
+      await tester.tap(find.byKey(const Key('lang_row_en')));
+      await tester.pumpAndSettle();
+      expect(api.patchBodies.last['preferredLanguageHints'], ['ta', 'en']);
+
+      // Test live search filtering
       await tester.scrollUntilVisible(
-        find.byKey(const Key('lang_card_en')),
-        -250,
+        find.byKey(const Key('languages_search_field')),
+        -350,
         scrollable: outerScroll,
       );
-      await tester.ensureVisible(find.byKey(const Key('lang_card_en')));
+      await tester.enterText(find.byKey(const Key('languages_search_field')), 'Japanese');
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('lang_card_en')));
+      expect(find.text('Japanese'), findsAtLeastNWidgets(1));
+      expect(find.text('Tamil'), findsNothing);
+      await tester.enterText(find.byKey(const Key('languages_search_field')), '');
       await tester.pumpAndSettle();
-      expect(find.text('How should Svaram write your speech?'), findsNothing);
 
-      // Switching to Telugu shows Romanized Telugu
+      // Scroll up and disable Multilingual mode -> switches to single language
       await tester.scrollUntilVisible(
-        find.byKey(const Key('lang_card_te')),
-        200,
-        scrollable: outerScroll,
-      );
-      await tester.ensureVisible(find.byKey(const Key('lang_card_te')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('lang_card_te')));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('writing_romanized_te')),
-        250,
-        scrollable: outerScroll,
-      );
-      expect(find.text('Romanized Telugu'), findsOneWidget);
-
-      // Simulate active recording banner
-      bridge.emit({'type': 'started', 'maxDurationSeconds': 120});
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Recording session active'),
+        find.byKey(const Key('switch_multilingual_mode')),
         -300,
         scrollable: outerScroll,
       );
-      await tester.ensureVisible(find.text('Recording session active'));
-      expect(find.text('Recording session active'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('switch_multilingual_mode')));
+      await tester.pumpAndSettle();
+      expect(api.patchBodies.last['recognitionMode'], 'fixed');
 
-      // Verify Accuracy & vocabulary section renders custom keyterm & Indian English tuning
+      // Active recording banner appears
+      bridge.emit({'type': 'started', 'maxDurationSeconds': 120});
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Recording session active — updated settings apply after this recording ends.'),
+        findsOneWidget,
+      );
+
+      // Verify Accuracy & vocabulary section expands and supports custom keyterms
       await tester.scrollUntilVisible(
-        find.byKey(const Key('keyterm_input_field')),
+        find.byKey(const Key('accuracy_vocabulary_toggle')),
         300,
         scrollable: outerScroll,
       );
-      expect(find.text('Accuracy & vocabulary'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('accuracy_vocabulary_toggle')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('keyterm_input_field')),
+        200,
+        scrollable: outerScroll,
+      );
       expect(find.byKey(const Key('switch_indian_english_accent')), findsOneWidget);
       await tester.enterText(find.byKey(const Key('keyterm_input_field')), 'Svaram');
       await tester.tap(find.byKey(const Key('keyterm_add_button')));

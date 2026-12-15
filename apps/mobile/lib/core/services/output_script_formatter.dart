@@ -32,13 +32,13 @@ class SpeechLanguageSnapshot {
   final List<String> customKeyterms;
 
   String effectiveWritingStyleFor(String? languageCode) {
-    if (languageCode == 'en') return 'native';
+    final cap = findSpeechLanguage(languageCode);
+    if (cap != null && !cap.supportsWritingStyle) return 'native';
+    if (languageCode != null && perLanguageWritingPreferences.containsKey(languageCode)) {
+      return perLanguageWritingPreferences[languageCode] ?? writingStyle;
+    }
     if (recognitionMode == 'fixed' && preferredLanguage != null) {
       return perLanguageWritingPreferences[preferredLanguage] ?? writingStyle;
-    }
-    if (languageCode != null && perLanguageWritingPreferences.containsKey(languageCode)) {
-      if (writingStyle == 'native') return 'native';
-      return perLanguageWritingPreferences[languageCode] ?? writingStyle;
     }
     return writingStyle;
   }
@@ -270,21 +270,11 @@ class OutputScriptFormatter {
     _ScriptTable table,
     SpeechLanguageSnapshot config,
   ) {
-    if (config.recognitionMode == 'fixed') {
-      final lang = findSpeechLanguage(config.preferredLanguage)?.code;
-      if (lang == 'en') return false;
-      final style = lang != null
-          ? (config.perLanguageWritingPreferences[lang] ?? config.writingStyle)
-          : config.writingStyle;
-      if (lang == table.code) {
-        return style == 'romanized';
-      }
-      return config.writingStyle == 'romanized';
-    }
-
-    if (config.writingStyle == 'native') return false;
     final perLang = config.perLanguageWritingPreferences[table.code];
-    return perLang == null || perLang == 'romanized';
+    if (perLang != null) {
+      return perLang == 'romanized';
+    }
+    return config.writingStyle == 'romanized';
   }
 
   static const _devanagariBilabials = {0x092A, 0x092B, 0x092C, 0x092D, 0x092E};
@@ -295,13 +285,18 @@ class OutputScriptFormatter {
         .replaceAll(RegExp(r' +([.,!?;:])'), r'$1')
         .trim();
     if (normalized.isEmpty) return '';
-    if (config.recognitionMode == 'auto' && config.writingStyle == 'native') {
+    final hasAnyRomanizedPref = config.perLanguageWritingPreferences.values
+        .any((style) => style == 'romanized');
+    if (config.recognitionMode == 'auto' &&
+        config.writingStyle == 'native' &&
+        !hasAnyRomanizedPref) {
       return config.autoCapitalization
           ? _capitalizeSentences(normalized)
           : normalized;
     }
     if (config.recognitionMode == 'fixed' &&
-        findSpeechLanguage(config.preferredLanguage)?.code == 'en') {
+        findSpeechLanguage(config.preferredLanguage)?.supportsWritingStyle == false &&
+        !hasAnyRomanizedPref) {
       return config.autoCapitalization
           ? _capitalizeSentences(normalized)
           : normalized;

@@ -80,6 +80,7 @@ class LanguagePreferencesState {
         preferredLanguage: preferredLanguage,
         writingStyle: writingStyle,
         perLanguageWritingPreferences: perLanguageWritingPreferences,
+        preferredLanguageHints: preferredLanguageHints,
       );
 
   String get summaryLine => formatSpeechSummaryLine(
@@ -87,7 +88,21 @@ class LanguagePreferencesState {
         preferredLanguage: preferredLanguage,
         writingStyle: writingStyle,
         perLanguageWritingPreferences: perLanguageWritingPreferences,
+        preferredLanguageHints: preferredLanguageHints,
       );
+
+  bool isLanguageSelected(String code) {
+    if (isAutoMode) {
+      return preferredLanguageHints.contains(code);
+    }
+    return preferredLanguage == code;
+  }
+
+  String styleForLanguage(String code) {
+    final cap = findSpeechLanguage(code);
+    if (cap == null || !cap.supportsWritingStyle) return 'native';
+    return perLanguageWritingPreferences[cap.code] ?? 'native';
+  }
 
   SpeechLanguageSnapshot toSnapshot() => SpeechLanguageSnapshot(
         recognitionMode: recognitionMode,
@@ -331,6 +346,75 @@ class LanguagePreferencesController
     }
   }
 
+  Future<void> setMultilingualMode(bool enabled) async {
+    if (enabled) {
+      await selectAutoMode();
+    } else {
+      final fallback = state.preferredLanguageHints.isNotEmpty
+          ? state.preferredLanguageHints.first
+          : state.lastFixedLanguage;
+      await selectFixedLanguage(fallback);
+    }
+  }
+
+  Future<void> toggleSelectedLanguage(String code) async {
+    final cap = findSpeechLanguage(code);
+    if (cap == null) return;
+
+    if (!state.isAutoMode) {
+      await selectFixedLanguage(cap.code);
+      return;
+    }
+
+    final current = List<String>.from(state.preferredLanguageHints);
+    if (current.contains(cap.code)) {
+      current.remove(cap.code);
+    } else {
+      current.add(cap.code);
+    }
+
+    final note = cap.code == 'ml' && current.contains('ml') && current.length > 1
+        ? 'Malayalam runs standalone when selected alone; mixed multilingual prioritizes the other checked languages.'
+        : null;
+
+    state = state.copyWith(
+      preferredLanguageHints: current,
+      lastFixedLanguage: cap.code,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      syncMessage: note,
+      clearSyncMessage: note == null,
+    );
+    await _persistLocally();
+    await _pushToServer(state.toPayload());
+  }
+
+  Future<void> setLanguageWritingStyle(String code, String style) async {
+    if (style != 'native' && style != 'romanized') return;
+    final cap = findSpeechLanguage(code);
+    if (cap == null || !cap.supportsWritingStyle) return;
+
+    final updatedPerLang = Map<String, String>.from(
+      state.perLanguageWritingPreferences,
+    )..[cap.code] = style;
+
+    final now = DateTime.now().toUtc();
+    final isFixedThisLang =
+        state.isFixedMode && state.preferredLanguage == cap.code;
+
+    state = state.copyWith(
+      writingStyle: isFixedThisLang ? style : state.writingStyle,
+      perLanguageWritingPreferences: updatedPerLang,
+      settingsUpdatedAt: now,
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
+    );
+    await _persistLocally();
+    await _pushToServer(state.toPayload());
+  }
+
   Future<void> setWritingStyle(String style) async {
     if (style != 'native' && style != 'romanized') return;
     final now = DateTime.now().toUtc();
@@ -564,8 +648,7 @@ class LanguagePreferencesController
 
     final rawHints = raw['preferredLanguageHints'];
     final hints = rawHints is List
-        ? sanitizeMultilingualHints(rawHints.map((e) => e.toString()).toList())
-            .acceptedHints
+        ? sanitizeSelectedLanguages(rawHints.map((e) => e.toString()).toList())
         : state.preferredLanguageHints;
 
     final rawStyle = (raw['writingStyle'] as String?) == 'romanized'

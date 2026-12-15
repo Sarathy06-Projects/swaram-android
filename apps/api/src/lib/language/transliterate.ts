@@ -220,21 +220,20 @@ function shouldTransliterateTable(
   policy: WritingStyle,
   perLangPrefs?: Record<string, WritingStyle>,
 ): boolean {
-  if (recognitionMode === "fixed") {
-    const fixedStyle =
-      (targetLanguage && perLangPrefs?.[targetLanguage]) ?? policy;
-    if (targetLanguage && targetLanguage === table.code) {
-      return fixedStyle === "romanized";
-    }
+  const perLang = perLangPrefs?.[table.code];
+  if (perLang !== undefined) {
+    return perLang === "romanized";
+  }
+
+  if (
+    recognitionMode === "fixed" &&
+    targetLanguage &&
+    targetLanguage === table.code
+  ) {
     return policy === "romanized";
   }
 
-  // Automatic recognition mode: obey configurable auto-mode output-script policy.
-  if (policy === "native") {
-    return false;
-  }
-  const perLang = perLangPrefs?.[table.code];
-  return perLang === undefined || perLang === "romanized";
+  return policy === "romanized";
 }
 
 const DEVANAGARI_BILABIALS = new Set([0x092a, 0x092b, 0x092c, 0x092d, 0x092e]);
@@ -426,7 +425,10 @@ export function formatOutputScript(options: {
 
   const mode = options.recognitionMode ?? (options.targetLanguage ? "fixed" : "auto");
   const style = options.writingStyle ?? "native";
-  if (style === "native") {
+  const hasAnyRomanizedPref = Object.values(
+    options.perLanguageWritingPreferences ?? {},
+  ).some((value) => value === "romanized");
+  if (style === "native" && !hasAnyRomanizedPref) {
     return options.autoCapitalization === false
       ? normalized
       : capitalizeSentenceStarts(normalized);

@@ -184,4 +184,59 @@ describe("deterministic Indic native and romanized transliteration", () => {
     expect(taOut.toLowerCase()).toContain("romba");
     expect(taOut.toLowerCase()).toContain("nandri");
   });
+
+  it("formats mixed-language multilingual transcripts according to each language's selected style", () => {
+    const mixed = formatOutputScript({
+      text: "நாளைக்கு meeting இருக்கு और मैं office से आ रहा हूँ तथा తెలుగులో మాట్లాడుతున్నాను.",
+      recognitionMode: "auto",
+      writingStyle: "native",
+      perLanguageWritingPreferences: {
+        ta: "romanized",
+        te: "native",
+        kn: "native",
+        ml: "native",
+        hi: "romanized",
+      },
+    });
+    // Tamil -> Tanglish (no Tamil chars)
+    expect(mixed).not.toMatch(/[\u0B80-\u0BFF]/);
+    // Hindi -> Hinglish (no Devanagari chars)
+    expect(mixed).not.toMatch(/[\u0900-\u097F]/);
+    // Telugu -> Native script preserved!
+    expect(mixed).toMatch(/[\u0C00-\u0C7F]/);
+    expect(mixed).toContain("meeting");
+    expect(mixed).toContain("office");
+  });
+
+  it("routes single-selected Malayalam in multilingual mode safely to monolingual Nova-3", () => {
+    const mlAuto = buildDeepgramUploadConfig({
+      recognitionMode: "auto",
+      preferredLanguageHints: ["ml"],
+      autoPunctuation: true,
+    });
+    expect(new URL(mlAuto.uploadUrl).searchParams.get("language")).toBe("ml");
+    expect(new URL(mlAuto.uploadUrl).searchParams.getAll("language_hint")).toEqual([]);
+  });
+
+  it("supports all 9 Nova-3 multilingual hints simultaneously", () => {
+    const allCfg = buildDeepgramUploadConfig({
+      recognitionMode: "auto",
+      preferredLanguageHints: ["en", "ta", "te", "kn", "ml", "hi", "zh", "ja", "es", "de"],
+      autoPunctuation: true,
+    });
+    const url = new URL(allCfg.uploadUrl);
+    expect(url.searchParams.get("language")).toBe("multi");
+    expect(url.searchParams.getAll("language_hint")).toEqual([
+      "en",
+      "ta",
+      "te",
+      "kn",
+      "hi",
+      "zh",
+      "ja",
+      "es",
+      "de",
+    ]);
+    expect(allCfg.excludedHints).toEqual(["ml"]);
+  });
 });

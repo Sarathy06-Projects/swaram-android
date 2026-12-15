@@ -54,7 +54,7 @@ object NativeTranscriptionClient {
             return NativeAuthGrant(
                 ok = false,
                 errorCode = "AUTH_REQUIRED",
-                errorMessage = "Sign in to Svaram first to enable transcription.",
+                errorMessage = "Sign in to Swaram first to enable transcription.",
             )
         }
 

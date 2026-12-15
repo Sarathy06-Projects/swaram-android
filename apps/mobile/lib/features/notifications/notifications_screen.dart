@@ -2,16 +2,72 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import '../../core/permissions/permission_state.dart';
 import '../../core/theme/svaram_theme.dart';
+import '../permissions/permission_controller.dart';
 import 'notifications_controller.dart';
 
-class NotificationsScreen extends ConsumerWidget {
+class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NotificationsScreen> createState() =>
+      _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    Future.microtask(() => ref.read(permissionControllerProvider.notifier).refresh());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(permissionControllerProvider.notifier).refresh();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _sendTestPush() async {
+    final res = await ref
+        .read(permissionControllerProvider.notifier)
+        .sendTestNotification(
+          title: 'Swaram notifications active',
+          body: 'Push alerts and dictation status updates are working on this device.',
+          route: '/notifications',
+        );
+    if (!mounted) return;
+    final sent = res['sent'] == true;
+    final openedSettings = res['openedSettings'] == true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          sent
+              ? 'Native Android notification delivered.'
+              : (openedSettings
+                  ? 'Enable notifications in Android Settings to receive alerts.'
+                  : 'Notification permission is required to display alerts.'),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(notificationsControllerProvider);
     final ctrl = ref.read(notificationsControllerProvider.notifier);
+    final permState = ref.watch(permissionControllerProvider);
+    final perms = permState.snapshot;
+    final permCtrl = ref.read(permissionControllerProvider.notifier);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor =
@@ -90,21 +146,31 @@ class NotificationsScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: state.unreadCount > 0
-                            ? IconButton(
-                                key: const Key('mark_all_read_button'),
-                                tooltip: 'Mark all as read',
-                                onPressed: ctrl.markAllAsRead,
-                                icon: const Icon(
-                                  Icons.done_all_rounded,
-                                  size: 20,
-                                  color: SvaramTheme.primaryBlue,
-                                ),
-                              )
-                            : const SizedBox.shrink(),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            key: const Key('send_test_notification_button'),
+                            tooltip: 'Send test notification',
+                            onPressed: permState.isBusy ? null : _sendTestPush,
+                            icon: const Icon(
+                              Icons.notifications_active_outlined,
+                              size: 20,
+                              color: SvaramTheme.primaryBlue,
+                            ),
+                          ),
+                          if (state.unreadCount > 0)
+                            IconButton(
+                              key: const Key('mark_all_read_button'),
+                              tooltip: 'Mark all as read',
+                              onPressed: ctrl.markAllAsRead,
+                              icon: const Icon(
+                                Icons.done_all_rounded,
+                                size: 20,
+                                color: SvaramTheme.primaryBlue,
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -142,6 +208,76 @@ class NotificationsScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+                if (!perms.notifications)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                    child: Container(
+                      key: const Key('notifications_permission_banner'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cardColor,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: SvaramTheme.primaryBlue.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.notifications_off_outlined,
+                            size: 20,
+                            color: SvaramTheme.primaryBlue,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Push notifications are off',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Allow Android notifications to get recording and quota alerts.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            key: const Key('allow_push_notifications_button'),
+                            onPressed: permState.isBusy
+                                ? null
+                                : () => permCtrl.requestNotifications(),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(76, 36),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                            ),
+                            child: Text(
+                              perms.notificationStatus ==
+                                      NotificationPermissionStatus
+                                          .permanentlyDenied
+                                  ? 'Settings'
+                                  : 'Allow',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (state.error != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),

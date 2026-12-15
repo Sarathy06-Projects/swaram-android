@@ -52,7 +52,7 @@ class AppException implements Exception {
       case DioExceptionType.connectionError:
         return const AppException(
           code: 'NETWORK_UNAVAILABLE',
-          message: 'Unable to reach Svaram servers.',
+          message: 'Unable to reach Swaram servers.',
         );
       default:
         return AppException(

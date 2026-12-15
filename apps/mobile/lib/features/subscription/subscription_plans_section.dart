@@ -51,7 +51,7 @@ class SubscriptionPlansSection extends ConsumerWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          'Unlock more voice typing with Svaram Pro.',
+          'Unlock more voice typing with Swaram Pro.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 14, color: textSecondary),
         ),

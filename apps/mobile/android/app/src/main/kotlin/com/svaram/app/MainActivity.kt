@@ -1,10 +1,14 @@
 package com.svaram.app
 
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import android.provider.Settings
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.NativeSnippet
 import com.svaram.app.bridge.RecordingEventBus
 import com.svaram.app.ime.SvaramInputMethodService
+import com.svaram.app.notifications.SwaramNotificationManager
 import com.svaram.app.overlay.SvaramOverlayService
 import com.svaram.app.permissions.OverlayPermissionManager
 import com.svaram.app.permissions.PermissionManager
@@ -17,6 +21,46 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
 
     private var pendingMicPermissionResult: MethodChannel.Result? = null
+    private var pendingNotificationPermissionResult: MethodChannel.Result? = null
+    private var pendingTestNotificationPayload: Triple<String, String, String?>? = null
+    private var pendingStartSourceAfterMic: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        SwaramNotificationManager.ensureAlertChannel(this)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(incoming: Intent?) {
+        if (incoming == null) return
+        if (incoming.action == ACTION_REQUEST_MIC_FOR_CAPTURE) {
+            val source = incoming.getStringExtra(EXTRA_CAPTURE_SOURCE)
+            incoming.action = null
+            if (PermissionManager.hasMicrophonePermission(this)) {
+                if (!source.isNullOrBlank()) {
+                    SvaramRecordingService.startRecording(this, source = source)
+                }
+            } else {
+                pendingStartSourceAfterMic = source
+                if (PermissionManager.getMicrophoneStatus(this) == PermissionManager.MicrophoneStatus.PERMANENTLY_DENIED) {
+                    PermissionManager.openAppSettings(this)
+                } else {
+                    PermissionManager.requestMicrophoneAndNotificationPermissions(this)
+                }
+            }
+        }
+        val route = incoming.getStringExtra(SwaramNotificationManager.EXTRA_NOTIFICATION_ROUTE)
+        if (!route.isNullOrBlank()) {
+            incoming.removeExtra(SwaramNotificationManager.EXTRA_NOTIFICATION_ROUTE)
+            RecordingEventBus.emit("open_route", mapOf("route" to route))
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -57,6 +101,64 @@ class MainActivity : FlutterActivity() {
                         result.success(PermissionManager.getPermissionSnapshot(this))
                     } else {
                         pendingMicPermissionResult = result
+                    }
+                }
+                "requestNotificationPermission" -> {
+                    if (pendingNotificationPermissionResult != null || pendingMicPermissionResult != null) {
+                        result.error(
+                            "PERMISSION_REQUEST_IN_PROGRESS",
+                            "A permission request is already in progress",
+                            null,
+                        )
+                        return@setMethodCallHandler
+                    }
+                    if (PermissionManager.hasNotificationPermission(this)) {
+                        result.success(PermissionManager.getPermissionSnapshot(this))
+                    } else if (PermissionManager.getNotificationStatus(this) ==
+                        PermissionManager.NotificationStatus.PERMANENTLY_DENIED
+                    ) {
+                        result.success(PermissionManager.getPermissionSnapshot(this))
+                    } else {
+                        val launched = PermissionManager.requestNotificationPermission(this)
+                        if (!launched) {
+                            result.success(PermissionManager.getPermissionSnapshot(this))
+                        } else {
+                            pendingNotificationPermissionResult = result
+                        }
+                    }
+                }
+                "sendTestNotification" -> {
+                    val title = call.argument<String>("title") ?: "Swaram notifications active"
+                    val body = call.argument<String>("body")
+                        ?: "Push alerts and dictation status updates are active on this device."
+                    val route = call.argument<String>("route") ?: "/notifications"
+
+                    if (PermissionManager.hasNotificationPermission(this)) {
+                        val sent = SwaramNotificationManager.showNotification(
+                            context = this,
+                            title = title,
+                            body = body,
+                            route = route,
+                        )
+                        result.success(mapOf("sent" to sent, "granted" to true))
+                    } else if (PermissionManager.getNotificationStatus(this) ==
+                        PermissionManager.NotificationStatus.PERMANENTLY_DENIED
+                    ) {
+                        PermissionManager.openAppSettings(this)
+                        result.success(mapOf("sent" to false, "granted" to false, "openedSettings" to true))
+                    } else {
+                        if (pendingNotificationPermissionResult != null) {
+                            result.success(mapOf("sent" to false, "granted" to false))
+                        } else {
+                            pendingTestNotificationPayload = Triple(title, body, route)
+                            val launched = PermissionManager.requestNotificationPermission(this)
+                            if (!launched) {
+                                pendingTestNotificationPayload = null
+                                result.success(mapOf("sent" to false, "granted" to false))
+                            } else {
+                                pendingNotificationPermissionResult = result
+                            }
+                        }
                     }
                 }
                 "openAppSettings" -> {
@@ -107,9 +209,16 @@ class MainActivity : FlutterActivity() {
                 }
                 "startRecording" -> {
                     if (!PermissionManager.hasMicrophonePermission(this)) {
+                        if (PermissionManager.getMicrophoneStatus(this) ==
+                            PermissionManager.MicrophoneStatus.PERMANENTLY_DENIED
+                        ) {
+                            PermissionManager.openAppSettings(this)
+                        } else {
+                            PermissionManager.requestMicrophoneAndNotificationPermissions(this)
+                        }
                         result.error(
                             "MICROPHONE_PERMISSION_DENIED",
-                            "Microphone permission not granted",
+                            "Microphone permission is required to record. Please allow Microphone access.",
                             null,
                         )
                     } else {
@@ -209,18 +318,57 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == PermissionManager.REQUEST_MIC_AND_NOTIFICATIONS) {
-            val snapshot = PermissionManager.getPermissionSnapshot(this)
-            val pending = pendingMicPermissionResult
-            pendingMicPermissionResult = null
-            pending?.success(snapshot)
-            RecordingEventBus.emit("permissions_changed", snapshot)
+        when (requestCode) {
+            PermissionManager.REQUEST_MIC_AND_NOTIFICATIONS -> {
+                val snapshot = PermissionManager.getPermissionSnapshot(this)
+                val pending = pendingMicPermissionResult
+                pendingMicPermissionResult = null
+                pending?.success(snapshot)
+                RecordingEventBus.emit("permissions_changed", snapshot)
+
+                val queuedSource = pendingStartSourceAfterMic
+                pendingStartSourceAfterMic = null
+                if (!queuedSource.isNullOrBlank() && PermissionManager.hasMicrophonePermission(this)) {
+                    SvaramRecordingService.startRecording(this, source = queuedSource)
+                }
+            }
+            PermissionManager.REQUEST_NOTIFICATIONS_ONLY -> {
+                val snapshot = PermissionManager.getPermissionSnapshot(this)
+                val pendingTest = pendingTestNotificationPayload
+                pendingTestNotificationPayload = null
+                val pending = pendingNotificationPermissionResult
+                pendingNotificationPermissionResult = null
+                RecordingEventBus.emit("permissions_changed", snapshot)
+
+                if (pendingTest != null) {
+                    val granted = PermissionManager.hasNotificationPermission(this)
+                    val sent = if (granted) {
+                        SwaramNotificationManager.showNotification(
+                            context = this,
+                            title = pendingTest.first,
+                            body = pendingTest.second,
+                            route = pendingTest.third,
+                        )
+                    } else {
+                        false
+                    }
+                    pending?.success(mapOf("sent" to sent, "granted" to granted))
+                } else {
+                    pending?.success(snapshot)
+                }
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        RecordingEventBus.emit("permissions_changed", PermissionManager.getPermissionSnapshot(this))
+        val snapshot = PermissionManager.getPermissionSnapshot(this)
+        RecordingEventBus.emit("permissions_changed", snapshot)
+        val queuedSource = pendingStartSourceAfterMic
+        if (!queuedSource.isNullOrBlank() && PermissionManager.hasMicrophonePermission(this)) {
+            pendingStartSourceAfterMic = null
+            SvaramRecordingService.startRecording(this, source = queuedSource)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -234,5 +382,16 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val NATIVE_METHOD_CHANNEL = "com.svaram.app/native"
         private const val RECORDING_EVENT_CHANNEL = "com.svaram.app/recording_events"
+        const val ACTION_REQUEST_MIC_FOR_CAPTURE = "com.svaram.app.action.REQUEST_MIC_FOR_CAPTURE"
+        const val EXTRA_CAPTURE_SOURCE = "capture_source"
+
+        fun launchForOnTheSpotMic(context: Context, source: String) {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_REQUEST_MIC_FOR_CAPTURE
+                putExtra(EXTRA_CAPTURE_SOURCE, source)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            context.startActivity(intent)
+        }
     }
 }

@@ -20,6 +20,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  static bool _autoPromptedNotifications = false;
   int? _selectedDayIndex;
 
   @override
@@ -37,6 +38,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.initState();
     Future.microtask(() async {
       await ref.read(permissionControllerProvider.notifier).refresh();
+      final snap = ref.read(permissionControllerProvider).snapshot;
+      if (mounted &&
+          !snap.notifications &&
+          snap.notificationStatus != NotificationPermissionStatus.permanentlyDenied &&
+          !_autoPromptedNotifications) {
+        _autoPromptedNotifications = true;
+        await ref.read(permissionControllerProvider.notifier).requestNotifications();
+      }
       await ref.read(languagePreferencesProvider.notifier).loadFromServer();
       await ref.read(notificationsControllerProvider.notifier).refresh();
     });
@@ -51,20 +60,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
 
-    if (!perms.microphone) {
-      if (perms.microphoneStatus ==
-          MicrophonePermissionStatus.permanentlyDenied) {
-        if (mounted) context.push('/permissions');
-        return;
-      }
+    await ref.read(permissionControllerProvider.notifier).refresh();
+    if (!mounted) return;
+    final currentPerms = ref.read(permissionControllerProvider).snapshot;
+    if (!currentPerms.microphone) {
       await ref.read(permissionControllerProvider.notifier).requestMicrophone();
       if (!mounted) return;
       final latest = ref.read(permissionControllerProvider).snapshot;
       if (!latest.microphone) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content:
-                Text('Microphone permission is required to start recording.'),
+          SnackBar(
+            content: const Text(
+              'Microphone permission is required to start speaking.',
+            ),
+            action: SnackBarAction(
+              label: 'Settings',
+              onPressed: () =>
+                  ref.read(permissionControllerProvider.notifier).openAppSettings(),
+            ),
           ),
         );
         return;
@@ -169,7 +182,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           child: Row(
                             children: [
                               Text(
-                                'Svaram.',
+                                'Swaram.',
                                 style: TextStyle(
                                   fontSize: 24,
                                   fontWeight: FontWeight.w700,

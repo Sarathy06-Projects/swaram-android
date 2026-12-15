@@ -60,6 +60,39 @@ class NativeBridge {
     return getPermissions();
   }
 
+  Future<PermissionSnapshot> requestNotificationPermission() async {
+    try {
+      final result = await _method.invokeMethod<dynamic>('requestNotificationPermission');
+      if (result is Map<Object?, Object?>) {
+        return PermissionSnapshot.fromMap(result);
+      }
+      return await getPermissions();
+    } on MissingPluginException {
+      return const PermissionSnapshot.empty();
+    }
+  }
+
+  Future<Map<String, dynamic>> sendTestNotification({
+    required String title,
+    required String body,
+    String? route,
+  }) async {
+    try {
+      final raw = await _method.invokeMethod<Map<Object?, Object?>>(
+        'sendTestNotification',
+        {
+          'title': title,
+          'body': body,
+          if (route != null) 'route': route,
+        },
+      );
+      if (raw == null) return const {'sent': false, 'granted': false};
+      return raw.map((k, v) => MapEntry(k.toString(), v));
+    } on MissingPluginException {
+      return const {'sent': false, 'granted': false};
+    }
+  }
+
   Future<void> openAppSettings() async {
     await _method.invokeMethod('openAppSettings');
   }

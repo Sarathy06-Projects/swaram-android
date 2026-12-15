@@ -68,24 +68,54 @@ enum KeyboardActivationStatus {
   }
 }
 
+enum NotificationPermissionStatus {
+  granted,
+  denied,
+  permanentlyDenied;
+
+  static NotificationPermissionStatus fromWire(
+    Object? value, {
+    bool fallbackBool = false,
+  }) {
+    switch (value) {
+      case 'granted':
+        return NotificationPermissionStatus.granted;
+      case 'permanently_denied':
+        return NotificationPermissionStatus.permanentlyDenied;
+      case 'denied':
+        return NotificationPermissionStatus.denied;
+      default:
+        return fallbackBool
+            ? NotificationPermissionStatus.granted
+            : NotificationPermissionStatus.denied;
+    }
+  }
+}
+
 class PermissionSnapshot {
   const PermissionSnapshot({
     required this.microphoneStatus,
     required this.overlayStatus,
     required this.keyboardStatus,
     required this.notifications,
-  });
+    NotificationPermissionStatus? notificationStatus,
+  }) : notificationStatus = notificationStatus ??
+            (notifications
+                ? NotificationPermissionStatus.granted
+                : NotificationPermissionStatus.denied);
 
   const PermissionSnapshot.empty()
       : microphoneStatus = MicrophonePermissionStatus.denied,
         overlayStatus = OverlayPermissionStatus.notGranted,
         keyboardStatus = KeyboardActivationStatus.disabled,
-        notifications = false;
+        notifications = false,
+        notificationStatus = NotificationPermissionStatus.denied;
 
   final MicrophonePermissionStatus microphoneStatus;
   final OverlayPermissionStatus overlayStatus;
   final KeyboardActivationStatus keyboardStatus;
   final bool notifications;
+  final NotificationPermissionStatus notificationStatus;
 
   bool get microphone => microphoneStatus == MicrophonePermissionStatus.granted;
   bool get overlay => overlayStatus == OverlayPermissionStatus.granted;
@@ -126,6 +156,10 @@ class PermissionSnapshot {
         fallbackSelected: kbSelectedBool,
       ),
       notifications: (map['notifications'] as bool?) ?? false,
+      notificationStatus: NotificationPermissionStatus.fromWire(
+        map['notificationStatus'],
+        fallbackBool: (map['notifications'] as bool?) ?? false,
+      ),
     );
   }
 }

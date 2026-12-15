@@ -49,7 +49,7 @@ export async function syncAndListNotifications(
       sourceKey: "welcome_setup",
       category: "setup",
       title: "Set up voice everywhere",
-      body: "Verify microphone, floating bubble, and Svaram Keyboard so dictation works inside any Android app.",
+      body: "Verify microphone, floating bubble, and Swaram Keyboard so dictation works inside any Android app.",
       actionRoute: "/permissions",
     },
   ];
@@ -59,7 +59,7 @@ export async function syncAndListNotifications(
       userId,
       sourceKey: `pro_active_${monthKey}`,
       category: "plan",
-      title: "Svaram Pro active",
+      title: "Swaram Pro active",
       body: `You have ${usage.monthlyAllowanceMinutes} monthly minutes and unlimited cloud transcript history.`,
       actionRoute: "/usage",
     });

@@ -18,10 +18,18 @@ import androidx.core.content.ContextCompat
  */
 object PermissionManager {
     const val REQUEST_MIC_AND_NOTIFICATIONS = 1001
+    const val REQUEST_NOTIFICATIONS_ONLY = 1002
     private const val PREFS_NAME = "svaram_permission_prefs"
     private const val KEY_MIC_REQUESTED = "mic_permission_requested"
+    private const val KEY_NOTIFICATION_REQUESTED = "notification_permission_requested"
 
     enum class MicrophoneStatus(val wireValue: String) {
+        GRANTED("granted"),
+        DENIED("denied"),
+        PERMANENTLY_DENIED("permanently_denied"),
+    }
+
+    enum class NotificationStatus(val wireValue: String) {
         GRANTED("granted"),
         DENIED("denied"),
         PERMANENTLY_DENIED("permanently_denied"),
@@ -98,17 +106,50 @@ object PermissionManager {
         return defaultImeId.startsWith("$packageName/")
     }
 
+    fun getNotificationStatus(activity: Activity?): NotificationStatus {
+        if (activity == null) {
+            return if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                NotificationStatus.GRANTED
+            } else {
+                NotificationStatus.DENIED
+            }
+        }
+        if (hasNotificationPermission(activity)) {
+            return NotificationStatus.GRANTED
+        }
+        val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val hasRequestedBefore = prefs.getBoolean(KEY_NOTIFICATION_REQUESTED, false)
+        if (!hasRequestedBefore) {
+            return NotificationStatus.DENIED
+        }
+        val showRationale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ActivityCompat.shouldShowRequestPermissionRationale(
+                activity,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        } else {
+            false
+        }
+        return if (showRationale) {
+            NotificationStatus.DENIED
+        } else {
+            NotificationStatus.PERMANENTLY_DENIED
+        }
+    }
+
     fun getPermissionSnapshot(activity: Activity): Map<String, Any> {
         val micStatus = getMicrophoneStatus(activity)
+        val notificationStatus = getNotificationStatus(activity)
         val overlayStatus = OverlayPermissionManager.getOverlayStatus(activity)
         val keyboardStatus = getKeyboardStatus(activity)
 
         return mapOf(
             "microphoneStatus" to micStatus.wireValue,
+            "notificationStatus" to notificationStatus.wireValue,
             "overlayStatus" to overlayStatus.wireValue,
             "keyboardStatus" to keyboardStatus.wireValue,
             "microphone" to (micStatus == MicrophoneStatus.GRANTED),
-            "notifications" to hasNotificationPermission(activity),
+            "notifications" to (notificationStatus == NotificationStatus.GRANTED),
             "overlay" to (overlayStatus == OverlayPermissionManager.OverlayStatus.GRANTED),
             "keyboardEnabled" to (keyboardStatus == KeyboardStatus.ENABLED_NOT_SELECTED ||
                 keyboardStatus == KeyboardStatus.SELECTED),
@@ -123,22 +164,43 @@ object PermissionManager {
             .apply()
     }
 
+    fun markNotificationRequested(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_NOTIFICATION_REQUESTED, true)
+            .apply()
+    }
+
     fun requestMicrophoneAndNotificationPermissions(activity: Activity): Boolean {
         val missing = mutableListOf<String>()
         if (!hasMicrophonePermission(activity)) {
             missing.add(Manifest.permission.RECORD_AUDIO)
+            markMicrophoneRequested(activity)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(activity)) {
             missing.add(Manifest.permission.POST_NOTIFICATIONS)
+            markNotificationRequested(activity)
         }
         if (missing.isEmpty()) {
             return false
         }
-        markMicrophoneRequested(activity)
         ActivityCompat.requestPermissions(
             activity,
             missing.toTypedArray(),
             REQUEST_MIC_AND_NOTIFICATIONS,
+        )
+        return true
+    }
+
+    fun requestNotificationPermission(activity: Activity): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || hasNotificationPermission(activity)) {
+            return false
+        }
+        markNotificationRequested(activity)
+        ActivityCompat.requestPermissions(
+            activity,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            REQUEST_NOTIFICATIONS_ONLY,
         )
         return true
     }

@@ -158,6 +158,29 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                         onOpenKeyboardSettings: controller.openKeyboardSettings,
                         onSelectKeyboard: controller.showKeyboardPicker,
                       ),
+                      const SizedBox(height: 14),
+                      _NotificationPermissionCard(
+                        status: snapshot.notificationStatus,
+                        isLoading: permState.activeAction ==
+                            PermissionActionType.notifications,
+                        isBusy: permState.isBusy,
+                        onEnable: controller.requestNotifications,
+                        onOpenSettings: controller.openAppSettings,
+                        onSendTest: () async {
+                          final res = await controller.sendTestNotification();
+                          if (!context.mounted) return;
+                          final sent = res['sent'] == true;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                sent
+                                    ? 'Push notification sent to this device.'
+                                    : 'Allow notifications to preview system alerts.',
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                       if (allDone) ...[
                         const SizedBox(height: 16),
                         Container(
@@ -182,7 +205,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  "You're all set. Svaram is ready.",
+                                  "You're all set. Swaram is ready.",
                                   style: TextStyle(
                                     color: SvaramTheme.successGreen,
                                     fontWeight: FontWeight.w600,
@@ -344,8 +367,59 @@ class _KeyboardPermissionCard extends StatelessWidget {
       iconBgLight: const Color(0xFFEAF2FF),
       title: 'Keyboard activation',
       description:
-          'Allows Svaram to insert transcribed text into the active text field.',
+          'Allows Swaram to insert transcribed text into the active text field.',
       bottomRow: bottom,
+    );
+  }
+}
+
+class _NotificationPermissionCard extends StatelessWidget {
+  const _NotificationPermissionCard({
+    required this.status,
+    required this.isLoading,
+    required this.isBusy,
+    required this.onEnable,
+    required this.onOpenSettings,
+    required this.onSendTest,
+  });
+
+  final NotificationPermissionStatus status;
+  final bool isLoading;
+  final bool isBusy;
+  final VoidCallback onEnable;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onSendTest;
+
+  @override
+  Widget build(BuildContext context) {
+    final isGranted = status == NotificationPermissionStatus.granted;
+    final isPermanent = status == NotificationPermissionStatus.permanentlyDenied;
+
+    return _PermissionCardShell(
+      icon: Icons.notifications_active_rounded,
+      iconColor: SvaramTheme.primaryBlue,
+      iconBgLight: const Color(0xFFE3F3FF),
+      title: 'Push notifications',
+      description: 'Displays recording controls, setup alerts, and usage updates.',
+      bottomRow: isGranted
+          ? Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(child: _EnabledActiveRow()),
+                const SizedBox(width: 8),
+                TextButton(
+                  key: const Key('permissions_send_test_notification'),
+                  onPressed: isBusy ? null : onSendTest,
+                  child: const Text('Test alert'),
+                ),
+              ],
+            )
+          : _ActionStatusRow(
+              statusText: isPermanent ? 'Permission denied' : 'Not enabled',
+              buttonLabel: isPermanent ? 'Open Settings' : 'Enable',
+              isLoading: isLoading,
+              onPressed: isBusy ? null : (isPermanent ? onOpenSettings : onEnable),
+            ),
     );
   }
 }

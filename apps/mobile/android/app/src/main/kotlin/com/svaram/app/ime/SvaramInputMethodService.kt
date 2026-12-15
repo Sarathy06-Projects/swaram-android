@@ -74,10 +74,10 @@ class SvaramInputMethodService : InputMethodService(), SvaramRecordingService.St
 
             if (!PermissionManager.hasMicrophonePermission(this)) {
                 statusView?.text = "Microphone permission required"
-                val launchIntent = Intent(this, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(launchIntent)
+                MainActivity.launchForOnTheSpotMic(
+                    this,
+                    source = SvaramRecordingService.SOURCE_IME,
+                )
                 return@setOnClickListener
             }
 

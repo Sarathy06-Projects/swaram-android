@@ -46,11 +46,65 @@ class _FakeNativeBridge extends NativeBridge {
     _eventsController.add(event);
   }
 
+  int requestNotificationCalls = 0;
+  int requestMicCalls = 0;
+  int openOverlaySettingsCalls = 0;
+  int openKeyboardSettingsCalls = 0;
+  int showInputMethodPickerCalls = 0;
+  int startRecordingCalls = 0;
+  int sendTestNotificationCalls = 0;
+
   @override
   Future<PermissionSnapshot> getPermissions() async => snapshot;
 
   @override
-  Future<PermissionSnapshot> requestMicrophonePermission() async => snapshot;
+  Future<PermissionSnapshot> requestMicrophonePermission() async {
+    requestMicCalls++;
+    return snapshot;
+  }
+
+  @override
+  Future<PermissionSnapshot> requestNotificationPermission() async {
+    requestNotificationCalls++;
+    snapshot = PermissionSnapshot(
+      microphoneStatus: snapshot.microphoneStatus,
+      overlayStatus: snapshot.overlayStatus,
+      keyboardStatus: snapshot.keyboardStatus,
+      notifications: true,
+      notificationStatus: NotificationPermissionStatus.granted,
+    );
+    return snapshot;
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendTestNotification({
+    required String title,
+    required String body,
+    String? route,
+  }) async {
+    sendTestNotificationCalls++;
+    return {'sent': true, 'granted': snapshot.notifications};
+  }
+
+  @override
+  Future<void> openOverlaySettings() async {
+    openOverlaySettingsCalls++;
+  }
+
+  @override
+  Future<void> openKeyboardSettings() async {
+    openKeyboardSettingsCalls++;
+  }
+
+  @override
+  Future<void> showInputMethodPicker() async {
+    showInputMethodPickerCalls++;
+  }
+
+  @override
+  Future<void> startRecording() async {
+    startRecordingCalls++;
+  }
 
   @override
   Future<void> syncNativeState({
@@ -326,10 +380,10 @@ void main() {
 
       expect(find.text('Setup progress: 3 of 3 completed.'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text("You're all set. Svaram is ready."),
+        find.text("You're all set. Swaram is ready."),
         200,
       );
-      expect(find.text("You're all set. Svaram is ready."), findsOneWidget);
+      expect(find.text("You're all set. Swaram is ready."), findsOneWidget);
 
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
@@ -749,7 +803,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Exact Figma elements present
-      expect(find.text('Svaram.'), findsOneWidget);
+      expect(find.text('Swaram.'), findsOneWidget);
+      expect(find.text('Svaram.'), findsNothing);
       expect(find.text('Your voice, everywhere.'), findsOneWidget);
       expect(find.text('Speak naturally. Get text instantly.'), findsOneWidget);
       expect(find.text('Tap to dictate anything.'), findsOneWidget);
@@ -775,6 +830,95 @@ void main() {
       await tester.tap(find.byKey(const Key('home_theme_toggle_button')));
       await tester.pumpAndSettle();
       expect(capturedContainer.read(themeModeProvider), ThemeMode.dark);
+    });
+
+    testWidgets('Home Start speaking requests mic permission on the spot when denied',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(
+        const PermissionSnapshot(
+          microphoneStatus: MicrophonePermissionStatus.denied,
+          overlayStatus: OverlayPermissionStatus.notGranted,
+          keyboardStatus: KeyboardActivationStatus.disabled,
+          notifications: true,
+        ),
+      );
+      final storage = _InMemorySessionStorage();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+            usageSummaryProvider.overrideWith(
+              (ref) async => const UsageSummaryModel.freeDefaults(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: SvaramTheme.light(),
+            darkTheme: SvaramTheme.dark(),
+            themeMode: ThemeMode.dark,
+            home: const HomeScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('home_start_recording_button')));
+      await tester.pumpAndSettle();
+
+      expect(fakeBridge.requestMicCalls, 1);
+      expect(fakeBridge.startRecordingCalls, 0);
+      expect(
+        find.text('Microphone permission is required to start speaking.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('NotificationsScreen prompts for push permission when off and sends test alert',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(
+        const PermissionSnapshot(
+          microphoneStatus: MicrophonePermissionStatus.granted,
+          overlayStatus: OverlayPermissionStatus.granted,
+          keyboardStatus: KeyboardActivationStatus.selected,
+          notifications: false,
+        ),
+      );
+      final storage = _InMemorySessionStorage();
+      final api = _FakeApiClient(storage);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(api),
+            notificationsControllerProvider.overrideWith((ref) {
+              return NotificationsController(ref, api, storage, autoRefresh: false);
+            }),
+          ],
+          child: MaterialApp(
+            theme: SvaramTheme.light(),
+            darkTheme: SvaramTheme.dark(),
+            themeMode: ThemeMode.dark,
+            home: const NotificationsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('notifications_permission_banner')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('allow_push_notifications_button')));
+      await tester.pumpAndSettle();
+
+      expect(fakeBridge.requestNotificationCalls, 1);
+      expect(find.byKey(const Key('notifications_permission_banner')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('send_test_notification_button')));
+      await tester.pumpAndSettle();
+      expect(fakeBridge.sendTestNotificationCalls, 1);
+      expect(find.text('Native Android notification delivered.'), findsOneWidget);
     });
 
     testWidgets('NotificationsScreen lists alerts, filters unread, and marks all read', (tester) async {

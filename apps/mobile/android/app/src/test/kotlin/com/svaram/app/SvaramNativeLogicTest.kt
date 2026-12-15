@@ -7,6 +7,7 @@ import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.ime.SvaramInputMethodService
 import com.svaram.app.language.OutputScriptFormatter
 import com.svaram.app.language.SpeechConfigSnapshot
+import com.svaram.app.notifications.SwaramNotificationManager
 import com.svaram.app.overlay.SvaramOverlayService
 import com.svaram.app.permissions.PermissionManager
 import com.svaram.app.service.SvaramRecordingService
@@ -236,5 +237,20 @@ class SvaramNativeLogicTest {
     fun idleBubbleSizeIsReducedAndSemiTransparent() {
         assertTrue(SvaramOverlayService.IDLE_BUBBLE_SIZE_DP in 42..50)
         assertTrue(SvaramOverlayService.IDLE_BUBBLE_ALPHA in 0.6f..0.85f)
+    }
+
+    @Test
+    fun exposesNotificationChannelAndOnTheSpotMicContract() {
+        assertEquals("swaram_alerts_channel", SwaramNotificationManager.CHANNEL_ALERTS_ID)
+        assertEquals(PermissionManager.NotificationStatus.GRANTED.wireValue, "granted")
+        assertEquals(PermissionManager.NotificationStatus.DENIED.wireValue, "denied")
+        assertEquals(
+            PermissionManager.NotificationStatus.PERMANENTLY_DENIED.wireValue,
+            "permanently_denied",
+        )
+        assertEquals(
+            "com.svaram.app.action.REQUEST_MIC_FOR_CAPTURE",
+            MainActivity.ACTION_REQUEST_MIC_FOR_CAPTURE,
+        )
     }
 }

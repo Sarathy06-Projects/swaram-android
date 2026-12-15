@@ -18,7 +18,7 @@ class SvaramApp extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp.router(
-      title: 'Svaram',
+      title: 'Swaram',
       debugShowCheckedModeBanner: false,
       theme: SvaramTheme.light(),
       darkTheme: SvaramTheme.dark(),

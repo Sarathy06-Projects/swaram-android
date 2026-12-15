@@ -74,7 +74,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       SvaramLoaderStep(
         title: 'Verifying session',
         subtitle: stage == AuthLoadingStage.persistingSession
-            ? 'Svaram session verified'
+            ? 'Swaram session verified'
             : (stage == AuthLoadingStage.verifyingBackend
                 ? 'Validating Google identity & issuing secure token...'
                 : 'Waiting for Google sign-in'),
@@ -155,7 +155,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ),
                     const SizedBox(height: 24),
                     Text(
-                      'Welcome to Svaram.',
+                      'Welcome to Swaram.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 30,

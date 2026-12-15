@@ -382,7 +382,7 @@ class SvaramOverlayService : Service() {
             }
             elevation = dp(8).toFloat()
             alpha = IDLE_BUBBLE_ALPHA
-            contentDescription = "Svaram dictation bubble"
+            contentDescription = "Swaram dictation bubble"
         }
 
         val icon = ImageView(this).apply {
@@ -532,10 +532,17 @@ class SvaramOverlayService : Service() {
                         true
                     } else {
                         performHaptic()
-                        SvaramRecordingService.startRecording(
-                            this,
-                            source = SvaramRecordingService.SOURCE_OVERLAY,
-                        )
+                        if (!PermissionManager.hasMicrophonePermission(this)) {
+                            MainActivity.launchForOnTheSpotMic(
+                                this,
+                                source = SvaramRecordingService.SOURCE_OVERLAY,
+                            )
+                        } else {
+                            SvaramRecordingService.startRecording(
+                                this,
+                                source = SvaramRecordingService.SOURCE_OVERLAY,
+                            )
+                        }
                         true
                     }
                 }
@@ -724,7 +731,7 @@ class SvaramOverlayService : Service() {
             SvaramInputMethodService.CommitResult.RESTRICTED_FIELD.name ->
                 "Protected password fields block auto-insertion."
             SvaramInputMethodService.CommitResult.NO_INPUT_CONNECTION.name ->
-                "Select Svaram Voice Keyboard for automatic insertion, or copy below:"
+                "Select Swaram Voice Keyboard for automatic insertion, or copy below:"
             else ->
                 "Unable to auto-insert into this field. Copy or retry below:"
         }
@@ -805,7 +812,7 @@ class SvaramOverlayService : Service() {
                     } else {
                         Toast.makeText(
                             this@SvaramOverlayService,
-                            "Switch to Svaram Voice Keyboard first.",
+                            "Switch to Swaram Voice Keyboard first.",
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
@@ -855,7 +862,7 @@ class SvaramOverlayService : Service() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(
-                makePillButton("Open Svaram", "#4697CF", Color.WHITE) {
+                makePillButton("Open Swaram", "#4697CF", Color.WHITE) {
                     setMode(BubbleMode.IDLE)
                     openSvaramApp()
                 },
@@ -897,7 +904,7 @@ class SvaramOverlayService : Service() {
         }
         menu.addView(
             TextView(this).apply {
-                text = "Svaram · $badgeText$styleNote"
+                text = "Swaram · $badgeText$styleNote"
                 setTextColor(Color.parseColor("#A1A1AA"))
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
@@ -956,7 +963,7 @@ class SvaramOverlayService : Service() {
         }
 
         menu.addView(
-            makeMenuRow("Open Svaram") {
+            makeMenuRow("Open Swaram") {
                 setMode(BubbleMode.IDLE)
                 openSvaramApp()
             },
@@ -1117,7 +1124,7 @@ class SvaramOverlayService : Service() {
 
     private fun copyToClipboard(text: String) {
         val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cb.setPrimaryClip(ClipData.newPlainText("Svaram Transcript", text))
+        cb.setPrimaryClip(ClipData.newPlainText("Swaram Transcript", text))
         Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
     }
 

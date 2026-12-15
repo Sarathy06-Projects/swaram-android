@@ -170,7 +170,7 @@ class AuthController extends StateNotifier<AuthState> {
 
       state = const AuthState.authenticating(
         AuthLoadingStage.verifyingBackend,
-        'Verifying Google identity with Svaram...',
+        'Verifying Google identity with Swaram...',
       );
       final auth = await account.authentication;
       final idToken = auth.idToken;

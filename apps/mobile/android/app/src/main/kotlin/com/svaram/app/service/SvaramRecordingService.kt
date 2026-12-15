@@ -206,7 +206,7 @@ class SvaramRecordingService : Service() {
                 source = source,
                 code = if (isFgsBlocked) "BACKGROUND_MIC_RESTRICTED" else "FOREGROUND_START_FAILED",
                 message = if (isFgsBlocked) {
-                    "Android blocked background microphone start. Open Svaram or tap again."
+                    "Android blocked background microphone start. Open Swaram or tap again."
                 } else {
                     "Unable to start microphone foreground service."
                 },
@@ -587,7 +587,7 @@ class SvaramRecordingService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(
-                if (isPaused) "Svaram dictation paused" else getString(R.string.recording_notification_title),
+                if (isPaused) "Swaram dictation paused" else getString(R.string.recording_notification_title),
             )
             .setContentText(statusText)
             .setOngoing(true)

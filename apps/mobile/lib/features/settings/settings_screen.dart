@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../app/providers.dart';
+import '../../core/permissions/permission_state.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
 import '../authentication/auth_controller.dart';
@@ -17,13 +18,16 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+class _SettingsScreenState extends ConsumerState<SettingsScreen>
+    with WidgetsBindingObserver {
   bool _bubbleActive = false;
+  bool _pendingEnableBubbleAfterResume = false;
   StreamSubscription<Map<String, dynamic>>? _overlaySub;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Future.microtask(_loadBubbleState);
     _overlaySub = ref.read(nativeBridgeProvider).recordingEvents.listen((event) {
       final type = event['type'];
@@ -37,7 +41,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      Future.microtask(_syncPermissionsOnResume);
+    }
+  }
+
+  Future<void> _syncPermissionsOnResume() async {
+    await ref.read(permissionControllerProvider.notifier).refresh();
+    if (!mounted) return;
+    final perms = ref.read(permissionControllerProvider).snapshot;
+    if (_pendingEnableBubbleAfterResume) {
+      _pendingEnableBubbleAfterResume = false;
+      if (perms.overlay) {
+        await ref.read(permissionControllerProvider.notifier).showOverlayBubble();
+        await ref.read(languagePreferencesProvider.notifier).setFloatingEnabled(true);
+        if (mounted) setState(() => _bubbleActive = true);
+      }
+    } else {
+      await _loadBubbleState();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _overlaySub?.cancel();
     super.dispose();
   }
@@ -139,7 +167,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        auth.session?.displayName ?? 'Svaram User',
+                        auth.session?.displayName ?? 'Swaram User',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
@@ -227,7 +255,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 value: _bubbleActive && perms.overlay,
                 onChanged: (value) async {
                   if (!perms.overlay) {
-                    context.push('/permissions');
+                    if (value) {
+                      _pendingEnableBubbleAfterResume = true;
+                      await ref
+                          .read(permissionControllerProvider.notifier)
+                          .openOverlaySettings();
+                    }
                     return;
                   }
                   if (value) {
@@ -255,7 +288,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               Divider(height: 1, color: borderColor),
               ListTile(
-                title: const Text('Svaram keyboard status'),
+                title: const Text('Swaram keyboard status'),
                 trailing: Text(
                   perms.keyboardSelected
                       ? 'Active'
@@ -269,7 +302,57 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                onTap: () => context.push('/permissions'),
+                onTap: () async {
+                  if (!perms.keyboardEnabled) {
+                    await ref
+                        .read(permissionControllerProvider.notifier)
+                        .openKeyboardSettings();
+                  } else if (!perms.keyboardSelected) {
+                    await ref
+                        .read(permissionControllerProvider.notifier)
+                        .showKeyboardPicker();
+                  } else {
+                    context.push('/permissions');
+                  }
+                },
+              ),
+              Divider(height: 1, color: borderColor),
+              ListTile(
+                key: const Key('settings_push_notifications_tile'),
+                title: const Text('Push notifications'),
+                subtitle: Text(
+                  perms.notifications
+                      ? 'Tap to send a live test alert'
+                      : (perms.notificationStatus ==
+                              NotificationPermissionStatus.permanentlyDenied
+                          ? 'Open Android Settings to allow notifications'
+                          : 'Tap to enable Android push notifications'),
+                ),
+                trailing: Text(
+                  perms.notifications ? 'Test alert' : 'Allow',
+                  style: TextStyle(
+                    color: perms.notifications
+                        ? SvaramTheme.primaryBlue
+                        : SvaramTheme.warningOrange,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onTap: () async {
+                  final res = await ref
+                      .read(permissionControllerProvider.notifier)
+                      .sendTestNotification();
+                  if (!context.mounted) return;
+                  final sent = res['sent'] == true;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        sent
+                            ? 'Native Android notification delivered.'
+                            : 'Allow notification permission to test alerts.',
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
           ),
@@ -348,7 +431,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     builder: (ctx) => AlertDialog(
                       title: const Text('Delete account?'),
                       content: const Text(
-                        'This permanently deletes your Svaram profile, preferences, and transcript history.',
+                        'This permanently deletes your Swaram profile, preferences, and transcript history.',
                       ),
                       actions: [
                         TextButton(

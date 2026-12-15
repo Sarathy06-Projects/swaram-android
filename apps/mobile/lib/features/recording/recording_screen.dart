@@ -128,7 +128,7 @@ class RecordingScreen extends ConsumerWidget {
                 Text(
                   isPaused
                       ? 'Tap Resume to keep speaking, or Stop to transcribe.'
-                      : 'Speak naturally. Svaram will handle the rest.',
+                      : 'Speak naturally. Swaram will handle the rest.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14, color: textSecondary),
                 ),

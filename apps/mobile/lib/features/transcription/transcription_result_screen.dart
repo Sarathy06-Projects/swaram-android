@@ -266,7 +266,7 @@ class _TranscriptionResultScreenState
                 Text(
                   state.insertStatus == 'RESTRICTED_FIELD'
                       ? 'Password and secure fields disable automatic text insertion.'
-                      : 'Use the floating bubble in WhatsApp, Gmail, or browsers with Svaram Keyboard active to auto-insert directly at your cursor.',
+                      : 'Use the floating bubble in WhatsApp, Gmail, or browsers with Swaram Keyboard active to auto-insert directly at your cursor.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: textSecondary),
                 ),

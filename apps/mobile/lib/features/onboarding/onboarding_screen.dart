@@ -50,7 +50,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Svaram',
+                        'Swaram',
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -90,7 +90,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           illustration: _EverywhereIllustration(),
                           title: 'Ready wherever\nyou type.',
                           subtitle:
-                              'Tap the floating mic bubble or switch to the Svaram keyboard to dictate into any field.',
+                              'Tap the floating mic bubble or switch to the Swaram keyboard to dictate into any field.',
                         ),
                       ],
                     ),

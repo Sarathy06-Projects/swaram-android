@@ -91,7 +91,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               ),
               const SizedBox(height: 20),
               Text(
-                'Svaram',
+                'Swaram',
                 style: TextStyle(
                   fontSize: 30,
                   fontWeight: FontWeight.w700,

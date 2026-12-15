@@ -7,6 +7,7 @@ import '../../core/services/native_bridge.dart';
 
 enum PermissionActionType {
   microphone,
+  notifications,
   overlay,
   keyboardEnable,
   keyboardSelect,
@@ -80,6 +81,7 @@ class PermissionController extends StateNotifier<PermissionControllerState> {
       clearError: true,
     );
     try {
+      await refresh();
       if (state.snapshot.microphoneStatus ==
           MicrophonePermissionStatus.permanentlyDenied) {
         await _bridge.openAppSettings();
@@ -89,6 +91,60 @@ class PermissionController extends StateNotifier<PermissionControllerState> {
       }
     } on PlatformException catch (e) {
       state = state.copyWith(errorMessage: e.message ?? 'Permission request failed.');
+    } finally {
+      state = state.copyWith(clearAction: true);
+    }
+  }
+
+  Future<bool> requestNotifications() async {
+    if (state.isBusy) return state.snapshot.notifications;
+    state = state.copyWith(
+      activeAction: PermissionActionType.notifications,
+      clearError: true,
+    );
+    try {
+      await refresh();
+      if (state.snapshot.notificationStatus ==
+          NotificationPermissionStatus.permanentlyDenied) {
+        await _bridge.openAppSettings();
+        return false;
+      }
+      final updated = await _bridge.requestNotificationPermission();
+      state = state.copyWith(snapshot: updated);
+      return updated.notifications;
+    } on PlatformException catch (e) {
+      state = state.copyWith(
+        errorMessage: e.message ?? 'Notification permission request failed.',
+      );
+      return false;
+    } finally {
+      state = state.copyWith(clearAction: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> sendTestNotification({
+    String title = 'Swaram notifications active',
+    String body = 'Push alerts and dictation updates are working on this device.',
+    String? route = '/notifications',
+  }) async {
+    if (state.isBusy) return const {'sent': false, 'granted': false};
+    state = state.copyWith(
+      activeAction: PermissionActionType.notifications,
+      clearError: true,
+    );
+    try {
+      final result = await _bridge.sendTestNotification(
+        title: title,
+        body: body,
+        route: route,
+      );
+      await refresh();
+      return result;
+    } on PlatformException catch (e) {
+      state = state.copyWith(
+        errorMessage: e.message ?? 'Unable to send notification.',
+      );
+      return const {'sent': false, 'granted': false};
     } finally {
       state = state.copyWith(clearAction: true);
     }

@@ -49,7 +49,7 @@ class AppNotificationItem {
       id: json['id'] as String,
       sourceKey: (json['sourceKey'] as String?) ?? '',
       category: (json['category'] as String?) ?? 'system',
-      title: (json['title'] as String?) ?? 'Svaram update',
+      title: (json['title'] as String?) ?? 'Swaram update',
       body: (json['body'] as String?) ?? '',
       actionRoute: json['actionRoute'] as String?,
       isRead: (json['isRead'] as bool?) ?? false,
@@ -180,7 +180,7 @@ class NotificationsController extends StateNotifier<NotificationsState> {
             category: 'setup',
             title: 'Set up voice everywhere',
             body:
-                'Verify microphone, floating bubble, and Svaram Keyboard so dictation works inside any app.',
+                'Verify microphone, floating bubble, and Swaram Keyboard so dictation works inside any app.',
             actionRoute: '/permissions',
             isRead: _localReadKeys.contains('local_welcome_setup'),
             createdAt: DateTime.now(),

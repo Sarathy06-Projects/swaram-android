@@ -35,7 +35,7 @@ class LanguageCapability {
   final String? mixedRomanizedExample;
   final String? multilingualLimitationNote;
 
-  String get selectionPrompt => 'How should Svaram write your speech?';
+  String get selectionPrompt => 'How should Swaram write your speech?';
 }
 
 const List<LanguageCapability> kRomanizedLanguages = [

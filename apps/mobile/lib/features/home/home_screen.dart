@@ -23,6 +23,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   int? _selectedDayIndex;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    precacheImage(const AssetImage('assets/images/home_sky_card.png'), context);
+  }
+
+  @override
   void initState() {
     super.initState();
     Future.microtask(() async {
@@ -341,10 +347,24 @@ class _HeroSkyRecordingCard extends StatelessWidget {
           alignment: Alignment.center,
           children: [
             Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: isDark
+                        ? const [Color(0xFF0E1B2B), Color(0xFF142438)]
+                        : const [Color(0xFFC2E4FC), Color(0xFFE7F5FF)],
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(
               child: Image.asset(
                 'assets/images/home_sky_card.png',
                 fit: BoxFit.cover,
                 alignment: Alignment.center,
+                gaplessPlayback: true,
               ),
             ),
             if (isDark)

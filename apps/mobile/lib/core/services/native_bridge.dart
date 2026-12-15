@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import '../permissions/permission_state.dart';
 
@@ -10,14 +11,39 @@ class NativeBridge {
 
   final MethodChannel _method;
   final EventChannel _events;
+  StreamController<Map<String, dynamic>>? _sharedEventsController;
+  StreamSubscription<dynamic>? _nativeEventSubscription;
 
+  /// Multiplexes the single Android EventChannel sink safely across all Dart
+  /// listeners (DictationController, PermissionController, SettingsScreen, etc.)
+  /// so disposing a route-scoped listener never cancels the native EventSink.
   Stream<Map<String, dynamic>> get recordingEvents {
-    return _events.receiveBroadcastStream().map((event) {
-      if (event is Map) {
-        return event.map((key, value) => MapEntry(key.toString(), value));
-      }
-      return <String, dynamic>{};
-    });
+    var controller = _sharedEventsController;
+    if (controller == null) {
+      controller = StreamController<Map<String, dynamic>>.broadcast(sync: true);
+      _sharedEventsController = controller;
+      _nativeEventSubscription = _events.receiveBroadcastStream().listen(
+        (event) {
+          final parsed = event is Map
+              ? event.map((key, value) => MapEntry(key.toString(), value))
+              : <String, dynamic>{};
+          if (!controller!.isClosed) {
+            controller.add(parsed);
+          }
+        },
+        onError: (Object error, StackTrace stack) {
+          // Keep native event stream alive cleanly across transient blips.
+        },
+      );
+    }
+    return controller.stream;
+  }
+
+  void dispose() {
+    _nativeEventSubscription?.cancel();
+    _nativeEventSubscription = null;
+    _sharedEventsController?.close();
+    _sharedEventsController = null;
   }
 
   Future<PermissionSnapshot> getPermissions() async {

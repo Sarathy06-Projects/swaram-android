@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../app/providers.dart';
+import '../../core/permissions/permission_state.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
 import '../authentication/auth_controller.dart';
@@ -34,6 +35,36 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (hour < 12) return 'Good morning';
     if (hour < 17) return 'Good afternoon';
     return 'Good evening';
+  }
+
+  Future<void> _handleRecordAction(
+    DictationPhase phase,
+    PermissionSnapshot perms,
+  ) async {
+    if (phase == DictationPhase.recording || phase == DictationPhase.paused) {
+      context.go('/recording');
+      return;
+    }
+
+    if (!perms.microphone) {
+      if (perms.microphoneStatus == MicrophonePermissionStatus.permanentlyDenied) {
+        if (mounted) context.push('/permissions');
+        return;
+      }
+      await ref.read(permissionControllerProvider.notifier).requestMicrophone();
+      if (!mounted) return;
+      final latest = ref.read(permissionControllerProvider).snapshot;
+      if (!latest.microphone) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Microphone permission is required to start recording.'),
+          ),
+        );
+        return;
+      }
+    }
+
+    await ref.read(dictationControllerProvider.notifier).startDictation();
   }
 
   @override
@@ -246,11 +277,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 child: Center(
                                   child: InkWell(
                                     customBorder: const CircleBorder(),
-                                    onTap: dictation.phase == DictationPhase.idle
-                                        ? () => ref
-                                            .read(dictationControllerProvider.notifier)
-                                            .startDictation()
-                                        : null,
+                                    onTap: dictation.phase == DictationPhase.processing
+                                        ? null
+                                        : () => _handleRecordAction(
+                                              dictation.phase,
+                                              perms,
+                                            ),
                                     child: const CircleAvatar(
                                       radius: 28,
                                       backgroundColor: SvaramTheme.primaryPurple,
@@ -265,7 +297,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ),
                               const SizedBox(height: 12),
                               Text(
-                                'Tap to dictate anything.',
+                                dictation.phase == DictationPhase.recording ||
+                                        dictation.phase == DictationPhase.paused
+                                    ? 'Recording in progress.'
+                                    : 'Tap to dictate anything.',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
@@ -274,12 +309,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ),
                               const SizedBox(height: 14),
                               FilledButton(
-                                onPressed: dictation.phase == DictationPhase.idle
-                                    ? () => ref
-                                        .read(dictationControllerProvider.notifier)
-                                        .startDictation()
-                                    : null,
-                                child: const Text('Start recording'),
+                                onPressed: dictation.phase == DictationPhase.processing
+                                    ? null
+                                    : () => _handleRecordAction(
+                                          dictation.phase,
+                                          perms,
+                                        ),
+                                child: Text(
+                                  dictation.phase == DictationPhase.recording ||
+                                          dictation.phase == DictationPhase.paused
+                                      ? 'Open active recording'
+                                      : (dictation.phase == DictationPhase.processing
+                                          ? 'Transcribing...'
+                                          : 'Start recording'),
+                                ),
                               ),
                               if (!perms.isReadyForDictation) ...[
                                 const SizedBox(height: 10),

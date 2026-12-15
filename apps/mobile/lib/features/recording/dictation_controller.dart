@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/config/app_config.dart';
@@ -188,6 +189,7 @@ class DictationController extends StateNotifier<DictationState> {
         }
         break;
       case 'native_completed':
+        final source = event['source'] as String?;
         final text = (event['transcriptText'] as String?) ?? '';
         final lang = event['detectedLanguage'] as String?;
         final rawLangs = event['detectedLanguages'];
@@ -201,6 +203,9 @@ class DictationController extends StateNotifier<DictationState> {
         _activeSessionSnapshot = null;
         _ref.invalidate(usageSummaryProvider);
         _ref.invalidate(transcriptHistoryProvider);
+        if (source != 'app' && state.phase == DictationPhase.idle) {
+          break;
+        }
         state = DictationState(
           phase: DictationPhase.completed,
           durationMs: durMs,
@@ -225,6 +230,16 @@ class DictationController extends StateNotifier<DictationState> {
   }
 
   Future<void> startDictation() async {
+    if (state.phase == DictationPhase.recording ||
+        state.phase == DictationPhase.paused ||
+        state.phase == DictationPhase.processing) {
+      return;
+    }
+    if (state.phase == DictationPhase.completed ||
+        state.phase == DictationPhase.error) {
+      state = const DictationState.idle();
+    }
+
     try {
       // Lock speech & output-script settings at session start so edits during recording
       // apply cleanly only to the next recording.
@@ -232,6 +247,15 @@ class DictationController extends StateNotifier<DictationState> {
       _activeSessionSnapshot = prefs.toSnapshot();
       await _syncUsageLimitToNative();
       await _bridge.startRecording();
+    } on PlatformException catch (e) {
+      _activeSessionSnapshot = null;
+      final friendly = e.code == 'MICROPHONE_PERMISSION_DENIED'
+          ? 'Microphone permission is required to record. Please allow Microphone access and try again.'
+          : (e.message ?? 'Unable to start recording (${e.code}).');
+      state = DictationState(
+        phase: DictationPhase.error,
+        errorMessage: friendly,
+      );
     } catch (e) {
       _activeSessionSnapshot = null;
       state = DictationState(

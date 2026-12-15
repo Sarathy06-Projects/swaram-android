@@ -134,7 +134,23 @@ class SvaramRecordingService : Service() {
     }
 
     private fun handleStart(source: String) {
-        if (recorder.active() || isTranscribingNative) {
+        if (isTranscribingNative) {
+            RecordingEventBus.emit(
+                "processing",
+                mapOf("durationMs" to 0L, "source" to activeSource),
+            )
+            return
+        }
+        if (recorder.active()) {
+            val elapsed = recorder.currentDurationMs()
+            RecordingEventBus.emit(
+                if (recorder.paused()) "paused" else "started",
+                mapOf(
+                    "source" to activeSource,
+                    "durationMs" to elapsed,
+                    "maxDurationSeconds" to maxDurationSeconds,
+                ),
+            )
             return
         }
 
@@ -344,6 +360,7 @@ class SvaramRecordingService : Service() {
                     RecordingEventBus.emit(
                         "native_completed",
                         mapOf(
+                            "source" to activeSource,
                             "transcriptText" to text,
                             "detectedLanguage" to outcome.detectedLanguage,
                             "detectedLanguages" to outcome.detectedLanguages,

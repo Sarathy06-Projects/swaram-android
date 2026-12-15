@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:svaram/app/providers.dart';
@@ -629,6 +630,103 @@ void main() {
       await tester.scrollUntilVisible(find.text('Recording session active'), -300);
       await tester.ensureVisible(find.text('Recording session active'));
       expect(find.text('Recording session active'), findsOneWidget);
+    });
+  });
+
+  group('NativeBridge event multiplexing & overlay close sync', () {
+    test('cancelling one recordingEvents listener never cancels the native EventChannel for other listeners', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channelName = 'com.svaram.app/test_events';
+      const methodCodec = StandardMethodCodec();
+      int listenCount = 0;
+      int cancelCount = 0;
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMessageHandler(channelName, (ByteData? message) async {
+        final call = methodCodec.decodeMethodCall(message);
+        if (call.method == 'listen') {
+          listenCount++;
+          return methodCodec.encodeSuccessEnvelope(null);
+        }
+        if (call.method == 'cancel') {
+          cancelCount++;
+          return methodCodec.encodeSuccessEnvelope(null);
+        }
+        return null;
+      });
+
+      final bridge = NativeBridge(eventChannel: const EventChannel(channelName));
+      addTearDown(() {
+        bridge.dispose();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMessageHandler(channelName, null);
+      });
+
+      final receivedA = <Map<String, dynamic>>[];
+      final receivedB = <Map<String, dynamic>>[];
+
+      final subA = bridge.recordingEvents.listen(receivedA.add);
+      final subB = bridge.recordingEvents.listen(receivedB.add);
+      await Future<void>.delayed(Duration.zero);
+
+      Future<void> dispatchNativeEvent(Map<String, dynamic> payload) async {
+        final encoded = methodCodec.encodeSuccessEnvelope(payload);
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(channelName, encoded, (_) {});
+      }
+
+      await dispatchNativeEvent({'type': 'started', 'source': 'app'});
+      expect(receivedA.length, 1);
+      expect(receivedB.length, 1);
+      expect(listenCount, 1);
+
+      // Simulates closing SettingsScreen while DictationController stays active.
+      await subA.cancel();
+      expect(cancelCount, 0);
+
+      await dispatchNativeEvent({'type': 'started', 'source': 'app'});
+      expect(receivedB.length, 2);
+      await subB.cancel();
+    });
+
+    test('overlay_hidden event updates floatingEnabled and overlay completion keeps Home ready', () async {
+      final bridge = _MemoryNativeBridge();
+      final storage = _MemorySessionStorage();
+      final api = _ConfigurableApiClient(storage);
+
+      final container = ProviderContainer(
+        overrides: [
+          nativeBridgeProvider.overrideWithValue(bridge),
+          apiClientProvider.overrideWithValue(api),
+          sessionStorageProvider.overrideWithValue(storage),
+          languagePreferencesProvider.overrideWith(
+            (ref) => LanguagePreferencesController(
+              ref,
+              api,
+              bridge,
+              autoInitialize: false,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(languagePreferencesProvider.notifier).setFloatingEnabled(true);
+      expect(container.read(languagePreferencesProvider).floatingEnabled, isTrue);
+
+      bridge.emit({'type': 'overlay_hidden'});
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(languagePreferencesProvider).floatingEnabled, isFalse);
+
+      container.read(dictationControllerProvider);
+      bridge.emit({
+        'type': 'native_completed',
+        'source': 'overlay',
+        'transcriptText': 'Hello',
+        'chargedSeconds': 2,
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(dictationControllerProvider).phase, DictationPhase.idle);
     });
   });
 }

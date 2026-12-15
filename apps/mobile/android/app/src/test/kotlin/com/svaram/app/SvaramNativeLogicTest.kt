@@ -7,6 +7,7 @@ import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.ime.SvaramInputMethodService
 import com.svaram.app.language.OutputScriptFormatter
 import com.svaram.app.language.SpeechConfigSnapshot
+import com.svaram.app.overlay.SvaramOverlayService
 import com.svaram.app.permissions.PermissionManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,5 +159,27 @@ class SvaramNativeLogicTest {
         assertEquals("ಕನ್ನಡ", NativeSessionStore.compactOverlayBadgeFor("fixed", "kn"))
         assertEquals("മലയാളം", NativeSessionStore.compactOverlayBadgeFor("fixed", "ml"))
         assertEquals("हिन्दी", NativeSessionStore.compactOverlayBadgeFor("fixed", "hi"))
+    }
+
+    @Test
+    fun detectsCloseTargetDropZoneAccurately() {
+        assertTrue(
+            SvaramOverlayService.isWithinCloseTarget(
+                bubbleCenterX = 540f,
+                bubbleCenterY = 2120f,
+                closeCenterX = 540f,
+                closeCenterY = 2100f,
+                hitRadiusPx = 180f,
+            ),
+        )
+        assertFalse(
+            SvaramOverlayService.isWithinCloseTarget(
+                bubbleCenterX = 120f,
+                bubbleCenterY = 400f,
+                closeCenterX = 540f,
+                closeCenterY = 2100f,
+                hitRadiusPx = 180f,
+            ),
+        )
     }
 }

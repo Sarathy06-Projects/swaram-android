@@ -66,6 +66,14 @@ class SvaramOverlayService : Service() {
     private var rootContainer: FrameLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
+    private var closeTargetView: FrameLayout? = null
+    private var closeTargetCircle: View? = null
+    private var closeTargetIcon: TextView? = null
+    private var closeTargetParams: WindowManager.LayoutParams? = null
+    private var closeCenterX: Float = 0f
+    private var closeCenterY: Float = 0f
+    private var hoveringCloseTarget: Boolean = false
+
     private var bubbleMode: BubbleMode = BubbleMode.IDLE
     private var recordingDurationMs: Long = 0L
     private var lastTranscriptText: String = ""
@@ -232,6 +240,9 @@ class SvaramOverlayService : Service() {
     }
 
     private fun setMode(mode: BubbleMode) {
+        if (mode != BubbleMode.IDLE) {
+            hideCloseTargetOverlay()
+        }
         bubbleMode = mode
         renderBubbleContent()
         clampAndUpdateLayout(snapToEdge = mode == BubbleMode.IDLE)
@@ -308,9 +319,16 @@ class SvaramOverlayService : Service() {
         var moved = false
         var longPressed = false
 
+        val revealCloseRunnable = Runnable {
+            if (!longPressed && rootContainer != null && bubbleMode == BubbleMode.IDLE) {
+                showCloseTargetOverlay()
+            }
+        }
+
         val longPressRunnable = Runnable {
             if (!moved && rootContainer != null && bubbleMode == BubbleMode.IDLE) {
                 longPressed = true
+                hideCloseTargetOverlay()
                 performHaptic()
                 setMode(BubbleMode.OPTIONS_MENU)
             }
@@ -327,9 +345,12 @@ class SvaramOverlayService : Service() {
                     downRawY = event.rawY
                     moved = false
                     longPressed = false
+                    hoveringCloseTarget = false
                     v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).start()
+                    mainHandler.removeCallbacks(revealCloseRunnable)
                     mainHandler.removeCallbacks(longPressRunnable)
-                    mainHandler.postDelayed(longPressRunnable, 550L)
+                    mainHandler.postDelayed(revealCloseRunnable, 220L)
+                    mainHandler.postDelayed(longPressRunnable, 750L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -338,22 +359,68 @@ class SvaramOverlayService : Service() {
                     if (!moved && hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
                         moved = true
                         mainHandler.removeCallbacks(longPressRunnable)
+                        mainHandler.removeCallbacks(revealCloseRunnable)
                         v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                        showCloseTargetOverlay()
                     }
                     if (moved) {
                         val bounds = getUsableBounds()
                         val w = view.width.coerceAtLeast(sizePx)
                         val h = view.height.coerceAtLeast(sizePx)
-                        params.x = (startX + dx.toInt()).coerceIn(bounds.minX, (bounds.maxX - w).coerceAtLeast(bounds.minX))
-                        params.y = (startY + dy.toInt()).coerceIn(bounds.minY, (bounds.maxY - h).coerceAtLeast(bounds.minY))
+                        val rawX = (startX + dx.toInt()).coerceIn(
+                            bounds.minX,
+                            (bounds.maxX - w).coerceAtLeast(bounds.minX),
+                        )
+                        val rawY = (startY + dy.toInt()).coerceIn(
+                            bounds.minY,
+                            (bounds.maxY - h).coerceAtLeast(bounds.minY),
+                        )
+                        val bubbleCenterX = rawX + w / 2f
+                        val bubbleCenterY = rawY + h / 2f
+                        val hitRadius = dp(72).toFloat()
+                        val nowHovering = closeTargetView != null &&
+                            isWithinCloseTarget(
+                                bubbleCenterX = bubbleCenterX,
+                                bubbleCenterY = bubbleCenterY,
+                                closeCenterX = closeCenterX,
+                                closeCenterY = closeCenterY,
+                                hitRadiusPx = hitRadius,
+                            )
+
+                        if (nowHovering != hoveringCloseTarget) {
+                            hoveringCloseTarget = nowHovering
+                            updateCloseTargetHighlight(nowHovering)
+                            if (nowHovering) {
+                                performHaptic()
+                                v.animate().scaleX(0.86f).scaleY(0.86f).alpha(0.88f).setDuration(100).start()
+                            } else {
+                                v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(100).start()
+                            }
+                        }
+
+                        if (nowHovering) {
+                            params.x = (closeCenterX - w / 2f).toInt()
+                            params.y = (closeCenterY - h / 2f).toInt()
+                        } else {
+                            params.x = rawX
+                            params.y = rawY
+                        }
                         windowManager.updateViewLayout(view, params)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    mainHandler.removeCallbacks(revealCloseRunnable)
                     mainHandler.removeCallbacks(longPressRunnable)
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                    val dropToClose = moved && hoveringCloseTarget
+                    hoveringCloseTarget = false
+                    hideCloseTargetOverlay()
+                    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(80).start()
                     if (longPressed) {
+                        true
+                    } else if (dropToClose) {
+                        performHaptic()
+                        hideBubbleAndStop()
                         true
                     } else if (moved) {
                         clampAndUpdateLayout(snapToEdge = true)
@@ -368,8 +435,11 @@ class SvaramOverlayService : Service() {
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(revealCloseRunnable)
                     mainHandler.removeCallbacks(longPressRunnable)
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                    hoveringCloseTarget = false
+                    hideCloseTargetOverlay()
+                    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(80).start()
                     if (moved) {
                         clampAndUpdateLayout(snapToEdge = true)
                     }
@@ -922,9 +992,130 @@ class SvaramOverlayService : Service() {
             .apply()
     }
 
+    private fun showCloseTargetOverlay() {
+        if (closeTargetView != null) return
+        if (!Settings.canDrawOverlays(this)) return
+
+        val bounds = getUsableBounds()
+        val circleSize = dp(60)
+        val containerSize = dp(76)
+        val centerX = (bounds.minX + bounds.maxX) / 2
+        val targetY = (bounds.maxY - containerSize - dp(24)).coerceAtLeast(bounds.minY)
+        val targetX = centerX - containerSize / 2
+
+        closeCenterX = targetX + containerSize / 2f
+        closeCenterY = targetY + containerSize / 2f
+
+        val container = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(containerSize, containerSize)
+        }
+
+        val circle = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                circleSize,
+                circleSize,
+                Gravity.CENTER,
+            )
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#D918181B"))
+                setStroke(dp(2), Color.parseColor("#E6FFFFFF"))
+            }
+            elevation = dp(10).toFloat()
+        }
+
+        val icon = TextView(this).apply {
+            text = "✕"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+        }
+        circle.addView(icon)
+        container.addView(circle)
+
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            containerSize,
+            containerSize,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = targetX
+            y = targetY
+        }
+
+        closeTargetView = container
+        closeTargetCircle = circle
+        closeTargetIcon = icon
+        closeTargetParams = params
+
+        container.alpha = 0f
+        circle.translationY = dp(20).toFloat()
+        try {
+            windowManager.addView(container, params)
+            container.animate().alpha(1f).setDuration(140).start()
+            circle.animate().translationY(0f).setDuration(160).start()
+        } catch (_: Exception) {
+            closeTargetView = null
+            closeTargetCircle = null
+            closeTargetIcon = null
+            closeTargetParams = null
+        }
+    }
+
+    private fun updateCloseTargetHighlight(active: Boolean) {
+        val circle = closeTargetCircle ?: return
+        val icon = closeTargetIcon
+        circle.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(
+                Color.parseColor(if (active) "#E6DC2626" else "#D918181B"),
+            )
+            setStroke(
+                dp(2),
+                Color.parseColor(if (active) "#FFFFFF" else "#E6FFFFFF"),
+            )
+        }
+        icon?.setTextColor(Color.WHITE)
+        circle.animate()
+            .scaleX(if (active) 1.18f else 1.0f)
+            .scaleY(if (active) 1.18f else 1.0f)
+            .setDuration(110)
+            .start()
+    }
+
+    private fun hideCloseTargetOverlay() {
+        val view = closeTargetView
+        closeTargetView = null
+        closeTargetCircle = null
+        closeTargetIcon = null
+        closeTargetParams = null
+        if (view != null && view.isAttachedToWindow) {
+            try {
+                windowManager.removeViewImmediate(view)
+            } catch (_: Exception) {
+                // Ignore if already detached
+            }
+        }
+    }
+
     private fun hideBubbleAndStop() {
         mainHandler.removeCallbacksAndMessages(null)
         NativeSessionStore.setFloatingBubbleEnabled(this, false)
+        hideCloseTargetOverlay()
         removeBubbleView()
         RecordingEventBus.emit("overlay_hidden")
         stopSelf()
@@ -944,6 +1135,7 @@ class SvaramOverlayService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        hideCloseTargetOverlay()
         removeBubbleView()
         super.onDestroy()
     }
@@ -975,6 +1167,20 @@ class SvaramOverlayService : Service() {
         private const val PREFS_NAME = "svaram_overlay_prefs"
         private const val KEY_X = "bubble_x"
         private const val KEY_Y = "bubble_y"
+
+        fun isWithinCloseTarget(
+            bubbleCenterX: Float,
+            bubbleCenterY: Float,
+            closeCenterX: Float,
+            closeCenterY: Float,
+            hitRadiusPx: Float,
+        ): Boolean {
+            val dist = hypot(
+                (bubbleCenterX - closeCenterX).toDouble(),
+                (bubbleCenterY - closeCenterY).toDouble(),
+            )
+            return dist <= hitRadiusPx
+        }
 
         fun show(context: Context) {
             context.startService(

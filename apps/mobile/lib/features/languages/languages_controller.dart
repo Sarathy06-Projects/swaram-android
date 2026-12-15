@@ -163,6 +163,15 @@ class LanguagePreferencesController
     this._bridge, {
     bool autoInitialize = true,
   }) : super(LanguagePreferencesState()) {
+    _eventSub = _bridge.recordingEvents.listen((event) {
+      if (!mounted) return;
+      final type = event['type'];
+      if (type == 'overlay_hidden' && state.floatingEnabled) {
+        state = state.copyWith(floatingEnabled: false);
+      } else if (type == 'overlay_shown' && !state.floatingEnabled) {
+        state = state.copyWith(floatingEnabled: true);
+      }
+    });
     if (autoInitialize) {
       Future.microtask(initialize);
     }
@@ -171,6 +180,7 @@ class LanguagePreferencesController
   final Ref _ref;
   final ApiClient _api;
   final NativeBridge _bridge;
+  StreamSubscription<Map<String, dynamic>>? _eventSub;
   bool _initialized = false;
 
   Future<void> initialize() async {
@@ -598,6 +608,12 @@ class LanguagePreferencesController
       return DateTime.tryParse(raw.trim())?.toUtc();
     }
     return null;
+  }
+
+  @override
+  void dispose() {
+    _eventSub?.cancel();
+    super.dispose();
   }
 }
 

@@ -68,7 +68,7 @@ class SvaramRecordingService : Service() {
         fun onRecordingStatusChanged(status: ServiceStatus)
     }
 
-    private val recorder = WavAudioRecorder()
+    private val recorder by lazy { WavAudioRecorder(context = applicationContext) }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val workerExecutor = Executors.newFixedThreadPool(2)
 
@@ -502,7 +502,7 @@ class SvaramRecordingService : Service() {
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )

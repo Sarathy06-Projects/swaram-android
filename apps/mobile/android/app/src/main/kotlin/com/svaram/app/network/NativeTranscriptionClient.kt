@@ -161,7 +161,7 @@ object NativeTranscriptionClient {
             val wavBytes = file.readBytes()
             file.delete()
 
-            val dgRes = postBinary(
+            val dgRes = postBinaryWithRetry(
                 url = grant.uploadUrl,
                 bearerToken = grant.accessToken,
                 contentType = "audio/wav",
@@ -319,6 +319,32 @@ object NativeTranscriptionClient {
     ): HttpJsonResult {
         val bytes = body.toString().toByteArray(Charsets.UTF_8)
         return postBinary(url, bearerToken, "application/json", bytes, timeoutMs)
+    }
+
+    private fun postBinaryWithRetry(
+        url: String,
+        bearerToken: String,
+        contentType: String,
+        bytes: ByteArray,
+        timeoutMs: Int,
+    ): HttpJsonResult {
+        var lastResult = postBinary(url, bearerToken, contentType, bytes, timeoutMs)
+        if (lastResult.ok) return lastResult
+        val code = lastResult.errorCode.orEmpty()
+        val retryable = code == "NETWORK_ERROR" ||
+            code == "HTTP_502" ||
+            code == "HTTP_503" ||
+            code == "HTTP_504"
+        if (retryable) {
+            try {
+                Thread.sleep(250L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return lastResult
+            }
+            lastResult = postBinary(url, bearerToken, contentType, bytes, timeoutMs)
+        }
+        return lastResult
     }
 
     private fun postBinary(

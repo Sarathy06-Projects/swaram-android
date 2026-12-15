@@ -60,20 +60,38 @@ class DeepgramUploadService {
         );
       }
 
-      final response = await _dio.post<Map<String, dynamic>>(
-        uploadUrl,
-        data: bytes,
-        options: Options(
-          contentType: 'audio/wav',
-          responseType: ResponseType.json,
-          headers: {
-            'Authorization': 'Bearer $accessToken',
-            'Content-Length': bytes.lengthInBytes.toString(),
-          },
-        ),
-      );
+      Response<Map<String, dynamic>>? response;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          response = await _dio.post<Map<String, dynamic>>(
+            uploadUrl,
+            data: bytes,
+            options: Options(
+              contentType: 'audio/wav',
+              responseType: ResponseType.json,
+              headers: {
+                'Authorization': 'Bearer $accessToken',
+                'Content-Length': bytes.lengthInBytes.toString(),
+              },
+            ),
+          );
+          break;
+        } on DioException catch (e) {
+          final status = e.response?.statusCode;
+          final isRetryable = status == 502 ||
+              status == 503 ||
+              status == 504 ||
+              e.type == DioExceptionType.connectionError ||
+              e.type == DioExceptionType.receiveTimeout;
+          if (attempt == 0 && isRetryable) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+            continue;
+          }
+          rethrow;
+        }
+      }
 
-      final data = response.data ?? <String, dynamic>{};
+      final data = response?.data ?? <String, dynamic>{};
       final metadata = (data['metadata'] as Map<String, dynamic>?) ?? {};
       final results = (data['results'] as Map<String, dynamic>?) ?? {};
       final channels = (results['channels'] as List<dynamic>?) ?? const [];

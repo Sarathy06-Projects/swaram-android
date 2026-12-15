@@ -1,40 +1,47 @@
 package com.svaram.app.audio
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Explicit, user-initiated mono 16-bit PCM WAV recorder using Android AudioRecord.
- * Enhances speech recognition accuracy across all languages with:
- * - Hardware NoiseSuppressor when available on device
- * - Zero-phase DC/rumble high-pass filtering (~65 Hz)
- * - Tail-syllable grace flush & full kernel ring-buffer drain on stop()
- * - Safe bounded gain lift for distant quiet speech (zero clipping, never amplifies silence)
- * - 120ms trailing comfort silence so Deepgram preserves word-final consonants
+ * High-clarity explicit voice-to-text recorder using Android AudioRecord:
+ * - Routes close-talk wired/USB/BLE headsets or primary builtin mic via AudioDeviceInfo.
+ * - Prefers AudioSource.VOICE_RECOGNITION without stacking legacy double-NS artifacts
+ *   (attaches hardware NoiseSuppressor only on plain AudioSource.MIC fallback).
+ * - Captures native 48 kHz 32-bit float (or PCM16) and applies a 25-tap Blackman
+ *   linear-phase FIR decimator down to clean anti-aliased 16 kHz mono WAV.
+ * - Preserves trailing syllables via a 90 ms tail flush & full hardware drain on stop().
+ * - Post-processes via AudioDspProcessor (voiced-frame 85th-percentile RMS normalization,
+ *   soft-knee peak limiting, 15 ms cosine fades, and 140 ms trailing comfort silence).
  */
 class WavAudioRecorder(
-    private val preferredSampleRateHz: Int = 16_000,
+    private val context: Context? = null,
+    private val preferredOutputRateHz: Int = 16_000,
 ) {
     private val isRecording = AtomicBoolean(false)
     private val isCapturing = AtomicBoolean(false)
     private val isPaused = AtomicBoolean(false)
     private val isCancelled = AtomicBoolean(false)
-    private val peakSampleAbs = AtomicInteger(0)
 
-    private var activeSampleRateHz: Int = preferredSampleRateHz
+    private var captureSampleRateHz: Int = 48_000
+    private var outputSampleRateHz: Int = preferredOutputRateHz
+    private var useFloatEncoding: Boolean = false
+    private var useDecimator48To16: Boolean = false
     private var audioRecord: AudioRecord? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var workerThread: Thread? = null
@@ -47,6 +54,17 @@ class WavAudioRecorder(
         val durationMs: Long,
         val byteSize: Long,
         val dataBytes: Long,
+        val voicedFramesCount: Int = 0,
+    )
+
+    private data class CaptureSetup(
+        val recorder: AudioRecord,
+        val captureRateHz: Int,
+        val outputRateHz: Int,
+        val isFloat: Boolean,
+        val decimate48To16: Boolean,
+        val source: Int,
+        val bufferBytes: Int,
     )
 
     fun active(): Boolean = isRecording.get()
@@ -71,40 +89,47 @@ class WavAudioRecorder(
         isCapturing.set(true)
         isPaused.set(false)
         isCancelled.set(false)
-        peakSampleAbs.set(0)
         accumulatedMs = 0L
         segmentStartMs = 0L
 
-        val initialized = createInitializedAudioRecord()
-        if (initialized == null) {
+        val setup = createBestCaptureSetup()
+        if (setup == null) {
             isCapturing.set(false)
             isRecording.set(false)
             onError("AUDIO_RECORD_INIT_FAILED")
             return
         }
 
-        val (recorder, rateHz, bufferSize) = initialized
-        activeSampleRateHz = rateHz
+        captureSampleRateHz = setup.captureRateHz
+        outputSampleRateHz = setup.outputRateHz
+        useFloatEncoding = setup.isFloat
+        useDecimator48To16 = setup.decimate48To16
         outputFile = targetFile
-        audioRecord = recorder
-        noiseSuppressor = try {
-            if (NoiseSuppressor.isAvailable()) {
-                NoiseSuppressor.create(recorder.audioSessionId)?.apply {
-                    enabled = true
+        audioRecord = setup.recorder
+
+        // Avoid stacking legacy WebRTC NoiseSuppressor onto VOICE_RECOGNITION HALs
+        noiseSuppressor = if (setup.source == MediaRecorder.AudioSource.MIC) {
+            try {
+                if (NoiseSuppressor.isAvailable()) {
+                    NoiseSuppressor.create(setup.recorder.audioSessionId)?.apply {
+                        enabled = true
+                    }
+                } else {
+                    null
                 }
-            } else {
+            } catch (_: Exception) {
                 null
             }
-        } catch (_: Exception) {
+        } else {
             null
         }
         segmentStartMs = System.currentTimeMillis()
 
         try {
-            recorder.startRecording()
+            setup.recorder.startRecording()
         } catch (_: Exception) {
             releaseNoiseSuppressor()
-            recorder.release()
+            setup.recorder.release()
             audioRecord = null
             isCapturing.set(false)
             isRecording.set(false)
@@ -112,47 +137,102 @@ class WavAudioRecorder(
             return
         }
 
-        val readChunkBytes = ((rateHz / 25) * 2).coerceIn(1024, 4096) // ~40ms frame
         workerThread = Thread({
-            writeWavStream(recorder, targetFile, minOf(readChunkBytes, bufferSize), onAmplitude, onError)
+            writeWavStream(setup, targetFile, onAmplitude, onError)
         }, "SvaramWavRecorder").apply { start() }
     }
 
     @SuppressLint("MissingPermission")
-    private fun createInitializedAudioRecord(): Triple<AudioRecord, Int, Int>? {
-        val candidateRates = intArrayOf(preferredSampleRateHz, 48_000, 44_100).distinct()
+    private fun createBestCaptureSetup(): CaptureSetup? {
+        val preferredDevice = findPreferredInputDevice(context)
+        val candidates = mutableListOf<Triple<Int, Int, Boolean>>()
+        // 1. Highest fidelity: native 48 kHz ADC float/PCM16 -> clean FIR decimation to 16 kHz
+        if (preferredOutputRateHz == 16_000) {
+            candidates.add(Triple(48_000, AudioFormat.ENCODING_PCM_FLOAT, true))
+            candidates.add(Triple(48_000, AudioFormat.ENCODING_PCM_16BIT, true))
+        }
+        // 2. Direct fallback
+        candidates.add(Triple(preferredOutputRateHz, AudioFormat.ENCODING_PCM_16BIT, false))
+        candidates.add(Triple(44_100, AudioFormat.ENCODING_PCM_16BIT, false))
+
         val sources = intArrayOf(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.MIC,
         )
 
-        for (rateHz in candidateRates) {
+        for ((rateHz, encoding, decimate) in candidates) {
             val minBuf = AudioRecord.getMinBufferSize(
                 rateHz,
                 AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
+                encoding,
             )
             if (minBuf == AudioRecord.ERROR || minBuf == AudioRecord.ERROR_BAD_VALUE) {
                 continue
             }
-            val bufferSize = maxOf(minBuf * 3, 16_384)
+            val bytesPerSample = if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
+            val bufferSize = maxOf(minBuf * 3, (rateHz / 10) * bytesPerSample * 2, 16_384)
+
             for (source in sources) {
-                val candidate = try {
-                    AudioRecord(
-                        source,
-                        rateHz,
-                        AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT,
-                        bufferSize,
-                    )
+                val recorder = try {
+                    AudioRecord.Builder()
+                        .setAudioSource(source)
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(encoding)
+                                .setSampleRate(rateHz)
+                                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                                .build(),
+                        )
+                        .setBufferSizeInBytes(bufferSize)
+                        .build()
                 } catch (_: Exception) {
                     null
                 }
-                if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
-                    return Triple(candidate, rateHz, bufferSize)
+                if (recorder != null && recorder.state == AudioRecord.STATE_INITIALIZED) {
+                    if (preferredDevice != null) {
+                        try {
+                            recorder.preferredDevice = preferredDevice
+                        } catch (_: Exception) {
+                            // Fall back to default HAL routing cleanly
+                        }
+                    }
+                    return CaptureSetup(
+                        recorder = recorder,
+                        captureRateHz = rateHz,
+                        outputRateHz = if (decimate) 16_000 else rateHz,
+                        isFloat = encoding == AudioFormat.ENCODING_PCM_FLOAT,
+                        decimate48To16 = decimate,
+                        source = source,
+                        bufferBytes = bufferSize,
+                    )
                 }
-                candidate?.release()
+                recorder?.release()
             }
+        }
+        return null
+    }
+
+    private fun findPreferredInputDevice(ctx: Context?): AudioDeviceInfo? {
+        val manager = ctx?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
+        val inputs = try {
+            manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        } catch (_: Exception) {
+            return null
+        }
+
+        val priorityTypes = buildList {
+            add(AudioDeviceInfo.TYPE_USB_HEADSET)
+            add(AudioDeviceInfo.TYPE_USB_DEVICE)
+            add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
+            add(AudioDeviceInfo.TYPE_BUILTIN_MIC)
+        }
+
+        for (targetType in priorityTypes) {
+            val match = inputs.firstOrNull { it.type == targetType && it.isSource }
+            if (match != null) return match
         }
         return null
     }
@@ -188,7 +268,6 @@ class WavAudioRecorder(
             accumulatedMs + (System.currentTimeMillis() - segmentStartMs).coerceAtLeast(0L)
         }
         if (!wasPaused) {
-            // Brief tail capture grace so the final syllable isn't cut off at button tap.
             try {
                 Thread.sleep(90L)
             } catch (_: InterruptedException) {
@@ -210,7 +289,7 @@ class WavAudioRecorder(
             return null
         }
 
-        postProcessAndFinalizeWav(file, activeSampleRateHz, peakSampleAbs.get())
+        val enhancement = postProcessAndFinalizeWav(file, outputSampleRateHz)
         val byteSize = file.length()
         val dataBytes = (byteSize - 44L).coerceAtLeast(0L)
         return RecordingResult(
@@ -218,6 +297,7 @@ class WavAudioRecorder(
             durationMs = totalMs.coerceAtLeast(0L),
             byteSize = byteSize,
             dataBytes = dataBytes,
+            voicedFramesCount = enhancement.voicedFramesCount,
         )
     }
 
@@ -241,7 +321,7 @@ class WavAudioRecorder(
         try {
             noiseSuppressor?.release()
         } catch (_: Exception) {
-            // Ignore release failures
+            // Ignore
         }
         noiseSuppressor = null
     }
@@ -254,7 +334,7 @@ class WavAudioRecorder(
         }
 
         try {
-            workerThread?.join(750)
+            workerThread?.join(800)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
@@ -266,66 +346,112 @@ class WavAudioRecorder(
     }
 
     private fun writeWavStream(
-        recorder: AudioRecord,
+        setup: CaptureSetup,
         targetFile: File,
-        chunkSize: Int,
         onAmplitude: (Double) -> Unit,
         onError: (String) -> Unit,
     ) {
-        val buffer = ByteArray(chunkSize)
-        var lastAmpEmitMs = 0L
+        val recorder = setup.recorder
+        val samplesPerChunk = ((setup.captureRateHz / 25) / 3) * 3 // ~40ms divisible by 3
+        val floatChunk = if (setup.isFloat) FloatArray(samplesPerChunk) else FloatArray(0)
+        val byteChunk = if (setup.isFloat) ByteArray(0) else ByteArray(samplesPerChunk * 2)
+        val workDoubles = DoubleArray(samplesPerChunk)
+        val outBytesBuffer = ByteArray(samplesPerChunk * 2)
+
+        val decimator = if (setup.decimate48To16) AudioDspProcessor.Streaming48To16Decimator() else null
+        val hpAlpha = if (setup.captureRateHz >= 40_000) 0.994 else 0.985
         var hpPrevX = 0.0
         var hpPrevY = 0.0
-        val hpAlpha = 0.985 // ~65 Hz high-pass cutoff @ 16kHz strips DC offset & rumble
+        var lastAmpEmitMs = 0L
 
         try {
             FileOutputStream(targetFile).use { fos ->
                 fos.write(ByteArray(44))
                 while (!isCancelled.get()) {
-                    val read = recorder.read(buffer, 0, buffer.size)
-                    if (read > 0) {
-                        if (!isPaused.get()) {
-                            var localPeak = 0
-                            var sumSq = 0.0
-                            val sampleCount = read / 2
-                            var i = 0
-                            while (i + 1 < read) {
-                                val lo = buffer[i].toInt() and 0xFF
-                                val hi = buffer[i + 1].toInt()
-                                val raw = ((hi shl 8) or lo).toDouble()
-                                val filtered = hpAlpha * (hpPrevY + raw - hpPrevX)
+                    val sampleReadCount: Int
+                    if (setup.isFloat) {
+                        val r = recorder.read(floatChunk, 0, floatChunk.size, AudioRecord.READ_BLOCKING)
+                        if (r > 0) {
+                            for (i in 0 until r) {
+                                val raw = floatChunk[i].toDouble() * 32767.0
+                                val hp = hpAlpha * (hpPrevY + raw - hpPrevX)
                                 hpPrevX = raw
-                                hpPrevY = filtered
+                                hpPrevY = hp
+                                workDoubles[i] = hp
+                            }
+                        }
+                        sampleReadCount = r
+                    } else {
+                        val rBytes = recorder.read(byteChunk, 0, byteChunk.size)
+                        if (rBytes > 0) {
+                            val rSamples = rBytes / 2
+                            var i = 0
+                            while (i < rSamples) {
+                                val lo = byteChunk[i * 2].toInt() and 0xFF
+                                val hi = byteChunk[i * 2 + 1].toInt()
+                                val raw = ((hi shl 8) or lo).toDouble()
+                                val hp = hpAlpha * (hpPrevY + raw - hpPrevX)
+                                hpPrevX = raw
+                                hpPrevY = hp
+                                workDoubles[i] = hp
+                                i++
+                            }
+                            sampleReadCount = rSamples
+                        } else {
+                            sampleReadCount = rBytes
+                        }
+                    }
 
-                                val sample = filtered.roundToInt().coerceIn(-32768, 32767)
-                                buffer[i] = (sample and 0xFF).toByte()
-                                buffer[i + 1] = ((sample ushr 8) and 0xFF).toByte()
-
-                                val a = abs(sample)
-                                if (a > localPeak) localPeak = a
-                                sumSq += sample.toDouble() * sample.toDouble()
-                                i += 2
+                    if (sampleReadCount > 0) {
+                        if (!isPaused.get()) {
+                            val outShorts: ShortArray
+                            val outLen: Int
+                            if (decimator != null) {
+                                outShorts = decimator.process(workDoubles, sampleReadCount)
+                                outLen = outShorts.size
+                            } else {
+                                outShorts = ShortArray(sampleReadCount) { i ->
+                                    workDoubles[i].roundToInt().coerceIn(-32768, 32767).toShort()
+                                }
+                                outLen = sampleReadCount
                             }
 
-                            var curPeak = peakSampleAbs.get()
-                            while (localPeak > curPeak && !peakSampleAbs.compareAndSet(curPeak, localPeak)) {
-                                curPeak = peakSampleAbs.get()
-                            }
+                            if (outLen > 0) {
+                                var sumSq = 0.0
+                                var bIdx = 0
+                                for (i in 0 until outLen) {
+                                    val s = outShorts[i].toInt()
+                                    sumSq += s.toDouble() * s.toDouble()
+                                    outBytesBuffer[bIdx++] = (s and 0xFF).toByte()
+                                    outBytesBuffer[bIdx++] = ((s ushr 8) and 0xFF).toByte()
+                                }
+                                fos.write(outBytesBuffer, 0, bIdx)
 
-                            fos.write(buffer, 0, read)
-                            val now = System.currentTimeMillis()
-                            if (now - lastAmpEmitMs >= 65L && isCapturing.get()) {
-                                lastAmpEmitMs = now
-                                val rms = if (sampleCount > 0) sqrt(sumSq / sampleCount) / 32768.0 else 0.0
-                                onAmplitude((rms * 4.5).coerceIn(0.0, 1.0))
+                                val now = System.currentTimeMillis()
+                                if (now - lastAmpEmitMs >= 60L && isCapturing.get()) {
+                                    lastAmpEmitMs = now
+                                    val rms = sqrt(sumSq / outLen) / 32768.0
+                                    onAmplitude((rms * 4.8).coerceIn(0.0, 1.0))
+                                }
                             }
                         } else if (isCapturing.get()) {
                             onAmplitude(0.0)
                         }
-                    } else if (read == 0 && !isCapturing.get()) {
-                        // Hardware ring buffer completely drained after stop()
+                    } else if (sampleReadCount == 0 && !isCapturing.get()) {
+                        if (decimator != null) {
+                            val tail = decimator.process(DoubleArray(12), 12)
+                            if (tail.isNotEmpty()) {
+                                var bIdx = 0
+                                for (s in tail) {
+                                    val v = s.toInt()
+                                    outBytesBuffer[bIdx++] = (v and 0xFF).toByte()
+                                    outBytesBuffer[bIdx++] = ((v ushr 8) and 0xFF).toByte()
+                                }
+                                fos.write(outBytesBuffer, 0, bIdx)
+                            }
+                        }
                         break
-                    } else if (read < 0) {
+                    } else if (sampleReadCount < 0) {
                         if (isCapturing.get() && !isCancelled.get()) {
                             onError("AUDIO_READ_ERROR")
                         }
@@ -354,50 +480,49 @@ class WavAudioRecorder(
                 i += 2
             }
             val rms = sqrt(sumSq / sampleCount) / 32768.0
-            return (rms * 4.5).coerceIn(0.0, 1.0)
+            return (rms * 4.8).coerceIn(0.0, 1.0)
         }
 
         /**
-         * Applies safe bounded gain lift only for quiet speech (never boosts pure silence or clips),
-         * appends 120ms of trailing zero silence for clean end-of-utterance decoding,
-         * and writes the final RIFF/WAVE header.
+         * Post-processes captured PCM16 mono WAV with voiced-frame RMS normalization,
+         * soft-knee peak limiting, 15 ms cosine edge fades, and 140 ms comfort silence tail.
          */
-        fun postProcessAndFinalizeWav(file: File, sampleRateHz: Int, peakAbs: Int) {
-            if (!file.exists() || file.length() <= 44L) return
-
-            val gain = if (peakAbs in 240..5500) {
-                minOf(3.2, 21000.0 / peakAbs)
-            } else {
-                1.0
+        fun postProcessAndFinalizeWav(
+            file: File,
+            sampleRateHz: Int,
+        ): AudioDspProcessor.EnhancementReport {
+            if (!file.exists() || file.length() <= 44L) {
+                return AudioDspProcessor.EnhancementReport(1.0, 0.0, 0.0, 0)
             }
+
+            var report = AudioDspProcessor.EnhancementReport(1.0, 0.0, 0.0, 0)
 
             RandomAccessFile(file, "rw").use { raf ->
                 val rawDataLen = (raf.length() - 44L).coerceAtLeast(0L)
-                if (gain > 1.05 && rawDataLen > 0L) {
-                    val buf = ByteArray(16_384)
-                    var offset = 44L
-                    while (offset < 44L + rawDataLen) {
-                        raf.seek(offset)
-                        val read = raf.read(buf)
-                        if (read <= 0) break
-                        var i = 0
-                        while (i + 1 < read) {
-                            val lo = buf[i].toInt() and 0xFF
-                            val hi = buf[i + 1].toInt()
-                            val sample = (hi shl 8) or lo
-                            val boosted = (sample * gain).roundToInt().coerceIn(-32768, 32767)
-                            buf[i] = (boosted and 0xFF).toByte()
-                            buf[i + 1] = ((boosted ushr 8) and 0xFF).toByte()
-                            i += 2
-                        }
-                        raf.seek(offset)
-                        raf.write(buf, 0, read)
-                        offset += read
-                    }
+                if (rawDataLen in 2L..24_000_000L) {
+                    val dataBytes = ByteArray(rawDataLen.toInt())
+                    raf.seek(44L)
+                    raf.readFully(dataBytes)
+
+                    val sampleCount = dataBytes.size / 2
+                    val samples = ShortArray(sampleCount)
+                    ByteBuffer.wrap(dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+                        .asShortBuffer().get(samples)
+
+                    report = AudioDspProcessor.enhancePcm16MonoInPlace(
+                        samples = samples,
+                        sampleCount = sampleCount,
+                        sampleRateHz = sampleRateHz,
+                    )
+
+                    ByteBuffer.wrap(dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+                        .asShortBuffer().put(samples)
+                    raf.seek(44L)
+                    raf.write(dataBytes)
                 }
 
-                // 120ms comfort silence tail (16-bit mono = 2 bytes/sample)
-                val padBytesCount = ((sampleRateHz * 120) / 1000) * 2
+                // Append 140 ms clean comfort silence for Deepgram end-of-utterance stability
+                val padBytesCount = ((sampleRateHz * 140) / 1000) * 2
                 if (padBytesCount > 0 && rawDataLen > 0L) {
                     raf.seek(raf.length())
                     raf.write(ByteArray(padBytesCount))
@@ -405,6 +530,7 @@ class WavAudioRecorder(
             }
 
             finalizeWavHeader(file, sampleRateHz)
+            return report
         }
 
         fun finalizeWavHeader(file: File, sampleRateHz: Int) {

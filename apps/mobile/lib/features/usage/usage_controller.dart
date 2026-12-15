@@ -2,6 +2,46 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../authentication/auth_controller.dart';
 
+class WeeklyActivityDay {
+  const WeeklyActivityDay({
+    required this.dayLabel,
+    required this.date,
+    required this.seconds,
+    required this.minutes,
+    required this.isToday,
+  });
+
+  final String dayLabel;
+  final String date;
+  final int seconds;
+  final int minutes;
+  final bool isToday;
+
+  factory WeeklyActivityDay.fromJson(Map<String, dynamic> json) {
+    return WeeklyActivityDay(
+      dayLabel: (json['dayLabel'] as String?) ?? 'M',
+      date: (json['date'] as String?) ?? '',
+      seconds: (json['seconds'] as int?) ?? 0,
+      minutes: (json['minutes'] as int?) ?? 0,
+      isToday: (json['isToday'] as bool?) ?? false,
+    );
+  }
+}
+
+List<WeeklyActivityDay> defaultWeeklyActivity() {
+  const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  final todayIdx = DateTime.now().weekday - 1;
+  return List.generate(7, (idx) {
+    return WeeklyActivityDay(
+      dayLabel: labels[idx],
+      date: '',
+      seconds: 0,
+      minutes: 0,
+      isToday: idx == todayIdx,
+    );
+  }, growable: false);
+}
+
 class UsageSummaryModel {
   const UsageSummaryModel({
     required this.planName,
@@ -15,6 +55,8 @@ class UsageSummaryModel {
     required this.remainingMinutes,
     required this.periodStart,
     required this.periodEnd,
+    this.weeklyTotalMinutes = 0,
+    this.weeklyActivity = const [],
   });
 
   const UsageSummaryModel.freeDefaults()
@@ -28,7 +70,9 @@ class UsageSummaryModel {
         usedMinutes = 0,
         remainingMinutes = 15,
         periodStart = '',
-        periodEnd = '';
+        periodEnd = '',
+        weeklyTotalMinutes = 0,
+        weeklyActivity = const [];
 
   final String planName;
   final String productId;
@@ -41,6 +85,11 @@ class UsageSummaryModel {
   final int remainingMinutes;
   final String periodStart;
   final String periodEnd;
+  final int weeklyTotalMinutes;
+  final List<WeeklyActivityDay> weeklyActivity;
+
+  List<WeeklyActivityDay> get resolvedWeeklyActivity =>
+      weeklyActivity.length == 7 ? weeklyActivity : defaultWeeklyActivity();
 
   double get progressRatio {
     if (allocatedSeconds <= 0) return 0;
@@ -65,6 +114,10 @@ class UsageSummaryModel {
       remainingMinutes: (json['remainingMinutes'] as int?) ?? 15,
       periodStart: (json['periodStart'] as String?) ?? '',
       periodEnd: (json['periodEnd'] as String?) ?? '',
+      weeklyTotalMinutes: (json['weeklyTotalMinutes'] as int?) ?? 0,
+      weeklyActivity: ((json['weeklyActivity'] as List<dynamic>?) ?? const [])
+          .map((e) => WeeklyActivityDay.fromJson(e as Map<String, dynamic>))
+          .toList(growable: false),
     );
   }
 }

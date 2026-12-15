@@ -130,8 +130,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               children: [
                 CircleAvatar(
                   radius: 22,
-                  backgroundColor: SvaramTheme.primaryPurple.withValues(alpha: 0.14),
-                  child: const Icon(Icons.person_rounded, color: SvaramTheme.primaryPurple),
+                  backgroundColor: SvaramTheme.primaryBlue.withValues(alpha: 0.14),
+                  child: const Icon(Icons.person_rounded, color: SvaramTheme.primaryBlue),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -159,13 +159,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
-                      color: SvaramTheme.primaryPurple.withValues(alpha: 0.12),
+                      color: SvaramTheme.primaryBlue.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Text(
                       usage.planName,
                       style: const TextStyle(
-                        color: SvaramTheme.primaryPurple,
+                        color: SvaramTheme.primaryBlue,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -191,7 +191,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               SwitchListTile(
                 title: const Text('Multilingual mode'),
                 value: langPrefs.isAutoMode,
-                activeThumbColor: SvaramTheme.primaryPurple,
+                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: (enabled) => ref
                     .read(languagePreferencesProvider.notifier)
                     .setMultilingualMode(enabled),
@@ -200,7 +200,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               SwitchListTile(
                 title: const Text('Automatic punctuation'),
                 value: langPrefs.autoPunctuation,
-                activeThumbColor: SvaramTheme.primaryPurple,
+                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ref
                     .read(languagePreferencesProvider.notifier)
                     .setAutoPunctuation,
@@ -227,7 +227,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   perms.overlay ? 'Display above other apps' : 'Overlay permission needed',
                 ),
                 value: _bubbleActive && perms.overlay,
-                activeThumbColor: SvaramTheme.primaryPurple,
+                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: (value) async {
                   if (!perms.overlay) {
                     context.push('/permissions');
@@ -252,7 +252,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               SwitchListTile(
                 title: const Text('Haptic feedback'),
                 value: langPrefs.hapticFeedback,
-                activeThumbColor: SvaramTheme.primaryPurple,
+                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ref
                     .read(languagePreferencesProvider.notifier)
                     .setHapticFeedback,
@@ -323,7 +323,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 title: const Text('Save transcription history'),
                 subtitle: const Text('Audio is never stored permanently'),
                 value: langPrefs.historyEnabled,
-                activeThumbColor: SvaramTheme.primaryPurple,
+                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ref
                     .read(languagePreferencesProvider.notifier)
                     .setHistoryEnabled,

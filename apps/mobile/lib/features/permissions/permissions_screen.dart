@@ -69,7 +69,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                           backgroundColor: isDark
                               ? SvaramTheme.darkBorder
                               : SvaramTheme.borderNeutral,
-                          color: SvaramTheme.primaryPurple,
+                          color: SvaramTheme.primaryBlue,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -236,8 +236,8 @@ class _MicrophonePermissionCard extends StatelessWidget {
 
     return _PermissionCardShell(
       icon: Icons.mic_rounded,
-      iconColor: SvaramTheme.primaryPurple,
-      iconBgLight: const Color(0xFFEEEBFC),
+      iconColor: SvaramTheme.primaryBlue,
+      iconBgLight: const Color(0xFFE3F3FF),
       title: 'Microphone access',
       description: 'Required to capture your voice when you start recording.',
       bottomRow: isGranted
@@ -540,7 +540,7 @@ class _ActionStatusRow extends StatelessWidget {
               minimumSize: const Size(88, 36),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               backgroundColor:
-                  isDark ? SvaramTheme.primaryPurple : SvaramTheme.textPrimary,
+                  isDark ? SvaramTheme.primaryBlue : SvaramTheme.textPrimary,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),

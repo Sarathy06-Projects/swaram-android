@@ -71,10 +71,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: SvaramTheme.primaryPurple.withValues(alpha: 0.08),
+                  color: SvaramTheme.primaryBlue.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: SvaramTheme.primaryPurple.withValues(alpha: 0.2),
+                    color: SvaramTheme.primaryBlue.withValues(alpha: 0.2),
                   ),
                 ),
                 child: Row(
@@ -82,7 +82,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     const Icon(
                       Icons.info_outline_rounded,
                       size: 16,
-                      color: SvaramTheme.primaryPurple,
+                      color: SvaramTheme.primaryBlue,
                     ),
                     const SizedBox(width: 8),
                     const Expanded(
@@ -161,14 +161,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                           vertical: 4,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: SvaramTheme.primaryPurple
+                                          color: SvaramTheme.primaryBlue
                                               .withValues(alpha: 0.1),
                                           borderRadius: BorderRadius.circular(14),
                                         ),
                                         child: Text(
                                           item.detectedLanguage ?? item.language,
                                           style: const TextStyle(
-                                            color: SvaramTheme.primaryPurple,
+                                            color: SvaramTheme.primaryBlue,
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
                                           ),

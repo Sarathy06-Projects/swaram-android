@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { calculateChargeableSeconds } from "@/lib/services/usage.service";
+import {
+  buildWeeklyActivitySeries,
+  calculateChargeableSeconds,
+} from "@/lib/services/usage.service";
 import {
   completeTranscriptionJob,
   pruneFreeTierTranscripts,
@@ -8,6 +11,7 @@ import { ForbiddenError } from "@/lib/errors/api-error";
 import {
   authorizeTranscriptionSchema,
   completeTranscriptionSchema,
+  updateNotificationsSchema,
 } from "@/lib/validation/schemas";
 
 describe("usage calculation and transcription completion", () => {
@@ -229,5 +233,40 @@ describe("usage calculation and transcription completion", () => {
     const removed = await pruneFreeTierTranscripts(fakeDb, "user-free", 5);
     expect(deleteCalled).toBe(true);
     expect(removed).toBe(2);
+  });
+
+  it("computes Mon-Sun weekly dictation activity series and totals", () => {
+    const wednesday = new Date("2026-12-16T12:00:00Z"); // Wednesday
+    const { weeklyTotalMinutes, weeklyActivity } = buildWeeklyActivitySeries(
+      [
+        { createdAt: new Date("2026-12-14T08:00:00Z"), secondsCharged: 120 }, // Monday = 2m
+        { createdAt: new Date("2026-12-16T09:00:00Z"), secondsCharged: 180 }, // Wednesday = 3m
+        { createdAt: new Date("2026-12-16T14:00:00Z"), secondsCharged: 60 }, // Wednesday +1m = 4m
+      ],
+      wednesday,
+    );
+    expect(weeklyActivity).toHaveLength(7);
+    expect(weeklyActivity.map((d) => d.dayLabel)).toEqual([
+      "M",
+      "T",
+      "W",
+      "T",
+      "F",
+      "S",
+      "S",
+    ]);
+    expect(weeklyActivity[0]?.minutes).toBe(2);
+    expect(weeklyActivity[2]?.minutes).toBe(4);
+    expect(weeklyActivity[2]?.isToday).toBe(true);
+    expect(weeklyTotalMinutes).toBe(6);
+  });
+
+  it("validates notifications patch payloads cleanly", () => {
+    expect(updateNotificationsSchema.parse({ markAllRead: true }).markAllRead).toBe(
+      true,
+    );
+    expect(() =>
+      updateNotificationsSchema.parse({ notificationId: "not-a-uuid" }),
+    ).toThrow();
   });
 });

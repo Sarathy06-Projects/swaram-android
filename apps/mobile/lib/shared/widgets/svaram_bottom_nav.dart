@@ -30,7 +30,7 @@ class SvaramBottomNav extends StatelessWidget {
     final borderColor =
         isDark ? SvaramTheme.darkBorder : SvaramTheme.borderNeutral;
     final activeColor =
-        isDark ? SvaramTheme.primaryPurple : SvaramTheme.textPrimary;
+        isDark ? SvaramTheme.primaryBlue : SvaramTheme.textPrimary;
     final inactiveColor =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 

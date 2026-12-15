@@ -93,7 +93,7 @@ class RecordingScreen extends ConsumerWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: SvaramTheme.primaryPurple.withValues(alpha: 0.12),
+                        color: SvaramTheme.primaryBlue.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
@@ -107,7 +107,7 @@ class RecordingScreen extends ConsumerWidget {
                               )
                             : langPrefs.compactBadge,
                         style: const TextStyle(
-                          color: SvaramTheme.primaryPurple,
+                          color: SvaramTheme.primaryBlue,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
@@ -173,11 +173,11 @@ class RecordingScreen extends ConsumerWidget {
                             width: 76,
                             height: 76,
                             decoration: BoxDecoration(
-                              color: SvaramTheme.primaryPurple,
+                              color: SvaramTheme.primaryBlue,
                               shape: BoxShape.circle,
                               boxShadow: [
                                 BoxShadow(
-                                  color: SvaramTheme.primaryPurple.withValues(alpha: 0.35),
+                                  color: SvaramTheme.primaryBlue.withValues(alpha: 0.35),
                                   blurRadius: 18,
                                   offset: const Offset(0, 8),
                                 ),
@@ -249,7 +249,7 @@ class _VoiceReactiveWaveform extends ConsumerWidget {
     final waveform = ref.watch(dictationControllerProvider.select((s) => s.waveform));
     final barColor = isPaused
         ? SvaramTheme.warningOrange.withValues(alpha: 0.7)
-        : (isDark ? Colors.white : SvaramTheme.primaryPurple);
+        : (isDark ? Colors.white : SvaramTheme.primaryBlue);
 
     return RepaintBoundary(
       child: Container(
@@ -259,7 +259,7 @@ class _VoiceReactiveWaveform extends ConsumerWidget {
           shape: BoxShape.circle,
           gradient: RadialGradient(
             colors: [
-              SvaramTheme.primaryPurple.withValues(alpha: 0.22),
+              SvaramTheme.primaryBlue.withValues(alpha: 0.22),
               const Color(0xFFFFD8C4).withValues(alpha: isDark ? 0.08 : 0.3),
               Colors.transparent,
             ],

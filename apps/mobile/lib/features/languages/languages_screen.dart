@@ -343,7 +343,7 @@ class _HeaderBar extends StatelessWidget {
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: SvaramTheme.primaryPurple,
+                        color: SvaramTheme.primaryBlue,
                       ),
                     )
                   : syncStatus == SpeechSyncStatus.saved
@@ -493,7 +493,7 @@ class _MultilingualModeCard extends StatelessWidget {
                 value: enabled,
                 activeThumbColor: Colors.white,
                 activeTrackColor:
-                    isDark ? SvaramTheme.primaryPurple : const Color(0xFF1A1A20),
+                    isDark ? SvaramTheme.primaryBlue : const Color(0xFF1A1A20),
                 inactiveThumbColor: Colors.white,
                 inactiveTrackColor:
                     isDark ? SvaramTheme.darkBorder : const Color(0xFFD2D2DC),
@@ -951,7 +951,7 @@ class _AccuracyAndVocabularySection extends StatelessWidget {
                     Icon(
                       Icons.tune_rounded,
                       size: 19,
-                      color: SvaramTheme.primaryPurple,
+                      color: SvaramTheme.primaryBlue,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -996,7 +996,7 @@ class _AccuracyAndVocabularySection extends StatelessWidget {
                   style: TextStyle(fontSize: 12, color: textSecondary),
                 ),
                 value: prefs.indianEnglishAccent,
-                activeThumbColor: SvaramTheme.primaryPurple,
+                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ctrl.setIndianEnglishAccent,
               ),
               Divider(height: 1, thickness: 1, color: dividerColor),
@@ -1006,7 +1006,7 @@ class _AccuracyAndVocabularySection extends StatelessWidget {
                   style: TextStyle(fontSize: 14.5, color: textPrimary),
                 ),
                 value: prefs.codeSwitchEnglish,
-                activeThumbColor: SvaramTheme.primaryPurple,
+                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ctrl.setCodeSwitchEnglish,
               ),
               Divider(height: 1, thickness: 1, color: dividerColor),
@@ -1016,7 +1016,7 @@ class _AccuracyAndVocabularySection extends StatelessWidget {
                   style: TextStyle(fontSize: 14.5, color: textPrimary),
                 ),
                 value: prefs.autoPunctuation,
-                activeThumbColor: SvaramTheme.primaryPurple,
+                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ctrl.setAutoPunctuation,
               ),
               Divider(height: 1, thickness: 1, color: dividerColor),
@@ -1026,7 +1026,7 @@ class _AccuracyAndVocabularySection extends StatelessWidget {
                   style: TextStyle(fontSize: 14.5, color: textPrimary),
                 ),
                 value: prefs.autoCapitalization,
-                activeThumbColor: SvaramTheme.primaryPurple,
+                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ctrl.setAutoCapitalization,
               ),
               Divider(height: 1, thickness: 1, color: dividerColor),

@@ -3,28 +3,75 @@ import 'package:flutter/material.dart';
 class SvaramTheme {
   const SvaramTheme._();
 
-  static const Color primaryPurple = Color(0xFF6558E8);
-  static const Color primaryPurpleLight = Color(0xFFEEEBFC);
+  // Blue & Sky palette extracted from Swaram_Samples.fig (Light & Dark modes)
+  static const Color primaryBlue = Color(0xFF4697CF);
+  static const Color primaryBlueDark = Color(0xFF0E5F97);
+  static const Color primaryBlueDeep = Color(0xFF0D3D5E);
+  static const Color primaryBlueWave = Color(0xFF2876AC);
+  static const Color primaryBlueLink = Color(0xFF5BA0CF);
+  static const Color primaryBlueLight = Color(0xFFE3F3FF);
+  static const Color skyBorder = Color(0xFF98D5FF);
+  static const Color skyGlow = Color(0xFFDFF0FF);
+  static const Color skyGlowDark = Color(0xFF58B8E8);
+
+  // Light surfaces & neutrals
   static const Color surfaceWhite = Color(0xFFFFFFFF);
-  static const Color backgroundNeutral = Color(0xFFF7F7FA);
-  static const Color borderNeutral = Color(0xFFE4E4EC);
+  static const Color backgroundNeutral = Color(0xFFFFFFFF);
+  static const Color backgroundSubtle = Color(0xFFF6F8FB);
+  static const Color borderNeutral = Color(0xFFEAE7E1);
+  static const Color borderLightCool = Color(0xFFE5EAF0);
   static const Color textPrimary = Color(0xFF18181B);
-  static const Color textSecondary = Color(0xFF636370);
+  static const Color textSecondary = Color(0xFF575551);
+
+  // Dark surfaces (black / charcoal grey / blue from Figma Dark mode sample)
+  static const Color darkBackground = Color(0xFF111318);
+  static const Color darkSurface = Color(0xFF181B22);
+  static const Color darkSurfaceElevated = Color(0xFF21252E);
+  static const Color darkBorder = Color(0xFF2A2E39);
+  static const Color darkTextPrimary = Color(0xFFF1F3F7);
+  static const Color darkTextSecondary = Color(0xFFA5ABB8);
+
+  // Status colors
   static const Color dangerRed = Color(0xFFE53935);
+  static const Color badgeRed = Color(0xFFF43F5E);
   static const Color successGreen = Color(0xFF16A34A);
   static const Color warningOrange = Color(0xFFEA580C);
-  static const Color infoBlue = Color(0xFF2563EB);
+  static const Color infoBlue = Color(0xFF4697CF);
 
-  static const Color darkBackground = Color(0xFF0F1016);
-  static const Color darkSurface = Color(0xFF181922);
-  static const Color darkBorder = Color(0xFF2A2C38);
-  static const Color darkTextPrimary = Color(0xFFF4F4F6);
-  static const Color darkTextSecondary = Color(0xFFA1A1B0);
+  static BoxDecoration screenTopGlowDecoration(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isDark) {
+      return BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0, -1.05),
+          radius: 1.05,
+          colors: [
+            skyGlowDark.withValues(alpha: 0.22),
+            const Color(0xFF58CEE8).withValues(alpha: 0.0),
+          ],
+          stops: const [0.0, 0.8],
+        ),
+      );
+    }
+    return BoxDecoration(
+      gradient: RadialGradient(
+        center: const Alignment(0, -1.05),
+        radius: 1.15,
+        colors: [
+          skyGlow.withValues(alpha: 0.85),
+          skyGlow.withValues(alpha: 0.28),
+          surfaceWhite.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.45, 0.9],
+      ),
+    );
+  }
 
   static ThemeData light() {
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: primaryPurple,
-      primary: primaryPurple,
+      seedColor: primaryBlue,
+      primary: primaryBlue,
+      secondary: primaryBlueDark,
       surface: surfaceWhite,
       error: dangerRed,
       brightness: Brightness.light,
@@ -35,7 +82,7 @@ class SvaramTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: backgroundNeutral,
       appBarTheme: const AppBarTheme(
-        backgroundColor: backgroundNeutral,
+        backgroundColor: Colors.transparent,
         foregroundColor: textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -52,7 +99,7 @@ class SvaramTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: borderNeutral),
+          side: const BorderSide(color: borderLightCool),
         ),
         margin: EdgeInsets.zero,
       ),
@@ -80,13 +127,23 @@ class SvaramTheme {
           ),
         ),
       ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          return Colors.white;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return primaryBlue;
+          return const Color(0xFFD5D9E2);
+        }),
+      ),
     );
   }
 
   static ThemeData dark() {
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: primaryPurple,
-      primary: primaryPurple,
+      seedColor: primaryBlue,
+      primary: primaryBlue,
+      secondary: skyGlowDark,
       surface: darkSurface,
       error: dangerRed,
       brightness: Brightness.dark,
@@ -97,7 +154,7 @@ class SvaramTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: darkBackground,
       appBarTheme: const AppBarTheme(
-        backgroundColor: darkBackground,
+        backgroundColor: Colors.transparent,
         foregroundColor: darkTextPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -120,7 +177,7 @@ class SvaramTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: primaryPurple,
+          backgroundColor: primaryBlue,
           foregroundColor: Colors.white,
           minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(
@@ -141,6 +198,13 @@ class SvaramTheme {
             borderRadius: BorderRadius.circular(24),
           ),
         ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.all(Colors.white),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return primaryBlue;
+          return darkSurfaceElevated;
+        }),
       ),
     );
   }

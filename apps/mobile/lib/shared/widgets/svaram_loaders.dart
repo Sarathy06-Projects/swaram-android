@@ -98,7 +98,7 @@ class _StepperRow extends StatelessWidget {
         accentColor = SvaramTheme.successGreen;
         statusLabel = 'Done';
       case SvaramStepStatus.active:
-        accentColor = SvaramTheme.primaryPurple;
+        accentColor = SvaramTheme.primaryBlue;
         statusLabel = 'In progress';
       case SvaramStepStatus.failed:
         accentColor = SvaramTheme.dangerRed;
@@ -232,12 +232,12 @@ class _StepIndicator extends StatelessWidget {
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: SvaramTheme.primaryPurple.withValues(alpha: 0.14),
-            border: Border.all(color: SvaramTheme.primaryPurple, width: 1.5),
+            color: SvaramTheme.primaryBlue.withValues(alpha: 0.14),
+            border: Border.all(color: SvaramTheme.primaryBlue, width: 1.5),
           ),
           child: const CircularProgressIndicator(
             strokeWidth: 2,
-            color: SvaramTheme.primaryPurple,
+            color: SvaramTheme.primaryBlue,
           ),
         ),
       SvaramStepStatus.pending => Container(
@@ -278,10 +278,10 @@ class SvaramSyncBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: SvaramTheme.primaryPurple.withValues(alpha: 0.08),
+        color: SvaramTheme.primaryBlue.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: SvaramTheme.primaryPurple.withValues(alpha: 0.22),
+          color: SvaramTheme.primaryBlue.withValues(alpha: 0.22),
         ),
       ),
       child: Row(
@@ -291,7 +291,7 @@ class SvaramSyncBanner extends StatelessWidget {
             height: 15,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: SvaramTheme.primaryPurple,
+              color: SvaramTheme.primaryBlue,
             ),
           ),
           const SizedBox(width: 10),
@@ -301,7 +301,7 @@ class SvaramSyncBanner extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: SvaramTheme.primaryPurple,
+                color: SvaramTheme.primaryBlue,
               ),
             ),
           ),

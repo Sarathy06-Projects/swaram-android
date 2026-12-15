@@ -279,7 +279,7 @@ class SvaramOverlayService : Service() {
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#6558E8"))
+                setColor(Color.parseColor("#0E5F97"))
                 setStroke(dp(2), Color.parseColor("#CCFFFFFF"))
             }
             elevation = dp(8).toFloat()
@@ -577,8 +577,8 @@ class SvaramOverlayService : Service() {
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#18181B"))
-                setStroke(dp(2), Color.parseColor("#6558E8"))
+                setColor(Color.parseColor("#181B22"))
+                setStroke(dp(2), Color.parseColor("#4697CF"))
             }
             elevation = dp(10).toFloat()
             contentDescription = "Transcribing audio"
@@ -634,8 +634,8 @@ class SvaramOverlayService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(20).toFloat()
-                setColor(Color.parseColor("#18181B"))
-                setStroke(dp(1), Color.parseColor("#6558E8"))
+                setColor(Color.parseColor("#181B22"))
+                setStroke(dp(1), Color.parseColor("#4697CF"))
             }
             elevation = dp(12).toFloat()
         }
@@ -689,7 +689,7 @@ class SvaramOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
             addView(
-                makePillButton("Copy", "#6558E8", Color.WHITE) {
+                makePillButton("Copy", "#4697CF", Color.WHITE) {
                     copyToClipboard(lastTranscriptText)
                     setMode(BubbleMode.IDLE)
                 },
@@ -753,7 +753,7 @@ class SvaramOverlayService : Service() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(
-                makePillButton("Open Svaram", "#6558E8", Color.WHITE) {
+                makePillButton("Open Svaram", "#4697CF", Color.WHITE) {
                     setMode(BubbleMode.IDLE)
                     openSvaramApp()
                 },

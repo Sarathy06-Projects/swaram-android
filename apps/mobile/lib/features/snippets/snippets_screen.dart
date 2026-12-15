@@ -128,10 +128,10 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: SvaramTheme.primaryPurple.withValues(alpha: 0.1),
+              color: SvaramTheme.primaryBlue.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: SvaramTheme.primaryPurple.withValues(alpha: 0.2),
+                color: SvaramTheme.primaryBlue.withValues(alpha: 0.2),
               ),
             ),
             child: Row(
@@ -139,14 +139,14 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
                 const Icon(
                   Icons.push_pin_rounded,
                   size: 18,
-                  color: SvaramTheme.primaryPurple,
+                  color: SvaramTheme.primaryBlue,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     '$pinnedCount pinned snippets active in floating bubble',
                     style: const TextStyle(
-                      color: SvaramTheme.primaryPurple,
+                      color: SvaramTheme.primaryBlue,
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
                     ),
@@ -205,7 +205,7 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
                                 : Icons.push_pin_outlined,
                             size: 18,
                             color: snippet.pinned
-                                ? SvaramTheme.primaryPurple
+                                ? SvaramTheme.primaryBlue
                                 : textSecondary,
                           ),
                           onPressed: () => ref

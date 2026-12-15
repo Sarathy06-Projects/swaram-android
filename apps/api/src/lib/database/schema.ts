@@ -196,6 +196,35 @@ export const usageLedger = pgTable(
   ],
 );
 
+export const userNotifications = pgTable(
+  "user_notifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sourceKey: text("source_key").notNull(),
+    category: text("category").notNull().default("system"),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    actionRoute: text("action_route"),
+    isRead: boolean("is_read").notNull().default(false),
+    isDismissed: boolean("is_dismissed").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("user_notifications_user_source_uidx").on(
+      table.userId,
+      table.sourceKey,
+    ),
+    index("user_notifications_user_created_idx").on(
+      table.userId,
+      table.createdAt,
+    ),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type UserPreference = typeof userPreferences.$inferSelect;
@@ -205,3 +234,4 @@ export type UsagePeriod = typeof usagePeriods.$inferSelect;
 export type TranscriptionJob = typeof transcriptionJobs.$inferSelect;
 export type Transcript = typeof transcripts.$inferSelect;
 export type UsageLedgerEntry = typeof usageLedger.$inferSelect;
+export type UserNotification = typeof userNotifications.$inferSelect;

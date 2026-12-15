@@ -68,3 +68,9 @@ export const verifySubscriptionSchema = z.object({
   purchaseToken: z.string().min(10).max(2048),
   orderId: z.string().max(128).optional(),
 });
+
+export const updateNotificationsSchema = z.object({
+  notificationId: z.string().uuid().optional(),
+  markAllRead: z.boolean().optional(),
+  dismissRead: z.boolean().optional(),
+});

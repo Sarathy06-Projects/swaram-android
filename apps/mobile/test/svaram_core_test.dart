@@ -11,10 +11,13 @@ import 'package:svaram/core/network/api_client.dart';
 import 'package:svaram/core/permissions/permission_state.dart';
 import 'package:svaram/core/services/native_bridge.dart';
 import 'package:svaram/core/storage/secure_session_storage.dart';
+import 'package:svaram/core/theme/svaram_theme.dart';
 import 'package:svaram/features/authentication/auth_controller.dart';
 import 'package:svaram/features/authentication/sign_in_screen.dart';
 import 'package:svaram/features/history/history_screen.dart';
 import 'package:svaram/features/home/home_screen.dart';
+import 'package:svaram/features/notifications/notifications_controller.dart';
+import 'package:svaram/features/notifications/notifications_screen.dart';
 import 'package:svaram/features/permissions/permissions_screen.dart';
 import 'package:svaram/features/recording/dictation_controller.dart';
 import 'package:svaram/features/settings/settings_screen.dart';
@@ -116,6 +119,16 @@ class _InMemorySessionStorage extends SecureSessionStorage {
   @override
   Future<StoredSession?> readSession() async => stored;
 
+  final Map<String, String> _kv = {};
+
+  @override
+  Future<void> saveValue(String key, String value) async {
+    _kv[key] = value;
+  }
+
+  @override
+  Future<String?> readValue(String key) async => _kv[key];
+
   @override
   Future<void> clearSession() async {
     stored = null;
@@ -135,12 +148,39 @@ class _FakeApiClient extends ApiClient {
   _FakeApiClient(super.storage, {this.shouldFail = false});
 
   final bool shouldFail;
+  final List<Map<String, dynamic>> patchCalls = [];
 
   @override
   Future<Map<String, dynamic>> get(
     String path, {
     Map<String, dynamic>? queryParameters,
   }) async {
+    if (path == '/api/notifications') {
+      return {
+        'unreadCount': 1,
+        'notifications': [
+          {
+            'id': 'notif-1',
+            'sourceKey': 'welcome_setup',
+            'category': 'setup',
+            'title': 'Set up voice everywhere',
+            'body': 'Enable microphone, bubble, and keyboard.',
+            'actionRoute': '/permissions',
+            'isRead': false,
+            'createdAt': '2026-12-15T12:00:00Z',
+          },
+        ],
+      };
+    }
+    return <String, dynamic>{};
+  }
+
+  @override
+  Future<Map<String, dynamic>> patch(
+    String path, {
+    Map<String, dynamic>? data,
+  }) async {
+    patchCalls.add({'path': path, ...?data});
     return <String, dynamic>{};
   }
 
@@ -456,15 +496,162 @@ void main() {
       expect(find.text('Remaining balance'), findsOneWidget);
       expect(find.text('Usage history'), findsNothing);
       expect(find.text('No dictation minutes charged yet this cycle.'), findsNothing);
-      expect(find.text('Say more, type less.'), findsOneWidget);
-      final headline = tester.widget<Text>(find.text('Say more, type less.'));
+      expect(find.text('Say more. Type less.'), findsOneWidget);
+      final headline = tester.widget<Text>(find.text('Say more. Type less.'));
       expect(headline.maxLines, 1);
       expect(headline.softWrap, isFalse);
-      expect(find.text('Svaram Pro'), findsOneWidget);
+      expect(find.text('PRO'), findsOneWidget);
       expect(find.text('Upgrade to Pro'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Restore purchases'), 200);
-      expect(find.text('Free'), findsOneWidget);
+      expect(find.text('FREE'), findsOneWidget);
       expect(find.text('Restore purchases'), findsOneWidget);
+    });
+  });
+
+  group('Revamped Figma Home, Dark Theme & Notifications flow', () {
+    testWidgets('HomeScreen renders exact Figma card elements without clutter and toggles dark theme', (tester) async {
+      final storage = _InMemorySessionStorage();
+      final bridge = _FakeNativeBridge(const PermissionSnapshot(
+        microphoneStatus: MicrophonePermissionStatus.granted,
+        overlayStatus: OverlayPermissionStatus.granted,
+        keyboardStatus: KeyboardActivationStatus.selected,
+        notifications: true,
+      ));
+      final api = _FakeApiClient(storage);
+
+      late ProviderContainer capturedContainer;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(api),
+            nativeBridgeProvider.overrideWithValue(bridge),
+            usageSummaryProvider.overrideWith(
+              (ref) async => UsageSummaryModel.fromJson({
+                'planName': 'Free',
+                'productId': 'svaram_free',
+                'subscriptionStatus': 'free',
+                'monthlyAllowanceMinutes': 15,
+                'allocatedSeconds': 900,
+                'consumedSeconds': 120,
+                'remainingSeconds': 780,
+                'usedMinutes': 2,
+                'remainingMinutes': 13,
+                'weeklyTotalMinutes': 42,
+                'weeklyActivity': [
+                  {'dayLabel': 'M', 'date': '2026-12-14', 'seconds': 240, 'minutes': 4, 'isToday': false},
+                  {'dayLabel': 'T', 'date': '2026-12-15', 'seconds': 480, 'minutes': 8, 'isToday': true},
+                  {'dayLabel': 'W', 'date': '2026-12-16', 'seconds': 180, 'minutes': 3, 'isToday': false},
+                  {'dayLabel': 'T', 'date': '2026-12-17', 'seconds': 900, 'minutes': 15, 'isToday': false},
+                  {'dayLabel': 'F', 'date': '2026-12-18', 'seconds': 420, 'minutes': 7, 'isToday': false},
+                  {'dayLabel': 'S', 'date': '2026-12-19', 'seconds': 120, 'minutes': 2, 'isToday': false},
+                  {'dayLabel': 'S', 'date': '2026-12-20', 'seconds': 180, 'minutes': 3, 'isToday': false},
+                ],
+              }),
+            ),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              capturedContainer = ProviderScope.containerOf(context);
+              final mode = ref.watch(themeModeProvider);
+              return MaterialApp(
+                theme: SvaramTheme.light(),
+                darkTheme: SvaramTheme.dark(),
+                themeMode: mode,
+                home: const HomeScreen(),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Exact Figma elements present
+      expect(find.text('Svaram.'), findsOneWidget);
+      expect(find.text('Your voice, everywhere.'), findsOneWidget);
+      expect(find.text('Speak naturally. Get text instantly.'), findsOneWidget);
+      expect(find.text('Tap to dictate anything.'), findsOneWidget);
+      expect(find.text('Start recording'), findsOneWidget);
+      expect(find.text('Weekly activity'), findsOneWidget);
+      expect(find.text('Minutes dictated per day'), findsOneWidget);
+      expect(find.text('42 min total'), findsOneWidget);
+      expect(find.byKey(const Key('home_notifications_button')), findsOneWidget);
+      expect(find.byKey(const Key('home_theme_toggle_button')), findsOneWidget);
+
+      // Removed legacy KPI/banner cards must stay absent
+      expect(find.text('Time saved'), findsNothing);
+      expect(find.text('Words dictated'), findsNothing);
+      expect(find.text('Voice accuracy'), findsNothing);
+      expect(find.text('Complete device permissions setup'), findsNothing);
+
+      // Toggle dark mode from top bar button
+      await tester.tap(find.byKey(const Key('home_theme_toggle_button')));
+      await tester.pumpAndSettle();
+      expect(capturedContainer.read(themeModeProvider), ThemeMode.dark);
+    });
+
+    testWidgets('NotificationsScreen lists alerts, filters unread, and marks all read', (tester) async {
+      final storage = _InMemorySessionStorage();
+      final api = _FakeApiClient(storage);
+      late NotificationsController controller;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(api),
+            notificationsControllerProvider.overrideWith((ref) {
+              controller = NotificationsController(
+                ref,
+                api,
+                storage,
+                autoRefresh: false,
+              );
+              controller.seedItems([
+                AppNotificationItem(
+                  id: 'notif-local-1',
+                  sourceKey: 'welcome',
+                  category: 'setup',
+                  title: 'Set up voice everywhere',
+                  body: 'Enable mic and keyboard.',
+                  isRead: false,
+                  createdAt: DateTime(2026, 12, 15, 10, 0),
+                  isLocalOnly: true,
+                ),
+                AppNotificationItem(
+                  id: 'notif-local-2',
+                  sourceKey: 'plan',
+                  category: 'plan',
+                  title: 'Free plan active',
+                  body: '15 minutes monthly allowance.',
+                  isRead: true,
+                  createdAt: DateTime(2026, 12, 14, 9, 0),
+                  isLocalOnly: true,
+                ),
+              ]);
+              return controller;
+            }),
+          ],
+          child: const MaterialApp(home: NotificationsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Notifications'), findsOneWidget);
+      expect(find.text('All (2)'), findsOneWidget);
+      expect(find.text('Unread (1)'), findsOneWidget);
+      expect(find.text('Set up voice everywhere'), findsOneWidget);
+      expect(find.text('Free plan active'), findsOneWidget);
+
+      await tester.tap(find.text('Unread (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set up voice everywhere'), findsOneWidget);
+      expect(find.text('Free plan active'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('mark_all_read_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Unread (0)'), findsOneWidget);
+      expect(find.text('No unread notifications'), findsOneWidget);
     });
   });
 

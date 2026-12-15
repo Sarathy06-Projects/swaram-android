@@ -87,7 +87,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                     borderRadius: BorderRadius.circular(22),
                     boxShadow: [
                       BoxShadow(
-                        color: SvaramTheme.primaryPurple.withValues(alpha: 0.14),
+                        color: SvaramTheme.primaryBlue.withValues(alpha: 0.14),
                         blurRadius: 24,
                         offset: const Offset(0, 10),
                       ),
@@ -95,7 +95,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                   ),
                   child: const Icon(
                     Icons.graphic_eq_rounded,
-                    color: SvaramTheme.primaryPurple,
+                    color: SvaramTheme.primaryBlue,
                     size: 38,
                   ),
                 ),
@@ -130,8 +130,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                         child: LinearProgressIndicator(
                           minHeight: 4,
                           backgroundColor:
-                              SvaramTheme.primaryPurple.withValues(alpha: 0.14),
-                          color: SvaramTheme.primaryPurple,
+                              SvaramTheme.primaryBlue.withValues(alpha: 0.14),
+                          color: SvaramTheme.primaryBlue,
                         ),
                       ),
                     ),

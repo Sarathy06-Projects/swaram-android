@@ -47,6 +47,20 @@ class SecureSessionStorage {
   final FlutterSecureStorage _storage;
   static const _sessionKey = 'svaram_session_v1';
 
+  Future<void> saveValue(String key, String value) async {
+    await _storage.write(key: key, value: value);
+  }
+
+  Future<String?> readValue(String key) async {
+    try {
+      return await _storage.read(key: key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writeValue(String key, String value) => saveValue(key, value);
+
   Future<void> saveSession(StoredSession session) async {
     await _storage.write(
       key: _sessionKey,

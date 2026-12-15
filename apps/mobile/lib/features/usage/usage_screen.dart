@@ -35,13 +35,13 @@ class UsageScreen extends ConsumerWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                 decoration: BoxDecoration(
-                  color: SvaramTheme.primaryPurple.withValues(alpha: 0.12),
+                  color: SvaramTheme.primaryBlue.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   '${usage.planName} Plan',
                   style: const TextStyle(
-                    color: SvaramTheme.primaryPurple,
+                    color: SvaramTheme.primaryBlue,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -109,9 +109,9 @@ class UsageScreen extends ConsumerWidget {
                             child: CircularProgressIndicator(
                               value: usage.remainingRatio,
                               strokeWidth: 7,
-                              backgroundColor: SvaramTheme.primaryPurple
+                              backgroundColor: SvaramTheme.primaryBlue
                                   .withValues(alpha: 0.15),
-                              color: SvaramTheme.primaryPurple,
+                              color: SvaramTheme.primaryBlue,
                             ),
                           ),
                           Text(

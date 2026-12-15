@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,12 +6,10 @@ import '../../app/providers.dart';
 import '../../core/permissions/permission_state.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
-import '../../shared/widgets/svaram_loaders.dart';
-import '../authentication/auth_controller.dart';
 import '../languages/languages_controller.dart';
+import '../notifications/notifications_controller.dart';
 import '../permissions/permission_controller.dart';
 import '../recording/dictation_controller.dart';
-import '../snippets/snippets_controller.dart';
 import '../usage/usage_controller.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -21,21 +20,16 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  int? _selectedDayIndex;
+
   @override
   void initState() {
     super.initState();
     Future.microtask(() async {
       await ref.read(permissionControllerProvider.notifier).refresh();
       await ref.read(languagePreferencesProvider.notifier).loadFromServer();
-      ref.read(snippetsControllerProvider);
+      await ref.read(notificationsControllerProvider.notifier).refresh();
     });
-  }
-
-  String _greeting() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
   }
 
   Future<void> _handleRecordAction(
@@ -48,7 +42,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
 
     if (!perms.microphone) {
-      if (perms.microphoneStatus == MicrophonePermissionStatus.permanentlyDenied) {
+      if (perms.microphoneStatus ==
+          MicrophonePermissionStatus.permanentlyDenied) {
         if (mounted) context.push('/permissions');
         return;
       }
@@ -58,7 +53,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (!latest.microphone) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Microphone permission is required to start recording.'),
+            content:
+                Text('Microphone permission is required to start recording.'),
           ),
         );
         return;
@@ -68,15 +64,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     await ref.read(dictationControllerProvider.notifier).startDictation();
   }
 
+  void _toggleTheme(BuildContext context) {
+    final isCurrentlyDark = Theme.of(context).brightness == Brightness.dark;
+    ref.read(themeModeProvider.notifier).state =
+        isCurrentlyDark ? ThemeMode.light : ThemeMode.dark;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final auth = ref.watch(authControllerProvider);
     final permState = ref.watch(permissionControllerProvider);
     final perms = permState.snapshot;
-    final usageAsync = ref.watch(usageSummaryProvider);
-    final historyAsync = ref.watch(transcriptHistoryProvider);
+    final usage = ref.watch(usageSummaryProvider).valueOrNull ??
+        const UsageSummaryModel.freeDefaults();
     final langPrefs = ref.watch(languagePreferencesProvider);
     final dictation = ref.watch(dictationControllerProvider);
+    final notifications = ref.watch(notificationsControllerProvider);
 
     ref.listen<DictationState>(dictationControllerProvider, (previous, next) {
       if (previous?.phase == next.phase) return;
@@ -92,518 +94,611 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor =
+        isDark ? SvaramTheme.darkBackground : SvaramTheme.backgroundNeutral;
     final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
-    final borderColor =
-        isDark ? SvaramTheme.darkBorder : SvaramTheme.borderNeutral;
     final textPrimary =
         isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
-    final userName = auth.session?.displayName ?? 'Svaram User';
-    final usage = usageAsync.valueOrNull ?? const UsageSummaryModel.freeDefaults();
-    final history = historyAsync.valueOrNull ?? const <TranscriptItem>[];
-
-    final totalWords = history.fold<int>(
-      0,
-      (sum, item) =>
-          sum + item.transcriptText.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length,
-    );
-    final totalSeconds = history.fold<int>(0, (sum, item) => sum + item.audioDurationSeconds);
-    final timeSavedMinutes = (totalWords / 35.0).round();
-    final avgConfidence = history.where((h) => h.confidence != null).isEmpty
-        ? null
-        : history
-                .where((h) => h.confidence != null)
-                .map((h) => h.confidence!)
-                .reduce((a, b) => a + b) /
-            history.where((h) => h.confidence != null).length;
+    final weeklyDays = usage.resolvedWeeklyActivity;
+    final maxWeekSec = weeklyDays.fold<int>(0, (m, d) => math.max(m, d.seconds));
+    final highlightedDayIdx = _selectedDayIndex ??
+        (() {
+          if (maxWeekSec > 0) {
+            var best = 0;
+            for (var i = 1; i < weeklyDays.length; i++) {
+              if (weeklyDays[i].seconds >= weeklyDays[best].seconds) best = i;
+            }
+            return best;
+          }
+          final todayIdx = weeklyDays.indexWhere((d) => d.isToday);
+          return todayIdx >= 0 ? todayIdx : 0;
+        })();
 
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(usageSummaryProvider);
-          ref.invalidate(transcriptHistoryProvider);
-          await ref.read(permissionControllerProvider.notifier).refresh();
-        },
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
+      backgroundColor: bgColor,
+      body: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 340,
+            child: IgnorePointer(
               child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: isDark
-                        ? const [Color(0xFF1E1A33), SvaramTheme.darkBackground]
-                        : const [Color(0xFFF3EEFF), Color(0xFFFDF5EE), SvaramTheme.backgroundNeutral],
-                  ),
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _greeting(),
-                                    style: TextStyle(fontSize: 12, color: textSecondary),
-                                  ),
-                                  Text(
-                                    userName,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      color: textPrimary,
-                                    ),
-                                  ),
-                                ],
+                decoration: SvaramTheme.screenTopGlowDecoration(context),
+              ),
+            ),
+          ),
+          SafeArea(
+            bottom: false,
+            child: RefreshIndicator(
+              color: SvaramTheme.primaryBlue,
+              onRefresh: () async {
+                ref.invalidate(usageSummaryProvider);
+                await ref.read(permissionControllerProvider.notifier).refresh();
+                await ref
+                    .read(notificationsControllerProvider.notifier)
+                    .refresh();
+              },
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(17, 10, 17, 112),
+                    sliver: SliverList(
+                      delegate: SliverChildListDelegate([
+                        // Top bar: Svaram. + Notification bell with badge + Theme toggle
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 2,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                'Svaram.',
+                                style: TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.6,
+                                  height: 32 / 24,
+                                  color: isDark
+                                      ? SvaramTheme.darkTextPrimary
+                                      : Colors.black,
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              onPressed: () {
-                                final current = ref.read(themeModeProvider);
-                                ref.read(themeModeProvider.notifier).state =
-                                    (current == ThemeMode.dark ||
-                                            (current == ThemeMode.system && isDark))
-                                        ? ThemeMode.light
-                                        : ThemeMode.dark;
-                              },
-                              icon: Icon(
-                                isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                              const Spacer(),
+                              InkWell(
+                                key: const Key('home_notifications_button'),
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: () => context.push('/notifications'),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      Icon(
+                                        Icons.notifications_none_rounded,
+                                        size: 22,
+                                        color: isDark
+                                            ? SvaramTheme.darkTextPrimary
+                                            : const Color(0xFF494456),
+                                      ),
+                                      if (notifications.unreadCount > 0)
+                                        Positioned(
+                                          right: 0,
+                                          top: 0,
+                                          child: Container(
+                                            width: 8.5,
+                                            height: 8.5,
+                                            decoration: BoxDecoration(
+                                              color: SvaramTheme.badgeRed,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: isDark
+                                                    ? SvaramTheme.darkBackground
+                                                    : Colors.white,
+                                                width: 1.5,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              InkWell(
+                                key: const Key('home_theme_toggle_button'),
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: () => _toggleTheme(context),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Icon(
+                                    isDark
+                                        ? Icons.dark_mode_outlined
+                                        : Icons.wb_sunny_outlined,
+                                    size: 21,
+                                    color: isDark
+                                        ? SvaramTheme.darkTextPrimary
+                                        : Colors.black,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        // Centered Hero Headline
+                        Column(
+                          children: [
+                            Text(
+                              'Your voice, everywhere.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 28,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -0.4,
+                                height: 34 / 28,
                                 color: textPrimary,
                               ),
-                              tooltip: 'Toggle theme',
                             ),
-                            GestureDetector(
-                              onTap: () => context.push('/subscription'),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: SvaramTheme.primaryPurple.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Text(
-                                  '${usage.planName} plan',
-                                  style: const TextStyle(
-                                    color: SvaramTheme.primaryPurple,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Speak naturally. Get text instantly.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w400,
+                                height: 20 / 14,
+                                color: isDark
+                                    ? SvaramTheme.darkTextSecondary
+                                    : Colors.black,
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 22),
-                        Text(
-                          'Your voice, everywhere.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.7,
-                            color: textPrimary,
-                          ),
+                        // Primary Recording Card with Exact Figma Sky Clouds Image
+                        _HeroSkyRecordingCard(
+                          isDark: isDark,
+                          languageLabel: langPrefs.compactBadge,
+                          onLanguageTap: () => context.push('/languages'),
+                          onRecordTap: () =>
+                              _handleRecordAction(dictation.phase, perms),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Speak naturally. Get text instantly.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 14, color: textSecondary),
+                        const SizedBox(height: 12),
+                        // Weekly Dictation Activity Card
+                        _WeeklyActivityCard(
+                          isDark: isDark,
+                          cardColor: cardColor,
+                          textPrimary: textPrimary,
+                          textSecondary: textSecondary,
+                          totalMinutes: usage.weeklyTotalMinutes,
+                          days: weeklyDays,
+                          maxSeconds: maxWeekSec,
+                          highlightedIndex: highlightedDayIdx,
+                          selectedIndex: _selectedDayIndex,
+                          onSelectDay: (idx) {
+                            setState(() {
+                              _selectedDayIndex =
+                                  _selectedDayIndex == idx ? null : idx;
+                            });
+                          },
                         ),
-                        const SizedBox(height: 20),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            color: cardColor,
-                            borderRadius: BorderRadius.circular(26),
-                            border: Border.all(color: borderColor),
-                            boxShadow: isDark
-                                ? null
-                                : [
-                                    BoxShadow(
-                                      color: SvaramTheme.primaryPurple.withValues(alpha: 0.08),
-                                      blurRadius: 24,
-                                      offset: const Offset(0, 10),
-                                    ),
-                                  ],
-                          ),
-                          child: Column(
-                            children: [
-                              GestureDetector(
-                                onTap: () => context.push('/languages'),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: SvaramTheme.primaryPurple.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    langPrefs.compactBadge,
-                                    style: const TextStyle(
-                                      color: SvaramTheme.primaryPurple,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              Container(
-                                width: 84,
-                                height: 84,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: RadialGradient(
-                                    colors: [
-                                      SvaramTheme.primaryPurple.withValues(alpha: 0.2),
-                                      Colors.transparent,
-                                    ],
-                                  ),
-                                ),
-                                child: Center(
-                                  child: InkWell(
-                                    customBorder: const CircleBorder(),
-                                    onTap: dictation.phase == DictationPhase.processing
-                                        ? null
-                                        : () => _handleRecordAction(
-                                              dictation.phase,
-                                              perms,
-                                            ),
-                                    child: const CircleAvatar(
-                                      radius: 28,
-                                      backgroundColor: SvaramTheme.primaryPurple,
-                                      child: Icon(
-                                        Icons.mic_rounded,
-                                        color: Colors.white,
-                                        size: 28,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                dictation.phase == DictationPhase.recording ||
-                                        dictation.phase == DictationPhase.paused
-                                    ? 'Recording in progress.'
-                                    : 'Tap to dictate anything.',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              FilledButton(
-                                onPressed: dictation.phase == DictationPhase.processing
-                                    ? null
-                                    : () => _handleRecordAction(
-                                          dictation.phase,
-                                          perms,
-                                        ),
-                                child: Text(
-                                  dictation.phase == DictationPhase.recording ||
-                                          dictation.phase == DictationPhase.paused
-                                      ? 'Open active recording'
-                                      : (dictation.phase == DictationPhase.processing
-                                          ? 'Transcribing...'
-                                          : 'Start recording'),
-                                ),
-                              ),
-                              if (!perms.isReadyForDictation) ...[
-                                const SizedBox(height: 10),
-                                TextButton.icon(
-                                  onPressed: () => context.push('/permissions'),
-                                  icon: const Icon(Icons.tune_rounded, size: 16),
-                                  label: const Text('Complete device permissions setup'),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                      ]),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar:
+          const SvaramBottomNav(currentTab: SvaramNavTab.home),
+    );
+  }
+}
+
+class _HeroSkyRecordingCard extends StatelessWidget {
+  const _HeroSkyRecordingCard({
+    required this.isDark,
+    required this.languageLabel,
+    required this.onLanguageTap,
+    required this.onRecordTap,
+  });
+
+  final bool isDark;
+  final String languageLabel;
+  final VoidCallback onLanguageTap;
+  final VoidCallback onRecordTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = isDark
+        ? SvaramTheme.primaryBlue.withValues(alpha: 0.45)
+        : SvaramTheme.skyBorder;
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: borderColor, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: SvaramTheme.textPrimary.withValues(alpha: isDark ? 0.35 : 0.04),
+            blurRadius: 30.5,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(23),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned.fill(
+              child: Image.asset(
+                'assets/images/home_sky_card.png',
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+              ),
+            ),
+            if (isDark)
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        const Color(0xFF0E1726).withValues(alpha: 0.72),
+                        const Color(0xFF142136).withValues(alpha: 0.80),
                       ],
                     ),
                   ),
                 ),
               ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  if (usageAsync.isLoading && !usageAsync.hasValue) ...[
-                    const SvaramSyncBanner(
-                      message: 'Syncing your monthly quota and recent stats...',
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Language Mode Pill
+                  GestureDetector(
+                    key: const Key('home_language_pill'),
+                    onTap: onLanguageTap,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF1C2C42).withValues(alpha: 0.92)
+                            : SvaramTheme.primaryBlueLight,
+                        borderRadius: BorderRadius.circular(9999),
+                        border: isDark
+                            ? Border.all(
+                                color:
+                                    SvaramTheme.primaryBlue.withValues(alpha: 0.4),
+                              )
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.language_rounded,
+                            size: 14,
+                            color: isDark
+                                ? SvaramTheme.skyBorder
+                                : SvaramTheme.primaryBlueDeep,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            languageLabel,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              height: 16 / 12,
+                              letterSpacing: 0.1,
+                              color: isDark
+                                  ? SvaramTheme.skyBorder
+                                  : SvaramTheme.primaryBlueDeep,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                  ],
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _MetricCard(
-                          icon: Icons.schedule_rounded,
-                          iconColor: SvaramTheme.primaryPurple,
-                          value: '${timeSavedMinutes}m',
-                          label: 'Time saved',
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _MetricCard(
-                          icon: Icons.notes_rounded,
-                          iconColor: SvaramTheme.warningOrange,
-                          value: '$totalWords',
-                          label: 'Words dictated',
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _MetricCard(
-                          icon: Icons.bolt_rounded,
-                          iconColor: SvaramTheme.infoBlue,
-                          value: '${usage.remainingMinutes} min',
-                          label: 'of ${usage.monthlyAllowanceMinutes} min quota',
-                          progress: 1.0 - usage.progressRatio,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _MetricCard(
-                          icon: Icons.verified_outlined,
-                          iconColor: SvaramTheme.successGreen,
-                          value: avgConfidence != null
-                              ? '${(avgConfidence * 100).toStringAsFixed(1)}%'
-                              : '--',
-                          label: 'Voice accuracy',
-                        ),
-                      ),
-                    ],
                   ),
                   const SizedBox(height: 16),
-                  _WeeklyActivityCard(
-                    totalMinutes: (totalSeconds / 60).ceil(),
-                    cardColor: cardColor,
-                    borderColor: borderColor,
-                    textPrimary: textPrimary,
-                    textSecondary: textSecondary,
+                  // Diffused glow + symmetric waveform bars + 56px mic button
+                  Container(
+                    height: 72,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      gradient: RadialGradient(
+                        center: Alignment.center,
+                        radius: 1.0,
+                        colors: isDark
+                            ? [
+                                SvaramTheme.primaryBlue.withValues(alpha: 0.25),
+                                SvaramTheme.primaryBlue.withValues(alpha: 0.0),
+                              ]
+                            : [
+                                const Color(0xFFA1E6FF).withValues(alpha: 0.55),
+                                const Color(0xFFDFFDFF).withValues(alpha: 0.45),
+                                const Color(0xFFDFFFFF).withValues(alpha: 0.0),
+                              ],
+                        stops: isDark ? const [0.0, 0.85] : const [0.0, 0.48, 0.78],
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _WaveformGroup(
+                          heights: const [12, 20, 28, 16],
+                          opacities: const [0.40, 0.60, 0.80, 0.55],
+                          barColor: isDark
+                              ? SvaramTheme.skyBorder
+                              : SvaramTheme.primaryBlueWave,
+                        ),
+                        const SizedBox(width: 16),
+                        GestureDetector(
+                          key: const Key('home_mic_circle_button'),
+                          onTap: onRecordTap,
+                          child: Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              color: SvaramTheme.primaryBlueDark,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF58C2E8)
+                                      .withValues(alpha: 0.28),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.mic_rounded,
+                              size: 26,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        _WaveformGroup(
+                          heights: const [16, 28, 20, 12],
+                          opacities: const [0.55, 0.80, 0.60, 0.40],
+                          barColor: isDark
+                              ? SvaramTheme.skyBorder
+                              : SvaramTheme.primaryBlueWave,
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 16),
-                  _FloatingAssistantQuickCard(
-                    overlayGranted: perms.overlay,
-                    onShowBubble: () => ref
-                        .read(permissionControllerProvider.notifier)
-                        .showOverlayBubble(),
-                    onOpenSetup: () => context.push('/permissions'),
-                    onOpenSnippets: () => context.go('/notes'),
-                    cardColor: cardColor,
-                    borderColor: borderColor,
-                    textPrimary: textPrimary,
-                    textSecondary: textSecondary,
+                  Text(
+                    'Tap to dictate anything.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w400,
+                      height: 20 / 14,
+                      color: isDark ? SvaramTheme.darkTextPrimary : Colors.black,
+                    ),
                   ),
-                ]),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: Material(
+                      color: isDark
+                          ? SvaramTheme.primaryBlue
+                          : SvaramTheme.textPrimary,
+                      borderRadius: BorderRadius.circular(9999),
+                      child: InkWell(
+                        key: const Key('home_start_recording_button'),
+                        borderRadius: BorderRadius.circular(9999),
+                        onTap: onRecordTap,
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.mic_none_rounded,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Start recording',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                height: 20 / 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: const SvaramBottomNav(currentTab: SvaramNavTab.home),
     );
   }
 }
 
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.icon,
-    required this.iconColor,
-    required this.value,
-    required this.label,
-    this.progress,
+class _WaveformGroup extends StatelessWidget {
+  const _WaveformGroup({
+    required this.heights,
+    required this.opacities,
+    required this.barColor,
   });
 
-  final IconData icon;
-  final Color iconColor;
-  final String value;
-  final String label;
-  final double? progress;
+  final List<double> heights;
+  final List<double> opacities;
+  final Color barColor;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
-    final borderColor =
-        isDark ? SvaramTheme.darkBorder : SvaramTheme.borderNeutral;
-    final textPrimary =
-        isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
-    final textSecondary =
-        isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < heights.length; i++) ...[
+          if (i > 0) const SizedBox(width: 4),
           Container(
-            width: 32,
-            height: 32,
+            width: 4,
+            height: heights[i],
             decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: iconColor, size: 17),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: textPrimary,
+              color: barColor.withValues(alpha: opacities[i]),
+              borderRadius: BorderRadius.circular(9999),
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(fontSize: 12, color: textSecondary),
-          ),
-          if (progress != null) ...[
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: progress!.clamp(0.0, 1.0),
-                minHeight: 5,
-                backgroundColor: iconColor.withValues(alpha: 0.15),
-                color: iconColor,
-              ),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 }
 
 class _WeeklyActivityCard extends StatelessWidget {
   const _WeeklyActivityCard({
-    required this.totalMinutes,
+    required this.isDark,
     required this.cardColor,
-    required this.borderColor,
     required this.textPrimary,
     required this.textSecondary,
+    required this.totalMinutes,
+    required this.days,
+    required this.maxSeconds,
+    required this.highlightedIndex,
+    required this.selectedIndex,
+    required this.onSelectDay,
   });
 
-  final int totalMinutes;
+  final bool isDark;
   final Color cardColor;
-  final Color borderColor;
   final Color textPrimary;
   final Color textSecondary;
+  final int totalMinutes;
+  final List<WeeklyActivityDay> days;
+  final int maxSeconds;
+  final int highlightedIndex;
+  final int? selectedIndex;
+  final ValueChanged<int> onSelectDay;
 
   @override
   Widget build(BuildContext context) {
-    const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-    final todayIndex = DateTime.now().weekday - 1;
+    final borderColor = isDark ? SvaramTheme.darkBorder : SvaramTheme.skyBorder;
+    final inactiveBarColor =
+        isDark ? SvaramTheme.darkSurfaceElevated : SvaramTheme.primaryBlueLight;
+
+    final selectedDay =
+        selectedIndex != null && selectedIndex! < days.length
+            ? days[selectedIndex!]
+            : null;
+    final rightSummary = selectedDay != null
+        ? (selectedDay.seconds >= 60
+            ? '${selectedDay.minutes} min'
+            : '${selectedDay.seconds} sec')
+        : '$totalMinutes min total';
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: borderColor),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: borderColor, width: 1),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: SvaramTheme.textPrimary.withValues(alpha: 0.03),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Weekly activity',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: textPrimary,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Weekly activity',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.1,
+                        height: 22 / 16,
+                        color: textPrimary,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Minutes dictated per day',
-                    style: TextStyle(fontSize: 12, color: textSecondary),
-                  ),
-                ],
+                    Text(
+                      'Minutes dictated per day',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.1,
+                        height: 16 / 12,
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               Text(
-                '$totalMinutes min total',
+                rightSummary,
                 style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: SvaramTheme.primaryPurple,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  height: 18 / 13,
+                  color: SvaramTheme.primaryBlue,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           SizedBox(
-            height: 76,
+            height: 112,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
-              children: List.generate(7, (i) {
-                final isToday = i == todayIndex;
-                final barHeight = isToday && totalMinutes > 0
-                    ? (20.0 + (totalMinutes.clamp(1, 30) * 1.3))
-                    : 10.0;
-                return Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Container(
-                        width: 12,
-                        height: barHeight,
-                        decoration: BoxDecoration(
-                          color: isToday
-                              ? SvaramTheme.primaryPurple
-                              : SvaramTheme.primaryPurple.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (var i = 0; i < days.length; i++)
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onSelectDay(i),
+                      child: _DayBarColumn(
+                        day: days[i],
+                        maxSeconds: maxSeconds,
+                        isHighlighted: i == highlightedIndex,
+                        activeColor: SvaramTheme.primaryBlue,
+                        inactiveColor: inactiveBarColor,
+                        activeLabelColor: textPrimary,
+                        inactiveLabelColor: textSecondary,
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        days[i],
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: isToday ? FontWeight.w700 : FontWeight.w400,
-                          color: isToday ? textPrimary : textSecondary,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                );
-              }),
+              ],
             ),
           ),
         ],
@@ -612,74 +707,63 @@ class _WeeklyActivityCard extends StatelessWidget {
   }
 }
 
-class _FloatingAssistantQuickCard extends StatelessWidget {
-  const _FloatingAssistantQuickCard({
-    required this.overlayGranted,
-    required this.onShowBubble,
-    required this.onOpenSetup,
-    required this.onOpenSnippets,
-    required this.cardColor,
-    required this.borderColor,
-    required this.textPrimary,
-    required this.textSecondary,
+class _DayBarColumn extends StatelessWidget {
+  const _DayBarColumn({
+    required this.day,
+    required this.maxSeconds,
+    required this.isHighlighted,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.activeLabelColor,
+    required this.inactiveLabelColor,
   });
 
-  final bool overlayGranted;
-  final VoidCallback onShowBubble;
-  final VoidCallback onOpenSetup;
-  final VoidCallback onOpenSnippets;
-  final Color cardColor;
-  final Color borderColor;
-  final Color textPrimary;
-  final Color textSecondary;
+  final WeeklyActivityDay day;
+  final int maxSeconds;
+  final bool isHighlighted;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color activeLabelColor;
+  final Color inactiveLabelColor;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Floating assistant',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: textPrimary,
-            ),
+    final double barHeight;
+    if (maxSeconds <= 0) {
+      barHeight = day.isToday ? 28.0 : 20.0;
+    } else if (day.seconds <= 0) {
+      barHeight = 18.0;
+    } else {
+      final ratio = (day.seconds / maxSeconds).clamp(0.15, 1.0);
+      barHeight = 24.0 + ratio * 58.0; // max 82px matching Figma
+    }
+
+    final useActive =
+        isHighlighted && (maxSeconds > 0 || day.isToday);
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          width: 20,
+          height: barHeight,
+          decoration: BoxDecoration(
+            color: useActive ? activeColor : inactiveColor,
+            borderRadius: BorderRadius.circular(9999),
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Show the floating bubble over WhatsApp, Gmail, or browsers, and access pinned snippets.',
-            style: TextStyle(fontSize: 12, color: textSecondary),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          day.dayLabel,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: useActive ? FontWeight.w600 : FontWeight.w500,
+            height: 16 / 12,
+            color: useActive ? activeLabelColor : inactiveLabelColor,
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: overlayGranted ? onShowBubble : onOpenSetup,
-                  icon: const Icon(Icons.bubble_chart_rounded, size: 18),
-                  label: Text(overlayGranted ? 'Show bubble' : 'Enable overlay'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: onOpenSnippets,
-                  icon: const Icon(Icons.push_pin_outlined, size: 18),
-                  label: const Text('Snippets'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -107,7 +107,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         height: 7,
                         decoration: BoxDecoration(
                           color: active
-                              ? (isDark ? SvaramTheme.primaryPurple : textPrimary)
+                              ? (isDark ? SvaramTheme.primaryBlue : textPrimary)
                               : (isDark
                                   ? SvaramTheme.darkBorder
                                   : SvaramTheme.borderNeutral),
@@ -197,7 +197,7 @@ class _SpeakIllustration extends StatelessWidget {
         shape: BoxShape.circle,
         gradient: RadialGradient(
           colors: [
-            SvaramTheme.primaryPurple.withValues(alpha: 0.16),
+            SvaramTheme.primaryBlue.withValues(alpha: 0.16),
             Colors.transparent,
           ],
         ),
@@ -210,14 +210,14 @@ class _SpeakIllustration extends StatelessWidget {
             children: [
               const CircleAvatar(
                 radius: 26,
-                backgroundColor: SvaramTheme.primaryPurple,
+                backgroundColor: SvaramTheme.primaryBlue,
                 child: Icon(Icons.mic_rounded, color: Colors.white, size: 26),
               ),
               const SizedBox(width: 12),
               Icon(
                 Icons.graphic_eq_rounded,
                 size: 36,
-                color: SvaramTheme.primaryPurple.withValues(alpha: 0.7),
+                color: SvaramTheme.primaryBlue.withValues(alpha: 0.7),
               ),
             ],
           ),
@@ -261,7 +261,7 @@ class _LanguagesIllustration extends StatelessWidget {
       children: const [
         _LangChip(label: 'English', bg: Color(0xFFFFFFFF), fg: Color(0xFF18181B)),
         _LangChip(label: 'हिन्दी', bg: Color(0xFFFFEDE3), fg: Color(0xFFC2410C)),
-        _LangChip(label: 'தமிழ்', bg: Color(0xFFEEEBFC), fg: Color(0xFF5B21B6)),
+        _LangChip(label: 'தமிழ்', bg: Color(0xFFE3F3FF), fg: Color(0xFF0E5F97)),
         _LangChip(label: 'Español', bg: Color(0xFFEAF2FF), fg: Color(0xFF1D4ED8)),
         _LangChip(label: 'తెలుగు', bg: Color(0xFFECFDF5), fg: Color(0xFF047857)),
       ],
@@ -373,11 +373,11 @@ class _EverywhereIllustration extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: SvaramTheme.primaryPurple,
+                color: SvaramTheme.primaryBlue,
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: SvaramTheme.primaryPurple.withValues(alpha: 0.35),
+                    color: SvaramTheme.primaryBlue.withValues(alpha: 0.35),
                     blurRadius: 14,
                     offset: const Offset(0, 6),
                   ),

@@ -136,7 +136,7 @@ class ProcessingScreen extends ConsumerWidget {
                         boxShadow: [
                           BoxShadow(
                             color:
-                                SvaramTheme.primaryPurple.withValues(alpha: 0.12),
+                                SvaramTheme.primaryBlue.withValues(alpha: 0.12),
                             blurRadius: 20,
                             offset: const Offset(0, 8),
                           ),
@@ -148,7 +148,7 @@ class ProcessingScreen extends ConsumerWidget {
                           height: 28,
                           child: CircularProgressIndicator(
                             strokeWidth: 3,
-                            color: SvaramTheme.primaryPurple,
+                            color: SvaramTheme.primaryBlue,
                           ),
                         ),
                       ),
@@ -160,7 +160,7 @@ class ProcessingScreen extends ConsumerWidget {
                         vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: SvaramTheme.primaryPurple.withValues(alpha: 0.11),
+                        color: SvaramTheme.primaryBlue.withValues(alpha: 0.11),
                         borderRadius: BorderRadius.circular(18),
                       ),
                       child: Text(
@@ -168,7 +168,7 @@ class ProcessingScreen extends ConsumerWidget {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: SvaramTheme.primaryPurple,
+                          color: SvaramTheme.primaryBlue,
                         ),
                       ),
                     ),
@@ -195,8 +195,8 @@ class ProcessingScreen extends ConsumerWidget {
                         value: stepNumber / 4,
                         minHeight: 5,
                         backgroundColor:
-                            SvaramTheme.primaryPurple.withValues(alpha: 0.14),
-                        color: SvaramTheme.primaryPurple,
+                            SvaramTheme.primaryBlue.withValues(alpha: 0.14),
+                        color: SvaramTheme.primaryBlue,
                       ),
                     ),
                     const SizedBox(height: 22),

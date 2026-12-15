@@ -7,6 +7,7 @@ import '../features/history/history_screen.dart';
 import '../features/history/transcription_detail_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/languages/languages_screen.dart';
+import '../features/notifications/notifications_screen.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import '../features/onboarding/splash_screen.dart';
 import '../features/permissions/permissions_screen.dart';
@@ -60,6 +61,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/subscription', builder: (_, __) => const SubscriptionScreen()),
       GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
       GoRoute(path: '/languages', builder: (_, __) => const LanguagesScreen()),
+      GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
       GoRoute(path: '/notes', builder: (_, __) => const SnippetsScreen()),
       GoRoute(path: '/snippets', builder: (_, __) => const SnippetsScreen()),
     ],

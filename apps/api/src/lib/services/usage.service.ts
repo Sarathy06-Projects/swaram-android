@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, gt, lte, sql } from "drizzle-orm";
 import type {
   AnyDatabaseClient,
   DatabaseClient,
@@ -8,9 +8,18 @@ type AnyDb = AnyDatabaseClient;
 import {
   subscriptionProducts,
   subscriptions,
+  usageLedger,
   usagePeriods,
 } from "@/lib/database/schema";
 import { getPlanConfig } from "@/lib/utils/env";
+
+export interface WeeklyActivityDay {
+  dayLabel: string;
+  date: string;
+  seconds: number;
+  minutes: number;
+  isToday: boolean;
+}
 
 export interface UsageSummary {
   planName: string;
@@ -24,6 +33,55 @@ export interface UsageSummary {
   remainingMinutes: number;
   periodStart: string;
   periodEnd: string;
+  weeklyTotalMinutes: number;
+  weeklyActivity: WeeklyActivityDay[];
+}
+
+const WEEKDAY_LABELS = ["M", "T", "W", "T", "F", "S", "S"] as const;
+
+export function buildWeeklyActivitySeries(
+  entries: ReadonlyArray<{ createdAt: Date; secondsCharged: number }>,
+  now = new Date(),
+): { weeklyTotalMinutes: number; weeklyActivity: WeeklyActivityDay[] } {
+  const utcDay = now.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const daysSinceMonday = utcDay === 0 ? 6 : utcDay - 1;
+  const mondayStart = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() - daysSinceMonday,
+      0,
+      0,
+      0,
+      0,
+    ),
+  );
+  const todayKey = now.toISOString().slice(0, 10);
+
+  const dayTotals = new Map<string, number>();
+  for (const entry of entries) {
+    const key = entry.createdAt.toISOString().slice(0, 10);
+    dayTotals.set(key, (dayTotals.get(key) ?? 0) + Math.max(0, entry.secondsCharged));
+  }
+
+  let totalSec = 0;
+  const weeklyActivity: WeeklyActivityDay[] = WEEKDAY_LABELS.map((label, idx) => {
+    const dayDate = new Date(mondayStart.getTime() + idx * 86_400_000);
+    const key = dayDate.toISOString().slice(0, 10);
+    const seconds = dayTotals.get(key) ?? 0;
+    totalSec += seconds;
+    return {
+      dayLabel: label,
+      date: key,
+      seconds,
+      minutes: seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0,
+      isToday: key === todayKey,
+    };
+  });
+
+  const weeklyTotalMinutes =
+    totalSec > 0 ? Math.max(1, Math.round(totalSec / 60)) : 0;
+  return { weeklyTotalMinutes, weeklyActivity };
 }
 
 export function calculateChargeableSeconds(
@@ -200,8 +258,42 @@ export async function getUsageSummary(
   db: DatabaseClient,
   userId: string,
 ): Promise<UsageSummary> {
-  const { period, entitlement } = await getOrCreateCurrentUsagePeriod(db, userId);
+  const now = new Date();
+  const utcDay = now.getUTCDay();
+  const daysSinceMonday = utcDay === 0 ? 6 : utcDay - 1;
+  const mondayStart = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() - daysSinceMonday,
+      0,
+      0,
+      0,
+      0,
+    ),
+  );
+
+  const [{ period, entitlement }, weeklyRows] = await Promise.all([
+    getOrCreateCurrentUsagePeriod(db, userId),
+    db
+      .select({
+        createdAt: usageLedger.createdAt,
+        secondsCharged: usageLedger.secondsCharged,
+      })
+      .from(usageLedger)
+      .where(
+        and(
+          eq(usageLedger.userId, userId),
+          gte(usageLedger.createdAt, mondayStart),
+        ),
+      ),
+  ]);
+
   const remainingSeconds = Math.max(0, period.allocatedSeconds - period.consumedSeconds);
+  const { weeklyTotalMinutes, weeklyActivity } = buildWeeklyActivitySeries(
+    weeklyRows,
+    now,
+  );
 
   return {
     planName: entitlement.planName,
@@ -215,5 +307,7 @@ export async function getUsageSummary(
     remainingMinutes: Math.floor(remainingSeconds / 60),
     periodStart: period.periodStart.toISOString(),
     periodEnd: period.periodEnd.toISOString(),
+    weeklyTotalMinutes,
+    weeklyActivity,
   };
 }

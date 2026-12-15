@@ -126,7 +126,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             end: Alignment.bottomCenter,
             colors: isDark
                 ? const [Color(0xFF1B1830), SvaramTheme.darkBackground]
-                : const [Color(0xFFF3EEFF), Color(0xFFFDF5EE)],
+                : const [Color(0xFFDFF0FF), Color(0xFFFDF5EE)],
           ),
         ),
         child: SafeArea(
@@ -152,7 +152,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         borderRadius: BorderRadius.circular(20),
                         boxShadow: [
                           BoxShadow(
-                            color: SvaramTheme.primaryPurple.withValues(alpha: 0.12),
+                            color: SvaramTheme.primaryBlue.withValues(alpha: 0.12),
                             blurRadius: 20,
                             offset: const Offset(0, 8),
                           ),
@@ -160,7 +160,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       ),
                       child: const Icon(
                         Icons.graphic_eq_rounded,
-                        color: SvaramTheme.primaryPurple,
+                        color: SvaramTheme.primaryBlue,
                         size: 32,
                       ),
                     ),

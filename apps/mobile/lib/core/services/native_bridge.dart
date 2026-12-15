@@ -154,6 +154,27 @@ class NativeBridge {
     }
   }
 
+  Future<List<Map<String, dynamic>>> loadAllNotes() async {
+    try {
+      final raw = await _method.invokeMethod<List<Object?>>('loadAllNotes');
+      if (raw == null) return const [];
+      return raw
+          .whereType<Map<Object?, Object?>>()
+          .map((item) => item.map((k, v) => MapEntry(k.toString(), v)))
+          .toList(growable: false);
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  Future<void> saveAllNotes(List<Map<String, dynamic>> notes) async {
+    try {
+      await _method.invokeMethod('saveAllNotes', {'notes': notes});
+    } on MissingPluginException {
+      // No-op in headless unit tests
+    }
+  }
+
   Future<Map<String, dynamic>?> loadSpeechPreferences() async {
     try {
       final raw = await _method.invokeMethod<Map<Object?, Object?>>(

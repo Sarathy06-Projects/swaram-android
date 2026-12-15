@@ -231,4 +231,10 @@ class SvaramNativeLogicTest {
 
         SvaramRecordingService.removeListener(listener)
     }
+
+    @Test
+    fun idleBubbleSizeIsReducedAndSemiTransparent() {
+        assertTrue(SvaramOverlayService.IDLE_BUBBLE_SIZE_DP in 42..50)
+        assertTrue(SvaramOverlayService.IDLE_BUBBLE_ALPHA in 0.6f..0.85f)
+    }
 }

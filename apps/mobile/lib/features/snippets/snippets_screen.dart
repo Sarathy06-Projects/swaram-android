@@ -85,7 +85,9 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    '$pinnedCount pinned snippets active in floating bubble',
+                    pinnedCount == 1
+                        ? '1 pinned snippet active in floating bubble'
+                        : '$pinnedCount pinned snippets active in floating bubble',
                     style: const TextStyle(
                       color: SvaramTheme.primaryBlue,
                       fontWeight: FontWeight.w600,
@@ -114,7 +116,54 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          ...filtered.map(
+          if (filtered.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+              decoration: BoxDecoration(
+                color: cardColor,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: borderColor),
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.sticky_note_2_outlined,
+                    size: 30,
+                    color: textSecondary,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    snippets.isEmpty
+                        ? 'No notes saved yet'
+                        : 'No notes in $_selectedCategory',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Create a note and pin it to access quick inserts from the floating bubble.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    key: const Key('notes_empty_create_button'),
+                    onPressed: () => context.push('/notes/new'),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Create note'),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...filtered.map(
             (snippet) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Container(

@@ -76,8 +76,21 @@ class _FakeNativeBridge extends NativeBridge {
   @override
   Future<bool> isOverlayActive() async => false;
 
+  List<Map<String, dynamic>> storedNotes = const [];
+  List<Map<String, String>> syncedPinnedSnippets = const [];
+
   @override
-  Future<void> syncSnippets(List<Map<String, String>> snippets) async {}
+  Future<List<Map<String, dynamic>>> loadAllNotes() async => storedNotes;
+
+  @override
+  Future<void> saveAllNotes(List<Map<String, dynamic>> notes) async {
+    storedNotes = List<Map<String, dynamic>>.from(notes);
+  }
+
+  @override
+  Future<void> syncSnippets(List<Map<String, String>> snippets) async {
+    syncedPinnedSnippets = List<Map<String, String>>.from(snippets);
+  }
 }
 
 class _FakeGoogleAuth extends Fake implements GoogleSignInAuthentication {
@@ -327,37 +340,76 @@ void main() {
   });
 
   group('SnippetsScreen (Notes)', () {
-    testWidgets('renders Notes screen, bottom nav without History, and filters snippets',
+    testWidgets('starts empty with no testing data and syncs persisted notes and pin toggles',
         (tester) async {
+      final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
       await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(home: SnippetsScreen()),
+        ProviderScope(
+          key: const ValueKey('empty_notes_scope'),
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+          ],
+          child: const MaterialApp(home: SnippetsScreen()),
         ),
       );
       await tester.pumpAndSettle();
 
       expect(find.widgetWithText(AppBar, 'Notes'), findsOneWidget);
       expect(find.text('Saved snippets'), findsOneWidget);
+      expect(find.text('0 pinned snippets active in floating bubble'), findsOneWidget);
+      expect(find.text('No notes saved yet'), findsOneWidget);
+      expect(find.text('Meeting link'), findsNothing);
+      expect(find.text('Home delivery address'), findsNothing);
       expect(find.byType(SvaramBottomNav), findsOneWidget);
       expect(
         SvaramNavTab.values.map((t) => t.label).toList(),
         ['Home', 'Usage', 'Notes', 'Settings'],
       );
-      expect(find.byIcon(Icons.home_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.pie_chart_outline_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.sticky_note_2_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
       expect(find.byIcon(Icons.history_rounded), findsNothing);
-      expect(find.text('Notes'), findsNWidgets(2));
       expect(find.text('History'), findsNothing);
-      expect(find.text('Meeting link'), findsOneWidget);
+
+      // Hydrate with user-saved notes (one Work, one Personal) and verify pin sync + filtering.
+      fakeBridge.storedNotes = [
+        {
+          'id': 'u-1',
+          'title': 'Office link',
+          'body': 'Join room A',
+          'category': 'Work',
+          'pinned': true,
+        },
+        {
+          'id': 'u-2',
+          'title': 'Gate code',
+          'body': '#4812',
+          'category': 'Personal',
+          'pinned': true,
+        },
+      ];
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('hydrated_notes_scope'),
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+          ],
+          child: const MaterialApp(home: SnippetsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 pinned snippets active in floating bubble'), findsOneWidget);
+      expect(find.text('Office link'), findsOneWidget);
       await tester.tap(find.text('Personal'));
       await tester.pumpAndSettle();
-      expect(find.text('Home delivery address'), findsOneWidget);
-      expect(find.text('Meeting link'), findsNothing);
+      expect(find.text('Gate code'), findsOneWidget);
+      expect(find.text('Office link'), findsNothing);
+
+      // Unpin Gate code and verify syncedPinnedSnippets updates to only Office link.
+      await tester.tap(find.byIcon(Icons.push_pin_rounded).last);
+      await tester.pumpAndSettle();
+      expect(fakeBridge.syncedPinnedSnippets.map((e) => e['title']).toList(), ['Office link']);
     });
 
-    testWidgets('opens dedicated NewNoteScreen from + New without AlertDialog and saves note',
+    testWidgets('opens dedicated NewNoteScreen from + New without AlertDialog and syncs saved note',
         (tester) async {
       final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
       final router = GoRouter(
@@ -416,6 +468,11 @@ void main() {
 
       expect(find.byType(SnippetsScreen), findsOneWidget);
       expect(find.text('Project update'), findsOneWidget);
+      expect(
+        fakeBridge.syncedPinnedSnippets.map((e) => e['title']).toList(),
+        ['Project update'],
+      );
+      expect(fakeBridge.storedNotes.length, 1);
     });
   });
 
@@ -696,7 +753,8 @@ void main() {
       expect(find.text('Your voice, everywhere.'), findsOneWidget);
       expect(find.text('Speak naturally. Get text instantly.'), findsOneWidget);
       expect(find.text('Tap to dictate anything.'), findsOneWidget);
-      expect(find.text('Start recording'), findsOneWidget);
+      expect(find.text('Start speaking'), findsOneWidget);
+      expect(find.text('Start recording'), findsNothing);
       expect(find.text('Weekly activity'), findsOneWidget);
       expect(find.text('Minutes dictated per day'), findsOneWidget);
       expect(find.text('42 min total'), findsOneWidget);
@@ -709,7 +767,11 @@ void main() {
       expect(find.text('Voice accuracy'), findsNothing);
       expect(find.text('Complete device permissions setup'), findsNothing);
 
-      // Toggle dark mode from top bar button
+      // Default themeMode is dark; toggling switches to light and back to dark
+      expect(capturedContainer.read(themeModeProvider), ThemeMode.dark);
+      await tester.tap(find.byKey(const Key('home_theme_toggle_button')));
+      await tester.pumpAndSettle();
+      expect(capturedContainer.read(themeModeProvider), ThemeMode.light);
       await tester.tap(find.byKey(const Key('home_theme_toggle_button')));
       await tester.pumpAndSettle();
       expect(capturedContainer.read(themeModeProvider), ThemeMode.dark);

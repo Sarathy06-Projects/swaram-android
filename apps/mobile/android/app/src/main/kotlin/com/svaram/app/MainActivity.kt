@@ -177,6 +177,15 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(true)
                 }
+                "loadAllNotes" -> {
+                    result.success(NativeSessionStore.getAllNotes(this))
+                }
+                "saveAllNotes" -> {
+                    val rawList = call.argument<List<Map<String, Any?>>>("notes") ?: emptyList()
+                    NativeSessionStore.saveAllNotes(this, rawList)
+                    SvaramOverlayService.refreshIfActive(this)
+                    result.success(true)
+                }
                 "syncSnippets" -> {
                     val rawList = call.argument<List<Map<String, Any?>>>("snippets") ?: emptyList()
                     val parsed = rawList.mapNotNull { item ->
@@ -186,6 +195,7 @@ class MainActivity : FlutterActivity() {
                         NativeSnippet(title, body)
                     }
                     NativeSessionStore.savePinnedSnippets(this, parsed)
+                    SvaramOverlayService.refreshIfActive(this)
                     result.success(true)
                 }
                 else -> result.notImplemented()

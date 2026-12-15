@@ -31,51 +31,68 @@ class SavedSnippet {
       pinned: pinned ?? this.pinned,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'body': body,
+        'category': category,
+        'pinned': pinned,
+      };
+
+  static SavedSnippet? fromJson(Map<String, dynamic> json) {
+    final id = (json['id'] as String?)?.trim();
+    final title = (json['title'] as String?)?.trim();
+    final body = (json['body'] as String?)?.trim();
+    final category = (json['category'] as String?)?.trim();
+    if (title == null || title.isEmpty || body == null || body.isEmpty) {
+      return null;
+    }
+    return SavedSnippet(
+      id: (id != null && id.isNotEmpty)
+          ? id
+          : 'snip-${title.hashCode}-${body.hashCode}',
+      title: title,
+      body: body,
+      category: (category != null && category.isNotEmpty)
+          ? category
+          : 'Quick replies',
+      pinned: json['pinned'] as bool? ?? true,
+    );
+  }
 }
 
 class SnippetsController extends StateNotifier<List<SavedSnippet>> {
-  SnippetsController(this._bridge)
-      : super(const [
-          SavedSnippet(
-            id: 'snip-1',
-            title: 'Meeting link',
-            body: "Let's hop on a quick call here: meet.google.com/kxt-svaram-26",
-            category: 'Work',
-            pinned: true,
-          ),
-          SavedSnippet(
-            id: 'snip-2',
-            title: 'In a meeting reply',
-            body: 'In a meeting right now — will call you back in 20 minutes.',
-            category: 'Quick replies',
-            pinned: true,
-          ),
-          SavedSnippet(
-            id: 'snip-3',
-            title: 'Home delivery address',
-            body: 'Flat 402, Cedar Heights, 12th Main Indiranagar, Bengaluru 560038',
-            category: 'Personal',
-            pinned: true,
-          ),
-          SavedSnippet(
-            id: 'snip-4',
-            title: 'Email sign-off',
-            body: 'Best regards,\nAnanya Krishnan',
-            category: 'Work',
-            pinned: true,
-          ),
-        ]) {
-    _syncPinned();
+  SnippetsController(this._bridge) : super(const []) {
+    _hydrateFromNative();
   }
 
   final NativeBridge _bridge;
+  bool _hasLocalMutation = false;
 
-  void _syncPinned() {
+  Future<void> _hydrateFromNative() async {
+    final raw = await _bridge.loadAllNotes();
+    if (!mounted || _hasLocalMutation) return;
+    final loaded = raw
+        .map(SavedSnippet.fromJson)
+        .whereType<SavedSnippet>()
+        .toList(growable: false);
+    state = loaded;
+    await _syncPinnedOnly();
+  }
+
+  Future<void> _persistAndSync() async {
+    final notesPayload = state.map((s) => s.toJson()).toList(growable: false);
+    await _bridge.saveAllNotes(notesPayload);
+    await _syncPinnedOnly();
+  }
+
+  Future<void> _syncPinnedOnly() async {
     final payload = state
         .where((s) => s.pinned)
         .map((s) => {'title': s.title, 'body': s.body})
-        .toList();
-    _bridge.syncSnippets(payload);
+        .toList(growable: false);
+    await _bridge.syncSnippets(payload);
   }
 
   void addSnippet({
@@ -83,6 +100,7 @@ class SnippetsController extends StateNotifier<List<SavedSnippet>> {
     required String body,
     required String category,
   }) {
+    _hasLocalMutation = true;
     final id = 'snip-${DateTime.now().millisecondsSinceEpoch}';
     state = [
       SavedSnippet(
@@ -94,20 +112,22 @@ class SnippetsController extends StateNotifier<List<SavedSnippet>> {
       ),
       ...state,
     ];
-    _syncPinned();
+    _persistAndSync();
   }
 
   void togglePin(String id) {
+    _hasLocalMutation = true;
     state = [
       for (final item in state)
         if (item.id == id) item.copyWith(pinned: !item.pinned) else item,
     ];
-    _syncPinned();
+    _persistAndSync();
   }
 
   void deleteSnippet(String id) {
-    state = state.where((s) => s.id != id).toList();
-    _syncPinned();
+    _hasLocalMutation = true;
+    state = state.where((s) => s.id != id).toList(growable: false);
+    _persistAndSync();
   }
 }
 

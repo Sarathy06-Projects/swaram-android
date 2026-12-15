@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -31,6 +32,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.svaram.app.MainActivity
@@ -76,6 +78,10 @@ class SvaramOverlayService : Service() {
     private var hoveringCloseTarget: Boolean = false
 
     private var bubbleMode: BubbleMode = BubbleMode.IDLE
+    private var modeChangedAtMs: Long = 0L
+    private var anchorBubbleX: Int = -1
+    private var anchorBubbleY: Int = -1
+    private var hasAnchorBubblePosition: Boolean = false
     private var recordingDurationMs: Long = 0L
     private var lastTranscriptText: String = ""
     private var lastInsertStatus: String = ""
@@ -154,6 +160,12 @@ class SvaramOverlayService : Service() {
             ACTION_HANDLE_ERROR -> {
                 val msg = intent.getStringExtra(EXTRA_ERROR_MESSAGE) ?: "Transcription failed."
                 handleError(msg)
+            }
+            ACTION_REFRESH -> {
+                if (rootContainer != null && bubbleMode == BubbleMode.OPTIONS_MENU) {
+                    renderBubbleContent()
+                    clampAndUpdateLayout(snapToEdge = false)
+                }
             }
         }
         return START_STICKY
@@ -246,9 +258,10 @@ class SvaramOverlayService : Service() {
         val density = resources.displayMetrics.density
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val bounds = getUsableBounds()
-        val defaultX = bounds.maxX - dp(56) - dp(12)
-        val savedX = prefs.getInt(KEY_X, defaultX).coerceIn(bounds.minX, bounds.maxX - dp(56))
-        val savedY = prefs.getInt(KEY_Y, dp(220)).coerceIn(bounds.minY, bounds.maxY - dp(56))
+        val idleSizePx = dp(IDLE_BUBBLE_SIZE_DP)
+        val defaultX = bounds.maxX - idleSizePx - dp(12)
+        val savedX = prefs.getInt(KEY_X, defaultX).coerceIn(bounds.minX, bounds.maxX - idleSizePx)
+        val savedY = prefs.getInt(KEY_Y, dp(220)).coerceIn(bounds.minY, bounds.maxY - idleSizePx)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -269,7 +282,22 @@ class SvaramOverlayService : Service() {
             y = savedY
         }
 
-        val container = FrameLayout(this)
+        anchorBubbleX = savedX
+        anchorBubbleY = savedY
+        hasAnchorBubblePosition = true
+
+        val container = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE &&
+                    isDismissibleMenuMode(bubbleMode) &&
+                    (SystemClock.uptimeMillis() - modeChangedAtMs) > 120L
+                ) {
+                    setMode(BubbleMode.IDLE)
+                    return true
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }
         rootContainer = container
         layoutParams = params
 
@@ -279,17 +307,48 @@ class SvaramOverlayService : Service() {
         RecordingEventBus.emit("overlay_shown")
     }
 
+    private fun isDismissibleMenuMode(mode: BubbleMode): Boolean {
+        return mode == BubbleMode.OPTIONS_MENU ||
+            mode == BubbleMode.FALLBACK_CARD ||
+            mode == BubbleMode.ERROR_CARD
+    }
+
     private fun setMode(mode: BubbleMode) {
+        val previousMode = bubbleMode
+        val params = layoutParams
+        if (previousMode == BubbleMode.IDLE && mode != BubbleMode.IDLE && params != null) {
+            anchorBubbleX = params.x
+            anchorBubbleY = params.y
+            hasAnchorBubblePosition = true
+        }
         if (mode != BubbleMode.IDLE) {
             hideCloseTargetOverlay()
         }
         bubbleMode = mode
+        modeChangedAtMs = SystemClock.uptimeMillis()
+
+        if (params != null) {
+            params.flags = if (isDismissibleMenuMode(mode)) {
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            } else {
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            }
+            if (mode == BubbleMode.IDLE && previousMode != BubbleMode.IDLE && hasAnchorBubblePosition) {
+                params.x = anchorBubbleX
+                params.y = anchorBubbleY
+            }
+        }
+
         renderBubbleContent()
-        val isCompactCircle = mode == BubbleMode.IDLE ||
-            mode == BubbleMode.RECORDING ||
-            mode == BubbleMode.PAUSED ||
-            mode == BubbleMode.PROCESSING
-        clampAndUpdateLayout(snapToEdge = isCompactCircle)
+        val returningFromPopup = mode == BubbleMode.IDLE && previousMode != BubbleMode.IDLE
+        val shouldSnapEdge = !returningFromPopup && (
+            mode == BubbleMode.IDLE ||
+                mode == BubbleMode.RECORDING ||
+                mode == BubbleMode.PAUSED ||
+                mode == BubbleMode.PROCESSING
+            )
+        clampAndUpdateLayout(snapToEdge = shouldSnapEdge)
     }
 
     private fun renderBubbleContent() {
@@ -313,7 +372,7 @@ class SvaramOverlayService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildIdleBubbleView(): View {
-        val sizePx = dp(56)
+        val sizePx = dp(IDLE_BUBBLE_SIZE_DP)
         val wrapper = FrameLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
             background = GradientDrawable().apply {
@@ -322,13 +381,14 @@ class SvaramOverlayService : Service() {
                 setStroke(dp(2), Color.parseColor("#CCFFFFFF"))
             }
             elevation = dp(8).toFloat()
+            alpha = IDLE_BUBBLE_ALPHA
             contentDescription = "Svaram dictation bubble"
         }
 
         val icon = ImageView(this).apply {
             setImageResource(android.R.drawable.ic_btn_speak_now)
             setColorFilter(Color.WHITE)
-            val pad = dp(14)
+            val pad = dp(11)
             setPadding(pad, pad, pad, pad)
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
         }
@@ -338,12 +398,12 @@ class SvaramOverlayService : Service() {
         val badgeView = TextView(this).apply {
             text = badgeLabel
             setTextColor(Color.WHITE)
-            textSize = 9f
+            textSize = 8f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(5), dp(1), dp(5), dp(1))
+            setPadding(dp(4), dp(1), dp(4), dp(1))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(8).toFloat()
+                cornerRadius = dp(7).toFloat()
                 setColor(Color.parseColor("#E618181B"))
                 setStroke(dp(1), Color.parseColor("#80FFFFFF"))
             }
@@ -372,6 +432,7 @@ class SvaramOverlayService : Service() {
         val longPressRunnable = Runnable {
             if (!moved && rootContainer != null && bubbleMode == BubbleMode.IDLE) {
                 longPressed = true
+                hoveringCloseTarget = false
                 hideCloseTargetOverlay()
                 performHaptic()
                 setMode(BubbleMode.OPTIONS_MENU)
@@ -390,11 +451,11 @@ class SvaramOverlayService : Service() {
                     moved = false
                     longPressed = false
                     hoveringCloseTarget = false
-                    v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).start()
+                    v.animate().scaleX(0.94f).scaleY(0.94f).alpha(1f).setDuration(80).start()
                     mainHandler.removeCallbacks(revealCloseRunnable)
                     mainHandler.removeCallbacks(longPressRunnable)
                     mainHandler.postDelayed(revealCloseRunnable, 220L)
-                    mainHandler.postDelayed(longPressRunnable, 750L)
+                    mainHandler.postDelayed(longPressRunnable, 700L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -404,7 +465,7 @@ class SvaramOverlayService : Service() {
                         moved = true
                         mainHandler.removeCallbacks(longPressRunnable)
                         mainHandler.removeCallbacks(revealCloseRunnable)
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                        v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(80).start()
                         showCloseTargetOverlay()
                     }
                     if (moved) {
@@ -459,7 +520,7 @@ class SvaramOverlayService : Service() {
                     val dropToClose = moved && hoveringCloseTarget
                     hoveringCloseTarget = false
                     hideCloseTargetOverlay()
-                    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(80).start()
+                    v.animate().scaleX(1f).scaleY(1f).alpha(IDLE_BUBBLE_ALPHA).setDuration(120).start()
                     if (longPressed) {
                         true
                     } else if (dropToClose) {
@@ -483,7 +544,7 @@ class SvaramOverlayService : Service() {
                     mainHandler.removeCallbacks(longPressRunnable)
                     hoveringCloseTarget = false
                     hideCloseTargetOverlay()
-                    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(80).start()
+                    v.animate().scaleX(1f).scaleY(1f).alpha(IDLE_BUBBLE_ALPHA).setDuration(120).start()
                     if (moved) {
                         clampAndUpdateLayout(snapToEdge = true)
                     }
@@ -844,9 +905,22 @@ class SvaramOverlayService : Service() {
             },
         )
 
+        menu.addView(
+            TextView(this).apply {
+                text = "Pinned Notes (${snippets.size})"
+                setTextColor(Color.parseColor("#71717A"))
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(6), dp(2), 0, dp(4))
+            },
+        )
+
         if (snippets.isNotEmpty()) {
-            snippets.take(3).forEach { snippet ->
-                menu.addView(
+            val notesContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            snippets.forEach { snippet ->
+                notesContainer.addView(
                     makeMenuRow("Insert: ${snippet.title}") {
                         val commit = SvaramInputMethodService.commitFromHost(snippet.body)
                         if (commit == SvaramInputMethodService.CommitResult.SUCCESS) {
@@ -859,6 +933,26 @@ class SvaramOverlayService : Service() {
                     },
                 )
             }
+            if (snippets.size > 4) {
+                menu.addView(
+                    ScrollView(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            dp(168),
+                        )
+                        addView(notesContainer)
+                    },
+                )
+            } else {
+                menu.addView(notesContainer)
+            }
+        } else {
+            menu.addView(
+                makeMenuRow("No pinned notes — Tap to add", Color.parseColor("#A1A1AA")) {
+                    setMode(BubbleMode.IDLE)
+                    openSvaramApp()
+                },
+            )
         }
 
         menu.addView(
@@ -869,6 +963,14 @@ class SvaramOverlayService : Service() {
         )
         menu.addView(
             makeMenuRow("Move to opposite side") {
+                val params = layoutParams
+                if (params != null) {
+                    params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    if (hasAnchorBubblePosition) {
+                        params.x = anchorBubbleX
+                        params.y = anchorBubbleY
+                    }
+                }
                 bubbleMode = BubbleMode.IDLE
                 renderBubbleContent()
                 flipBubbleEdge()
@@ -929,8 +1031,13 @@ class SvaramOverlayService : Service() {
 
     private fun flipBubbleEdge() {
         val params = layoutParams ?: return
+        val view = rootContainer ?: return
         val bounds = getUsableBounds()
-        val width = rootContainer?.width?.coerceAtLeast(dp(56)) ?: dp(56)
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val width = view.measuredWidth.coerceAtLeast(dp(IDLE_BUBBLE_SIZE_DP))
         val midX = (bounds.minX + bounds.maxX) / 2
         params.x = if (params.x + width / 2 < midX) {
             (bounds.maxX - width).coerceAtLeast(bounds.minX)
@@ -949,8 +1056,10 @@ class SvaramOverlayService : Service() {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
-        val viewW = (if (view.width > 0) view.width else view.measuredWidth).coerceAtLeast(dp(56))
-        val viewH = (if (view.height > 0) view.height else view.measuredHeight).coerceAtLeast(dp(56))
+        // Always use fresh measuredWidth/measuredHeight so shrinking from OPTIONS_MENU -> IDLE
+        // never clamps against the old menu width.
+        val viewW = view.measuredWidth.coerceAtLeast(dp(IDLE_BUBBLE_SIZE_DP))
+        val viewH = view.measuredHeight.coerceAtLeast(dp(IDLE_BUBBLE_SIZE_DP))
         val bounds = getUsableBounds()
 
         val maxX = (bounds.maxX - viewW).coerceAtLeast(bounds.minX)
@@ -967,6 +1076,9 @@ class SvaramOverlayService : Service() {
 
         windowManager.updateViewLayout(view, params)
         if (bubbleMode == BubbleMode.IDLE) {
+            anchorBubbleX = params.x
+            anchorBubbleY = params.y
+            hasAnchorBubblePosition = true
             savePosition(params.x, params.y)
         }
     }
@@ -1206,6 +1318,7 @@ class SvaramOverlayService : Service() {
         const val ACTION_SYNC_STATE = "com.svaram.app.overlay.SYNC_STATE"
         const val ACTION_HANDLE_RESULT = "com.svaram.app.overlay.HANDLE_RESULT"
         const val ACTION_HANDLE_ERROR = "com.svaram.app.overlay.HANDLE_ERROR"
+        const val ACTION_REFRESH = "com.svaram.app.overlay.REFRESH"
 
         const val EXTRA_PHASE = "phase"
         const val EXTRA_DURATION_MS = "durationMs"
@@ -1218,6 +1331,8 @@ class SvaramOverlayService : Service() {
         private const val PREFS_NAME = "svaram_overlay_prefs"
         private const val KEY_X = "bubble_x"
         private const val KEY_Y = "bubble_y"
+        internal const val IDLE_BUBBLE_SIZE_DP = 46
+        internal const val IDLE_BUBBLE_ALPHA = 0.72f
 
         fun isWithinCloseTarget(
             bubbleCenterX: Float,
@@ -1236,6 +1351,13 @@ class SvaramOverlayService : Service() {
         fun show(context: Context) {
             context.startService(
                 Intent(context, SvaramOverlayService::class.java).apply { action = ACTION_SHOW },
+            )
+        }
+
+        fun refreshIfActive(context: Context) {
+            if (!NativeSessionStore.isFloatingBubbleEnabled(context)) return
+            context.startService(
+                Intent(context, SvaramOverlayService::class.java).apply { action = ACTION_REFRESH },
             )
         }
 

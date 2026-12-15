@@ -47,6 +47,8 @@ object NativeSessionStore {
     private const val KEY_HAPTIC_FEEDBACK = "haptic_feedback"
     private const val KEY_FLOATING_ENABLED = "floating_enabled"
     private const val KEY_PINNED_SNIPPETS = "pinned_snippets"
+    private const val KEY_ALL_NOTES = "all_notes_json"
+    private const val KEY_NOTES_INITIALIZED = "notes_initialized"
 
     private const val DEFAULT_API_BASE_URL = "https://svaram-api.vercel.app"
 
@@ -357,20 +359,98 @@ object NativeSessionStore {
     fun isFloatingBubbleEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_FLOATING_ENABLED, false)
 
+    private fun ensureNotesInitialized(context: Context) {
+        val p = prefs(context)
+        if (!p.getBoolean(KEY_NOTES_INITIALIZED, false)) {
+            p.edit()
+                .remove(KEY_PINNED_SNIPPETS)
+                .remove(KEY_ALL_NOTES)
+                .putBoolean(KEY_NOTES_INITIALIZED, true)
+                .apply()
+        }
+    }
+
+    fun saveAllNotes(context: Context, notes: List<Map<String, Any?>>) {
+        ensureNotesInitialized(context)
+        val array = JSONArray()
+        val pinned = mutableListOf<NativeSnippet>()
+        notes.forEach { n ->
+            val id = (n["id"] as? String)?.trim().orEmpty()
+            val title = (n["title"] as? String)?.trim().orEmpty()
+            val body = (n["body"] as? String)?.trim().orEmpty()
+            val category = (n["category"] as? String)?.trim().orEmpty().ifEmpty { "Quick replies" }
+            val isPinned = n["pinned"] as? Boolean ?: true
+            if (title.isNotEmpty() && body.isNotEmpty()) {
+                array.put(
+                    JSONObject().apply {
+                        put("id", id)
+                        put("title", title)
+                        put("body", body)
+                        put("category", category)
+                        put("pinned", isPinned)
+                    },
+                )
+                if (isPinned) {
+                    pinned.add(NativeSnippet(title, body))
+                }
+            }
+        }
+        prefs(context).edit()
+            .putString(KEY_ALL_NOTES, array.toString())
+            .putBoolean(KEY_NOTES_INITIALIZED, true)
+            .apply()
+        savePinnedSnippets(context, pinned)
+    }
+
+    fun getAllNotes(context: Context): List<Map<String, Any>> {
+        ensureNotesInitialized(context)
+        val raw = prefs(context).getString(KEY_ALL_NOTES, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val title = obj.optString("title").trim()
+                    val body = obj.optString("body").trim()
+                    if (title.isEmpty() || body.isEmpty()) continue
+                    add(
+                        mapOf(
+                            "id" to obj.optString("id").ifBlank { "snip-$i" },
+                            "title" to title,
+                            "body" to body,
+                            "category" to obj.optString("category").ifBlank { "Quick replies" },
+                            "pinned" to obj.optBoolean("pinned", true),
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     fun savePinnedSnippets(context: Context, snippets: List<NativeSnippet>) {
         val array = JSONArray()
-        snippets.take(8).forEach { s ->
-            array.put(
-                JSONObject().apply {
-                    put("title", s.title)
-                    put("body", s.body)
-                },
-            )
+        snippets.take(20).forEach { s ->
+            val title = s.title.trim()
+            val body = s.body.trim()
+            if (title.isNotEmpty() && body.isNotEmpty()) {
+                array.put(
+                    JSONObject().apply {
+                        put("title", title)
+                        put("body", body)
+                    },
+                )
+            }
         }
-        prefs(context).edit().putString(KEY_PINNED_SNIPPETS, array.toString()).apply()
+        prefs(context).edit()
+            .putString(KEY_PINNED_SNIPPETS, array.toString())
+            .putBoolean(KEY_NOTES_INITIALIZED, true)
+            .apply()
     }
 
     fun getPinnedSnippets(context: Context): List<NativeSnippet> {
+        ensureNotesInitialized(context)
         val raw = prefs(context).getString(KEY_PINNED_SNIPPETS, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)

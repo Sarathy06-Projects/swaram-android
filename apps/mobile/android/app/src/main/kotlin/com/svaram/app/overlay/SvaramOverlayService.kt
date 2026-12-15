@@ -91,11 +91,50 @@ class SvaramOverlayService : Service() {
         }
     }
 
+    private val recordingStatusListener = SvaramRecordingService.StatusListener { status ->
+        mainHandler.post {
+            if (rootContainer == null) return@post
+            recordingDurationMs = status.durationMs
+            when (status.phase) {
+                SvaramRecordingService.Phase.RECORDING -> {
+                    if (bubbleMode != BubbleMode.RECORDING) {
+                        setMode(BubbleMode.RECORDING)
+                    } else {
+                        timerTextView?.text = formatDuration(status.durationMs)
+                    }
+                }
+                SvaramRecordingService.Phase.PAUSED -> {
+                    if (bubbleMode != BubbleMode.PAUSED) {
+                        setMode(BubbleMode.PAUSED)
+                    } else {
+                        timerTextView?.text = "Paused"
+                    }
+                }
+                SvaramRecordingService.Phase.PROCESSING -> {
+                    if (bubbleMode != BubbleMode.PROCESSING) {
+                        setMode(BubbleMode.PROCESSING)
+                    }
+                }
+                SvaramRecordingService.Phase.IDLE -> {
+                    if (bubbleMode == BubbleMode.RECORDING ||
+                        bubbleMode == BubbleMode.PAUSED ||
+                        bubbleMode == BubbleMode.PROCESSING
+                    ) {
+                        setMode(BubbleMode.IDLE)
+                    }
+                }
+                SvaramRecordingService.Phase.COMPLETED,
+                SvaramRecordingService.Phase.ERROR -> Unit
+            }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        SvaramRecordingService.addListener(recordingStatusListener)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -471,10 +510,12 @@ class SvaramOverlayService : Service() {
             contentDescription = if (isPaused) "Resume or stop recording" else "Stop recording"
         }
 
-        // Crisp square white stop icon inside the circular bubble (no horizontal expansion)
+        // Crisp square white stop icon inside the circular bubble (nudged upward for timer badge)
         val stopSquare = View(this).apply {
             val iconSize = dp(18)
-            layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER).apply {
+                bottomMargin = dp(5)
+            }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(4).toFloat()
@@ -1143,6 +1184,7 @@ class SvaramOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        SvaramRecordingService.removeListener(recordingStatusListener)
         mainHandler.removeCallbacksAndMessages(null)
         hideCloseTargetOverlay()
         removeBubbleView()

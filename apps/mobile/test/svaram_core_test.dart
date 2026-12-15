@@ -21,6 +21,7 @@ import 'package:svaram/features/notifications/notifications_screen.dart';
 import 'package:svaram/features/permissions/permissions_screen.dart';
 import 'package:svaram/features/recording/dictation_controller.dart';
 import 'package:svaram/features/settings/settings_screen.dart';
+import 'package:svaram/features/snippets/new_note_screen.dart';
 import 'package:svaram/features/snippets/snippets_screen.dart';
 import 'package:svaram/features/subscription/billing_controller.dart';
 import 'package:svaram/features/transcription/processing_screen.dart';
@@ -74,6 +75,9 @@ class _FakeNativeBridge extends NativeBridge {
 
   @override
   Future<bool> isOverlayActive() async => false;
+
+  @override
+  Future<void> syncSnippets(List<Map<String, String>> snippets) async {}
 }
 
 class _FakeGoogleAuth extends Fake implements GoogleSignInAuthentication {
@@ -351,6 +355,127 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Home delivery address'), findsOneWidget);
       expect(find.text('Meeting link'), findsNothing);
+    });
+
+    testWidgets('opens dedicated NewNoteScreen from + New without AlertDialog and saves note',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final router = GoRouter(
+        initialLocation: '/notes',
+        routes: [
+          GoRoute(path: '/notes', builder: (_, __) => const SnippetsScreen()),
+          GoRoute(path: '/notes/new', builder: (_, __) => const NewNoteScreen()),
+          GoRoute(path: '/home', builder: (_, __) => const SizedBox()),
+          GoRoute(path: '/usage', builder: (_, __) => const SizedBox()),
+          GoRoute(path: '/settings', builder: (_, __) => const SizedBox()),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+          ],
+          child: MaterialApp.router(
+            theme: SvaramTheme.light(),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('notes_new_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NewNoteScreen), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('New Note'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('new_note_save_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Please enter both a title and a description.'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('new_note_title_field')),
+        'Project update',
+      );
+      await tester.enterText(
+        find.byKey(const Key('new_note_description_field')),
+        'Send the updated pricing deck before tomorrow.',
+      );
+      await tester.tap(find.byKey(const Key('new_note_category_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Work').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('new_note_save_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnippetsScreen), findsOneWidget);
+      expect(find.text('Project update'), findsOneWidget);
+    });
+  });
+
+  group('Switch theme consistency across light and dark modes', () {
+    test('SvaramTheme uses black switches in light mode and blue switches in dark mode', () {
+      final lightTheme = SvaramTheme.light();
+      final darkTheme = SvaramTheme.dark();
+
+      expect(
+        lightTheme.switchTheme.trackColor?.resolve({WidgetState.selected}),
+        SvaramTheme.textPrimary,
+      );
+      expect(
+        lightTheme.switchTheme.thumbColor?.resolve({WidgetState.selected}),
+        Colors.white,
+      );
+      expect(
+        darkTheme.switchTheme.trackColor?.resolve({WidgetState.selected}),
+        SvaramTheme.primaryBlue,
+      );
+      expect(
+        darkTheme.switchTheme.thumbColor?.resolve({WidgetState.selected}),
+        Colors.white,
+      );
+    });
+
+    testWidgets('SettingsScreen switches inherit theme without per-widget color overrides',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final storage = _InMemorySessionStorage();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+            usageSummaryProvider.overrideWith(
+              (ref) async => const UsageSummaryModel.freeDefaults(),
+            ),
+            transcriptHistoryProvider.overrideWith((_) async => const []),
+          ],
+          child: MaterialApp(
+            theme: SvaramTheme.light(),
+            darkTheme: SvaramTheme.dark(),
+            themeMode: ThemeMode.dark,
+            home: const SettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
+      expect(switches, isNotEmpty);
+      for (final sw in switches) {
+        expect(sw.activeThumbColor, isNull);
+        expect(sw.activeTrackColor, isNull);
+        expect(sw.trackColor, isNull);
+        expect(sw.thumbColor, isNull);
+      }
     });
   });
 

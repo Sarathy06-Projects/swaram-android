@@ -64,7 +64,7 @@ class SvaramRecordingService : Service() {
         val errorMessage: String? = null,
     )
 
-    interface StatusListener {
+    fun interface StatusListener {
         fun onRecordingStatusChanged(status: ServiceStatus)
     }
 
@@ -79,6 +79,8 @@ class SvaramRecordingService : Service() {
     private var isTranscribingNative = false
     private var activeSessionConfig = SpeechConfigSnapshot()
     private var preAuthFuture: Future<NativeAuthGrant>? = null
+
+    private var lastOverlaySecSynced: Long = -1L
 
     private val durationTicker = object : Runnable {
         override fun run() {
@@ -105,6 +107,11 @@ class SvaramRecordingService : Service() {
                     durationMs = elapsedMs,
                 ),
             )
+            val sec = elapsedMs / 1000L
+            if (sec != lastOverlaySecSynced) {
+                lastOverlaySecSynced = sec
+                updateOverlayIfActive(currentPhase, elapsedMs)
+            }
             mainHandler.postDelayed(this, 250L)
         }
     }
@@ -261,6 +268,7 @@ class SvaramRecordingService : Service() {
                     durationMs = 0L,
                 ),
             )
+            lastOverlaySecSynced = 0L
             updateOverlayIfActive(Phase.RECORDING, 0L)
             mainHandler.post(durationTicker)
         }

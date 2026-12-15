@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
 import 'snippets_controller.dart';
@@ -15,67 +16,6 @@ class SnippetsScreen extends ConsumerStatefulWidget {
 class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
   String _selectedCategory = 'All';
   static const _categories = ['All', 'Work', 'Personal', 'Quick replies'];
-
-  Future<void> _showCreateDialog() async {
-    final titleCtrl = TextEditingController();
-    final bodyCtrl = TextEditingController();
-    var category = 'Quick replies';
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('New snippet'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Title'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: bodyCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Text to insert'),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: category,
-                items: const ['Work', 'Personal', 'Quick replies']
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setDialogState(() => category = v);
-                },
-                decoration: const InputDecoration(labelText: 'Category'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () {
-                if (titleCtrl.text.trim().isNotEmpty &&
-                    bodyCtrl.text.trim().isNotEmpty) {
-                  ref.read(snippetsControllerProvider.notifier).addSnippet(
-                        title: titleCtrl.text.trim(),
-                        body: bodyCtrl.text.trim(),
-                        category: category,
-                      );
-                  Navigator.pop(ctx);
-                }
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -101,7 +41,8 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: TextButton.icon(
-              onPressed: _showCreateDialog,
+              key: const Key('notes_new_button'),
+              onPressed: () => context.push('/notes/new'),
               icon: const Icon(Icons.add_rounded, size: 18),
               label: const Text('New'),
             ),

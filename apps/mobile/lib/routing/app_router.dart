@@ -13,6 +13,7 @@ import '../features/onboarding/splash_screen.dart';
 import '../features/permissions/permissions_screen.dart';
 import '../features/recording/recording_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/snippets/new_note_screen.dart';
 import '../features/snippets/snippets_screen.dart';
 import '../features/subscription/subscription_screen.dart';
 import '../features/transcription/processing_screen.dart';
@@ -63,6 +64,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/languages', builder: (_, __) => const LanguagesScreen()),
       GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
       GoRoute(path: '/notes', builder: (_, __) => const SnippetsScreen()),
+      GoRoute(path: '/notes/new', builder: (_, __) => const NewNoteScreen()),
       GoRoute(path: '/snippets', builder: (_, __) => const SnippetsScreen()),
     ],
   );

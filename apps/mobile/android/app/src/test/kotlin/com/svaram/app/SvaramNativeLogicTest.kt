@@ -9,6 +9,7 @@ import com.svaram.app.language.OutputScriptFormatter
 import com.svaram.app.language.SpeechConfigSnapshot
 import com.svaram.app.overlay.SvaramOverlayService
 import com.svaram.app.permissions.PermissionManager
+import com.svaram.app.service.SvaramRecordingService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -209,5 +210,25 @@ class SvaramNativeLogicTest {
                 hitRadiusPx = 180f,
             ),
         )
+    }
+
+    @Test
+    fun recordingStatusListenerRegistrationAndDurationContract() {
+        val observed = mutableListOf<Long>()
+        val listener = SvaramRecordingService.StatusListener { status ->
+            observed.add(status.durationMs)
+        }
+        SvaramRecordingService.addListener(listener)
+        assertTrue(observed.isEmpty())
+
+        val tickStatus = SvaramRecordingService.ServiceStatus(
+            phase = SvaramRecordingService.Phase.RECORDING,
+            source = SvaramRecordingService.SOURCE_OVERLAY,
+            durationMs = 3250L,
+        )
+        listener.onRecordingStatusChanged(tickStatus)
+        assertEquals(listOf(3250L), observed)
+
+        SvaramRecordingService.removeListener(listener)
     }
 }

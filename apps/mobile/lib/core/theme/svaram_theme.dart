@@ -131,11 +131,10 @@ class SvaramTheme {
         ),
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) {
-          return Colors.white;
-        }),
+        thumbColor: WidgetStateProperty.all(Colors.white),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return primaryBlue;
+          if (states.contains(WidgetState.selected)) return textPrimary;
           return const Color(0xFFD5D9E2);
         }),
       ),
@@ -204,6 +203,7 @@ class SvaramTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.all(Colors.white),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return primaryBlue;
           return darkSurfaceElevated;

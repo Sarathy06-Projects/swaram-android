@@ -191,7 +191,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               SwitchListTile(
                 title: const Text('Multilingual mode'),
                 value: langPrefs.isAutoMode,
-                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: (enabled) => ref
                     .read(languagePreferencesProvider.notifier)
                     .setMultilingualMode(enabled),
@@ -200,7 +199,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               SwitchListTile(
                 title: const Text('Automatic punctuation'),
                 value: langPrefs.autoPunctuation,
-                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ref
                     .read(languagePreferencesProvider.notifier)
                     .setAutoPunctuation,
@@ -227,7 +225,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   perms.overlay ? 'Display above other apps' : 'Overlay permission needed',
                 ),
                 value: _bubbleActive && perms.overlay,
-                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: (value) async {
                   if (!perms.overlay) {
                     context.push('/permissions');
@@ -252,7 +249,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               SwitchListTile(
                 title: const Text('Haptic feedback'),
                 value: langPrefs.hapticFeedback,
-                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ref
                     .read(languagePreferencesProvider.notifier)
                     .setHapticFeedback,
@@ -323,7 +319,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 title: const Text('Save transcription history'),
                 subtitle: const Text('Audio is never stored permanently'),
                 value: langPrefs.historyEnabled,
-                activeThumbColor: SvaramTheme.primaryBlue,
                 onChanged: ref
                     .read(languagePreferencesProvider.notifier)
                     .setHistoryEnabled,

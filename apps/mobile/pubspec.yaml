@@ -32,3 +32,5 @@ flutter:
   assets:
     - assets/images/home_sky_card.png
     - assets/images/home_sky_dark_card.png
+    - assets/images/swaram_logo.png
+    - assets/images/swaram_logo_nobg.png

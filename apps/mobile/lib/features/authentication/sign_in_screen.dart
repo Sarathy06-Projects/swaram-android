@@ -134,23 +134,28 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         children: [
                           const Spacer(),
                     Container(
-                      width: 68,
-                      height: 68,
+                      width: 82,
+                      height: 82,
+                      padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: isDark ? SvaramTheme.darkSurface : Colors.white,
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: isDark
+                              ? SvaramTheme.darkBorder
+                              : SvaramTheme.borderNeutral,
+                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: SvaramTheme.primaryBlue.withValues(alpha: 0.12),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
+                            color: SvaramTheme.primaryBlue.withValues(alpha: 0.14),
+                            blurRadius: 24,
+                            offset: const Offset(0, 10),
                           ),
                         ],
                       ),
-                      child: const Icon(
-                        Icons.graphic_eq_rounded,
-                        color: SvaramTheme.primaryBlue,
-                        size: 32,
+                      child: Image.asset(
+                        'assets/images/swaram_logo_nobg.png',
+                        fit: BoxFit.contain,
                       ),
                     ),
                     const SizedBox(height: 24),

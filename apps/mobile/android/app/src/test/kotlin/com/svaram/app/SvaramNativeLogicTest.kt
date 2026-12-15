@@ -253,4 +253,14 @@ class SvaramNativeLogicTest {
             MainActivity.ACTION_REQUEST_MIC_FOR_CAPTURE,
         )
     }
+
+    @Test
+    fun defaultsToEnglishAndFormatsOverlayBadgesForAllNova3Languages() {
+        assertEquals(listOf("en"), SpeechConfigSnapshot().preferredLanguageHints)
+        assertEquals("EN", NativeSessionStore.compactOverlayBadgeFor("fixed", "en"))
+        assertEquals("HK", NativeSessionStore.compactOverlayBadgeFor("fixed", "zh-HK"))
+        assertEquals("TW", NativeSessionStore.compactOverlayBadgeFor("fixed", "zh-TW"))
+        assertEquals("BE", NativeSessionStore.compactOverlayBadgeFor("fixed", "nl-BE"))
+        assertEquals("UR", NativeSessionStore.compactOverlayBadgeFor("fixed", "ur"))
+    }
 }

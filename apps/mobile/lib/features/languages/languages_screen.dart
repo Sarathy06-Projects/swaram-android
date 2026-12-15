@@ -64,9 +64,11 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
     final romanizedList = _filterLanguages(kRomanizedLanguages);
     final otherList = _filterLanguages(kOtherLanguages);
 
-    final bool hasMalayalamMixed = prefs.isAutoMode &&
-        prefs.preferredLanguageHints.contains('ml') &&
-        prefs.preferredLanguageHints.length > 1;
+    final bool hasStandaloneMixed = prefs.isAutoMode &&
+        prefs.preferredLanguageHints.length > 1 &&
+        prefs.preferredLanguageHints.any(
+          (code) => !(findSpeechLanguage(code)?.supportsNova3MultilingualHint ?? true),
+        );
 
     return SvaramAmbientScaffold(
       body: Column(
@@ -148,6 +150,13 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                     isDark: isDark,
                     onChanged: ctrl.setMultilingualMode,
                   ),
+                  const SizedBox(height: 12),
+                  _InlineNoticeBanner(
+                    icon: Icons.tips_and_updates_outlined,
+                    color: SvaramTheme.primaryBlue,
+                    message:
+                        'For higher accuracy, select only the languages you speak to avoid collisions.',
+                  ),
                   if (romanizedList.isNotEmpty) ...[
                     const SizedBox(height: 22),
                     _SectionHeading(
@@ -172,8 +181,9 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                             selected:
                                 prefs.isLanguageSelected(romanizedList[i].code),
                             style: prefs.styleForLanguage(romanizedList[i].code),
-                            standaloneNote:
-                                hasMalayalamMixed && romanizedList[i].code == 'ml',
+                            standaloneNote: hasStandaloneMixed &&
+                                !romanizedList[i].supportsNova3MultilingualHint &&
+                                prefs.isLanguageSelected(romanizedList[i].code),
                             textPrimary: textPrimary,
                             textSecondary: textSecondary,
                             cardColor: cardColor,
@@ -191,7 +201,7 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                   if (otherList.isNotEmpty) ...[
                     const SizedBox(height: 22),
                     _SectionHeading(
-                      title: 'Other Languages',
+                      title: 'All Deepgram Supported Languages',
                       color: textSecondary,
                     ),
                     const SizedBox(height: 10),
@@ -211,7 +221,11 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                             language: otherList[i],
                             selected:
                                 prefs.isLanguageSelected(otherList[i].code),
+                            standaloneMixed: hasStandaloneMixed &&
+                                !otherList[i].supportsNova3MultilingualHint &&
+                                prefs.isLanguageSelected(otherList[i].code),
                             textPrimary: textPrimary,
+                            textSecondary: textSecondary,
                             onTap: () =>
                                 ctrl.toggleSelectedLanguage(otherList[i].code),
                           ),
@@ -810,36 +824,79 @@ class _OtherLanguageRow extends StatelessWidget {
   const _OtherLanguageRow({
     required this.language,
     required this.selected,
+    required this.standaloneMixed,
     required this.textPrimary,
+    required this.textSecondary,
     required this.onTap,
   });
 
   final LanguageCapability language;
   final bool selected;
+  final bool standaloneMixed;
   final Color textPrimary;
+  final Color textSecondary;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final showNative =
+        language.nativeName.toLowerCase() != language.englishName.toLowerCase();
     return InkWell(
       key: Key('lang_row_${language.code}'),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
             _SelectionCircle(selected: selected),
             const SizedBox(width: 14),
             Expanded(
-              child: Text(
-                language.englishName,
-                style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-                  color: textPrimary,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    language.englishName,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                      color: textPrimary,
+                    ),
+                  ),
+                  if (showNative || standaloneMixed)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        standaloneMixed
+                            ? '${language.nativeName} · Standalone mode'
+                            : language.nativeName,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: standaloneMixed
+                              ? SvaramTheme.warningOrange
+                              : textSecondary,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
+            if (!language.supportsNova3MultilingualHint)
+              Container(
+                margin: const EdgeInsets.only(left: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: textSecondary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'Single-lang',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: textSecondary,
+                  ),
+                ),
+              ),
           ],
         ),
       ),

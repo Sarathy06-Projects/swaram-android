@@ -145,7 +145,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     return SvaramAmbientScaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
         children: [
           Container(
             padding: const EdgeInsets.all(18),

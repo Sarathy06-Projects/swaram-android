@@ -24,11 +24,11 @@ class LanguagePreferencesState {
   LanguagePreferencesState({
     this.recognitionMode = 'auto',
     this.preferredLanguage,
-    this.lastFixedLanguage = 'ta',
+    this.lastFixedLanguage = 'en',
     this.writingStyle = 'native',
     this.autoWritingStyle = 'native',
     Map<String, String>? perLanguageWritingPreferences,
-    this.preferredLanguageHints = const [],
+    this.preferredLanguageHints = kDefaultLanguageHints,
     this.autoPunctuation = true,
     this.autoCapitalization = true,
     this.codeSwitchEnglish = true,
@@ -373,8 +373,10 @@ class LanguagePreferencesController
       current.add(cap.code);
     }
 
-    final note = cap.code == 'ml' && current.contains('ml') && current.length > 1
-        ? 'Malayalam runs standalone when selected alone; mixed multilingual prioritizes the other checked languages.'
+    final note = !cap.supportsNova3MultilingualHint &&
+            current.contains(cap.code) &&
+            current.length > 1
+        ? '${cap.englishName} runs standalone when selected alone; mixed multilingual prioritizes the other checked languages.'
         : null;
 
     state = state.copyWith(
@@ -655,7 +657,7 @@ class LanguagePreferencesController
         ? 'romanized'
         : 'native';
     final effectiveStyle = resolvedMode == 'fixed' && resolvedPreferred != null
-        ? (resolvedPreferred == 'en'
+        ? (!(findSpeechLanguage(resolvedPreferred)?.supportsWritingStyle ?? false)
             ? 'native'
             : (perLang[resolvedPreferred] ?? rawStyle))
         : rawStyle;

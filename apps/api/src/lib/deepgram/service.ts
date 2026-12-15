@@ -1,5 +1,6 @@
 import { UpstreamError } from "@/lib/errors/api-error";
 import {
+  getLanguageCapability,
   resolveFixedLanguageOrThrow,
   sanitizeCustomKeyterms,
   sanitizeMultilingualHints,
@@ -141,22 +142,25 @@ export function buildDeepgramUploadConfig(options: {
     const { validHints, excludedHints } = sanitizeMultilingualHints(
       options.preferredLanguageHints,
     );
-    if (validHints.length === 0 && excludedHints.includes("ml")) {
-      params.set("language", "ml");
-      return {
-        uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
-        model: "nova-3",
-        recognitionMode: "auto",
-        language: "ml",
-        deepgramLanguage: "ml",
-        languageHints: [],
-        excludedHints: [],
-        codeSwitchActive: false,
-        keyterms,
-        smartFormat: options.autoPunctuation,
-        numerals: options.autoPunctuation,
-        punctuate: options.autoPunctuation,
-      };
+    if (validHints.length === 0 && excludedHints.length === 1) {
+      const standalone = getLanguageCapability(excludedHints[0]);
+      if (standalone && standalone.supportsNova3Monolingual) {
+        params.set("language", standalone.code);
+        return {
+          uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
+          model: "nova-3",
+          recognitionMode: "auto",
+          language: standalone.code,
+          deepgramLanguage: standalone.code,
+          languageHints: [],
+          excludedHints: [],
+          codeSwitchActive: false,
+          keyterms,
+          smartFormat: options.autoPunctuation,
+          numerals: options.autoPunctuation,
+          punctuate: options.autoPunctuation,
+        };
+      }
     }
 
     params.set("language", "multi");

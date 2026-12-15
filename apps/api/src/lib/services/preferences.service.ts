@@ -3,7 +3,9 @@ import type { DatabaseClient } from "@/lib/database/client";
 import { userPreferences, type UserPreference } from "@/lib/database/schema";
 import { NotFoundError } from "@/lib/errors/api-error";
 import {
+  DEFAULT_LANGUAGE_HINTS,
   DEFAULT_PER_LANGUAGE_WRITING_PREFS,
+  getLanguageCapability,
   resolveFixedLanguageOrThrow,
   sanitizeSelectedLanguages,
   type RecognitionMode,
@@ -43,7 +45,7 @@ export function serializePreferences(row: UserPreference): SerializedPreferences
       ...DEFAULT_PER_LANGUAGE_WRITING_PREFS,
       ...(row.perLanguageWritingPreferences ?? {}),
     },
-    preferredLanguageHints: row.preferredLanguageHints ?? [],
+    preferredLanguageHints: row.preferredLanguageHints ?? [...DEFAULT_LANGUAGE_HINTS],
     settingsUpdatedAt: (row.settingsUpdatedAt ?? row.updatedAt).toISOString(),
     transcriptionLanguageMode: mode === "auto" ? "multilingual" : "specific",
     autoPunctuation: row.autoPunctuation,
@@ -132,19 +134,21 @@ export async function updateUserSpeechPreferences(
     (existing.writingStyle === "romanized" ? "romanized" : "native");
 
   if (nextMode === "fixed" && nextDbLang !== "multi") {
+    const supportsRomanized =
+      getLanguageCapability(nextDbLang)?.supportsRomanized ?? false;
     if (input.writingStyle !== undefined) {
-      if (nextDbLang !== "en") {
+      if (supportsRomanized) {
         mergedPerLang[nextDbLang] = input.writingStyle;
       }
-      nextWritingStyle = nextDbLang === "en" ? "native" : input.writingStyle;
-    } else if (nextDbLang === "en") {
+      nextWritingStyle = supportsRomanized ? input.writingStyle : "native";
+    } else if (!supportsRomanized) {
       nextWritingStyle = "native";
     } else {
       nextWritingStyle = mergedPerLang[nextDbLang] ?? "native";
     }
   }
 
-  let nextHints = existing.preferredLanguageHints ?? [];
+  let nextHints = existing.preferredLanguageHints ?? [...DEFAULT_LANGUAGE_HINTS];
   if (input.preferredLanguageHints !== undefined) {
     nextHints = sanitizeSelectedLanguages(input.preferredLanguageHints);
   }

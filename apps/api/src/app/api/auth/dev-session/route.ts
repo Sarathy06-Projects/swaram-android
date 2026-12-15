@@ -47,6 +47,7 @@ export async function POST() {
       .values({
         userId: user.id,
         preferredLanguage: "multi",
+        preferredLanguageHints: ["en"],
         transcriptionLanguageMode: "multilingual",
         autoPunctuation: true,
         autoCapitalization: true,

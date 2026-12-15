@@ -248,16 +248,20 @@ object NativeSessionStore {
         }
 
         val hints = mutableListOf<String>()
-        val rawHints = p.getString(KEY_PREFERRED_HINTS_JSON, null)
-        if (!rawHints.isNullOrBlank()) {
-            try {
-                val arr = JSONArray(rawHints)
-                for (i in 0 until arr.length()) {
-                    val v = arr.optString(i).trim()
-                    if (v.isNotEmpty()) hints.add(v)
+        if (!p.contains(KEY_PREFERRED_HINTS_JSON)) {
+            hints.add("en")
+        } else {
+            val rawHints = p.getString(KEY_PREFERRED_HINTS_JSON, null)
+            if (!rawHints.isNullOrBlank()) {
+                try {
+                    val arr = JSONArray(rawHints)
+                    for (i in 0 until arr.length()) {
+                        val v = arr.optString(i).trim()
+                        if (v.isNotEmpty()) hints.add(v)
+                    }
+                } catch (_: Exception) {
+                    // Keep empty when corrupted
                 }
-            } catch (_: Exception) {
-                // Keep defaults
             }
         }
 
@@ -298,7 +302,7 @@ object NativeSessionStore {
 
     fun compactOverlayBadgeFor(recognitionMode: String, preferredLanguage: String?): String {
         if (recognitionMode == "auto") return "Auto"
-        return when (preferredLanguage?.lowercase()) {
+        return when (preferredLanguage?.trim()?.lowercase()) {
             "ta" -> "தமிழ்"
             "te" -> "తెలుగు"
             "kn" -> "ಕನ್ನಡ"
@@ -306,10 +310,12 @@ object NativeSessionStore {
             "hi" -> "हिन्दी"
             "en" -> "EN"
             "zh" -> "中文"
+            "zh-hk" -> "HK"
+            "zh-tw" -> "TW"
             "ja" -> "日本語"
-            "es" -> "ES"
-            "de" -> "DE"
-            else -> "Auto"
+            "ko" -> "한국어"
+            "nl-be" -> "BE"
+            else -> preferredLanguage?.trim()?.takeIf { it.isNotEmpty() }?.uppercase() ?: "Auto"
         }
     }
 

@@ -16,7 +16,11 @@ import {
   grantDeepgramTemporaryToken,
   verifyDeepgramRequestDuration,
 } from "@/lib/deepgram/service";
-import type { RecognitionMode, WritingStyle } from "@/lib/language/capabilities";
+import {
+  DEFAULT_LANGUAGE_HINTS,
+  type RecognitionMode,
+  type WritingStyle,
+} from "@/lib/language/capabilities";
 import {
   BadRequestError,
   ForbiddenError,
@@ -129,7 +133,9 @@ export async function authorizeTranscriptionJob(
           : "auto");
 
   const preferredHints =
-    input.preferredLanguageHints ?? prefs?.preferredLanguageHints ?? [];
+    input.preferredLanguageHints ??
+    prefs?.preferredLanguageHints ??
+    [...DEFAULT_LANGUAGE_HINTS];
   const autoPunctuation = prefs?.autoPunctuation ?? true;
 
   const uploadConfig = buildDeepgramUploadConfig({

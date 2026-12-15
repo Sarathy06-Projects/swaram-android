@@ -47,7 +47,7 @@ export const userPreferences = pgTable(
     preferredLanguageHints: jsonb("preferred_language_hints")
       .$type<string[]>()
       .notNull()
-      .default([]),
+      .default(["en"]),
     settingsUpdatedAt: timestamp("settings_updated_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

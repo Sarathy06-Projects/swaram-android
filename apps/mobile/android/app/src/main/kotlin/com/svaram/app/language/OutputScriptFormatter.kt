@@ -15,7 +15,7 @@ data class SpeechConfigSnapshot(
         "ml" to "native",
         "hi" to "native",
     ),
-    val preferredLanguageHints: List<String> = emptyList(),
+    val preferredLanguageHints: List<String> = listOf("en"),
     val autoCapitalization: Boolean = true,
     val codeSwitchEnglish: Boolean = true,
     val indianEnglishAccent: Boolean = false,

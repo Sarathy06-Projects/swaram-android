@@ -3,16 +3,22 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/svaram_theme.dart';
 
 enum SvaramNavTab {
-  home('/home', 'Home', Icons.home_rounded),
-  usage('/usage', 'Usage', Icons.pie_chart_outline_rounded),
-  notes('/notes', 'Notes', Icons.sticky_note_2_outlined),
-  settings('/settings', 'Settings', Icons.settings_outlined);
+  home('/home', 'Home', Icons.home_outlined, Icons.home_rounded),
+  usage('/usage', 'Usage', Icons.analytics_outlined, Icons.analytics_rounded),
+  notes('/notes', 'Notes', Icons.note_alt_outlined, Icons.note_alt_rounded),
+  settings('/settings', 'Settings', Icons.tune_outlined, Icons.tune_rounded);
 
-  const SvaramNavTab(this.route, this.label, this.icon);
+  const SvaramNavTab(
+    this.route,
+    this.label,
+    this.icon,
+    this.activeIcon,
+  );
 
   final String route;
   final String label;
   final IconData icon;
+  final IconData activeIcon;
 }
 
 class SvaramBottomNav extends StatelessWidget {
@@ -57,57 +63,106 @@ class SvaramBottomNav extends StatelessWidget {
                 ],
               ),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: SvaramNavTab.values.map((tab) {
                   final active = tab == currentTab;
-                  return Expanded(
-                    flex: active ? 3 : 2,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: active ? null : () => context.go(tab.route),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: active ? activeColor : Colors.transparent,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              tab.icon,
-                              size: 18,
-                              color: active ? Colors.white : inactiveColor,
-                            ),
-                            if (active) ...[
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  tab.label,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.fade,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
+                  return _FluidNavPillItem(
+                    tab: tab,
+                    active: active,
+                    activeColor: activeColor,
+                    inactiveColor: inactiveColor,
+                    onTap: active ? null : () => context.go(tab.route),
                   );
-                }).toList(),
+                }).toList(growable: false),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FluidNavPillItem extends StatelessWidget {
+  const _FluidNavPillItem({
+    required this.tab,
+    required this.active,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.onTap,
+  });
+
+  final SvaramNavTab tab;
+  final bool active;
+  final Color activeColor;
+  final Color inactiveColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: active ? 160.0 : 100.0),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      builder: (context, flexValue, child) {
+        return Expanded(
+          flex: flexValue.round(),
+          child: child!,
+        );
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            color: active ? activeColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedScale(
+                scale: active ? 1.06 : 1.0,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: Icon(
+                    active ? tab.activeIcon : tab.icon,
+                    key: ValueKey('${tab.name}_$active'),
+                    size: 18,
+                    color: active ? Colors.white : inactiveColor,
+                  ),
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                clipBehavior: Clip.hardEdge,
+                child: active
+                    ? Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Text(
+                          tab.label,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.fade,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.1,
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
           ),
         ),
       ),

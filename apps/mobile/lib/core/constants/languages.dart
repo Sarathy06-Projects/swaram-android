@@ -1,5 +1,5 @@
 /// Centralized capability definition for every speech recognition language
-/// supported by Svaram on Deepgram Nova-3.
+/// supported by Swaram on Deepgram Nova-3 (55 multilingual + 48 monolingual).
 class LanguageCapability {
   const LanguageCapability({
     required this.code,
@@ -37,6 +37,9 @@ class LanguageCapability {
 
   String get selectionPrompt => 'How should Swaram write your speech?';
 }
+
+const List<String> kDefaultLanguageHints = ['en'];
+const String kDefaultFixedLanguage = 'en';
 
 const List<LanguageCapability> kRomanizedLanguages = [
   LanguageCapability(
@@ -100,10 +103,10 @@ const List<LanguageCapability> kRomanizedLanguages = [
     romanizedShortName: 'Manglish',
     nativeExample: 'ഞാൻ വീട്ടിലേക്ക് പോകുന്നു.',
     romanizedExample: 'Njaan veettilekku pokunnu.',
-    mixedNativeExample: 'നാളെ office ൽ meeting ഉണ്ട്.',
-    mixedRomanizedExample: 'Naale office il meeting undu.',
+    mixedNativeExample: 'നാളെ office meeting ഉണ്ട്.',
+    mixedRomanizedExample: 'Naale office meeting undu.',
     multilingualLimitationNote:
-        'Malayalam uses Nova-3 single-language recognition and runs standalone when only Malayalam is active.',
+        'Malayalam uses Nova-3 single-language recognition and runs standalone when selected.',
   ),
   LanguageCapability(
     code: 'hi',
@@ -119,66 +122,164 @@ const List<LanguageCapability> kRomanizedLanguages = [
     nativeExample: 'मैं घर जा रहा हूँ।',
     romanizedExample: 'Main ghar jaa raha hoon.',
     mixedNativeExample: 'कल office में meeting है.',
-    mixedRomanizedExample: 'Kal office mein meeting hai.',
+    mixedRomanizedExample: 'Kal office men meeting hai.',
   ),
 ];
 
-const List<LanguageCapability> kOtherLanguages = [
-  LanguageCapability(
-    code: 'zh',
-    englishName: 'Chinese',
-    nativeName: '中文',
-    compactBadge: '中文',
-    supportsWritingStyle: false,
-    supportsNova3Fixed: true,
-    supportsNova3MultilingualHint: true,
-    supportsEnglishCodeSwitching: true,
-  ),
-  LanguageCapability(
-    code: 'ja',
-    englishName: 'Japanese',
-    nativeName: '日本語',
-    compactBadge: '日本語',
-    supportsWritingStyle: false,
-    supportsNova3Fixed: true,
-    supportsNova3MultilingualHint: true,
-    supportsEnglishCodeSwitching: true,
-  ),
-  LanguageCapability(
-    code: 'en',
-    englishName: 'English',
-    nativeName: 'English',
-    compactBadge: 'EN',
-    supportsWritingStyle: false,
-    supportsNova3Fixed: true,
-    supportsNova3MultilingualHint: true,
-  ),
-  LanguageCapability(
-    code: 'es',
-    englishName: 'Spanish',
-    nativeName: 'Español',
-    compactBadge: 'ES',
-    supportsWritingStyle: false,
-    supportsNova3Fixed: true,
-    supportsNova3MultilingualHint: true,
-    supportsEnglishCodeSwitching: true,
-  ),
-  LanguageCapability(
-    code: 'de',
-    englishName: 'German',
-    nativeName: 'Deutsch',
-    compactBadge: 'DE',
-    supportsWritingStyle: false,
-    supportsNova3Fixed: true,
-    supportsNova3MultilingualHint: true,
-    supportsEnglishCodeSwitching: true,
-  ),
+LanguageCapability _multiLang(
+  String code,
+  String englishName,
+  String nativeName, [
+  String? badge,
+]) =>
+    LanguageCapability(
+      code: code,
+      englishName: englishName,
+      nativeName: nativeName,
+      compactBadge: badge ?? code.toUpperCase(),
+      supportsWritingStyle: false,
+      supportsNova3Fixed: true,
+      supportsNova3MultilingualHint: true,
+      supportsEnglishCodeSwitching: code != 'en',
+    );
+
+LanguageCapability _monoLang(
+  String code,
+  String englishName,
+  String nativeName, [
+  String? badge,
+]) =>
+    LanguageCapability(
+      code: code,
+      englishName: englishName,
+      nativeName: nativeName,
+      compactBadge: badge ?? code.toUpperCase(),
+      supportsWritingStyle: false,
+      supportsNova3Fixed: true,
+      supportsNova3MultilingualHint: false,
+      supportsEnglishCodeSwitching: false,
+      multilingualLimitationNote:
+          '$englishName uses Nova-3 single-language recognition and runs standalone when selected.',
+    );
+
+/// All 98 additional official Deepgram Nova-3 languages (English first, then
+/// remaining 50 multilingual languages followed by 47 additional monolingual
+/// languages — 103 total with the 5 Romanized languages above).
+final List<LanguageCapability> kOtherLanguages = [
+  _multiLang('en', 'English', 'English', 'EN'),
+  _multiLang('zh', 'Chinese (Mandarin, Simplified)', '中文', '中文'),
+  _multiLang('zh-HK', 'Chinese (Cantonese, Traditional)', '廣東話', 'HK'),
+  _monoLang('zh-TW', 'Chinese (Mandarin, Traditional)', '繁體中文', 'TW'),
+  _multiLang('ja', 'Japanese', '日本語', '日本語'),
+  _multiLang('es', 'Spanish', 'Español'),
+  _multiLang('de', 'German', 'Deutsch'),
+  _multiLang('af', 'Afrikaans', 'Afrikaans'),
+  _multiLang('ar', 'Arabic', 'العربية'),
+  _multiLang('be', 'Belarusian', 'Беларуская'),
+  _multiLang('bn', 'Bengali', 'বাংলা'),
+  _multiLang('bs', 'Bosnian', 'Bosanski'),
+  _multiLang('bg', 'Bulgarian', 'Български'),
+  _multiLang('ca', 'Catalan', 'Català'),
+  _multiLang('hr', 'Croatian', 'Hrvatski'),
+  _multiLang('cs', 'Czech', 'Čeština'),
+  _multiLang('da', 'Danish', 'Dansk'),
+  _multiLang('nl', 'Dutch', 'Nederlands'),
+  _multiLang('et', 'Estonian', 'Eesti'),
+  _multiLang('fi', 'Finnish', 'Suomi'),
+  _multiLang('nl-BE', 'Flemish', 'Vlaams', 'BE'),
+  _multiLang('fr', 'French', 'Français'),
+  _multiLang('gl', 'Galician', 'Galego'),
+  _multiLang('el', 'Greek', 'Ελληνικά'),
+  _multiLang('gu', 'Gujarati', 'ગુજરાતી'),
+  _multiLang('he', 'Hebrew', 'עברית'),
+  _multiLang('hu', 'Hungarian', 'Magyar'),
+  _multiLang('id', 'Indonesian', 'Bahasa Indonesia'),
+  _multiLang('it', 'Italian', 'Italiano'),
+  _multiLang('ko', 'Korean', '한국어', '한국어'),
+  _multiLang('lv', 'Latvian', 'Latviešu'),
+  _multiLang('lt', 'Lithuanian', 'Lietuvių'),
+  _multiLang('mk', 'Macedonian', 'Македонски'),
+  _multiLang('ms', 'Malay', 'Bahasa Melayu'),
+  _multiLang('mr', 'Marathi', 'मराठी'),
+  _multiLang('no', 'Norwegian', 'Norsk'),
+  _multiLang('fa', 'Persian', 'فارسی'),
+  _multiLang('pl', 'Polish', 'Polski'),
+  _multiLang('pt', 'Portuguese', 'Português'),
+  _multiLang('ro', 'Romanian', 'Română'),
+  _multiLang('ru', 'Russian', 'Русский'),
+  _multiLang('sr', 'Serbian', 'Српски'),
+  _multiLang('sk', 'Slovak', 'Slovenčina'),
+  _multiLang('sl', 'Slovenian', 'Slovenščina'),
+  _multiLang('sv', 'Swedish', 'Svenska'),
+  _multiLang('tl', 'Tagalog', 'Tagalog'),
+  _multiLang('th', 'Thai', 'ไทย'),
+  _multiLang('tr', 'Turkish', 'Türkçe'),
+  _multiLang('uk', 'Ukrainian', 'Українська'),
+  _multiLang('vi', 'Vietnamese', 'Tiếng Việt'),
+  _multiLang('xh', 'Xhosa', 'isiXhosa'),
+  _multiLang('zu', 'Zulu', 'isiZulu'),
+  _monoLang('ab', 'Abkhazian', 'Аԥсуа бызшәа'),
+  _monoLang('ady', 'Adyghe', 'Адыгабзэ'),
+  _monoLang('ak', 'Akan', 'Akan'),
+  _monoLang('sq', 'Albanian', 'Shqip'),
+  _monoLang('am', 'Amharic', 'አማርኛ'),
+  _monoLang('hy', 'Armenian', 'Հայերեն'),
+  _monoLang('as', 'Assamese', 'অসমীয়া'),
+  _monoLang('az', 'Azerbaijani', 'Azərbaycan dili'),
+  _monoLang('eu', 'Basque (Euskera)', 'Euskara'),
+  _monoLang('brx', 'Bodo', 'बड़ो'),
+  _monoLang('ckb', 'Central Kurdish', 'کوردیی ناوەندی'),
+  _monoLang('dv', 'Divehi', 'ދިވެހި'),
+  _monoLang('mhr', 'Eastern Mari', 'Олык марий'),
+  _monoLang('ka', 'Georgian', 'ქართული'),
+  _monoLang('ha', 'Hausa', 'Hausa'),
+  _monoLang('is', 'Icelandic', 'Íslenska'),
+  _monoLang('kbd', 'Kabardian', 'Къэбэрдейбзэ'),
+  _monoLang('kab', 'Kabyle', 'Taqbaylit'),
+  _monoLang('kln', 'Kalenjin', 'Kalenjin'),
+  _monoLang('ks', 'Kashmiri', 'कॉशुर'),
+  _monoLang('kk', 'Kazakh', 'Қазақ тілі'),
+  _monoLang('rw', 'Kinyarwanda', 'Ikinyarwanda'),
+  _monoLang('kok', 'Konkani', 'कोंकणी'),
+  _monoLang('ky', 'Kyrgyz', 'Кыргызча'),
+  _monoLang('lg', 'Luganda', 'Oluganda'),
+  _monoLang('luo', 'Luo', 'Dholuo'),
+  _monoLang('mn', 'Mongolian', 'Монгол хэл'),
+  _monoLang('ne', 'Nepali', 'नेपाली'),
+  _monoLang('kmr', 'Northern Kurdish', 'Kurmancî'),
+  _monoLang('or', 'Odia', 'ଓଡ଼ିଆ'),
+  _monoLang('ps', 'Pashto', 'پښتو'),
+  _monoLang('pa', 'Punjabi', 'ਪੰਜਾਬੀ'),
+  _monoLang('sat', 'Santali', 'ᱥᱟᱱᱛᱟᱲᱤ'),
+  _monoLang('sd', 'Sindhi', 'سنڌي'),
+  _monoLang('si', 'Sinhala', 'සිංහල'),
+  _monoLang('nr', 'Southern Ndebele', 'isiNdebele'),
+  _monoLang('sw', 'Swahili', 'Kiswahili'),
+  _monoLang('dav', 'Taita', 'Kitaita'),
+  _monoLang('tn', 'Tswana', 'Setswana'),
+  _monoLang('ur', 'Urdu', 'اردو'),
+  _monoLang('ug', 'Uyghur', 'ئۇيغۇرچە'),
+  _monoLang('uz', 'Uzbek', 'Oʻzbekcha'),
+  _monoLang('ve', 'Venda', 'Tshivenḓa'),
+  _monoLang('cy', 'Welsh', 'Cymraeg'),
+  _monoLang('fy', 'Western Frisian', 'Frysk'),
+  _monoLang('yo', 'Yoruba', 'Yorùbá'),
 ];
 
-const List<LanguageCapability> kSpeechLanguages = [
+final List<LanguageCapability> kSpeechLanguages = [
   ...kRomanizedLanguages,
   ...kOtherLanguages,
 ];
+
+final Map<String, LanguageCapability> _kSpeechByLowerCode = {
+  for (final cap in kSpeechLanguages) cap.code.toLowerCase(): cap,
+};
+
+const Map<String, String> _kCodeAliases = {
+  'zh-cn': 'zh',
+  'zh-hans': 'zh',
+  'zh-hant': 'zh-tw',
+};
 
 const List<String> kIndicLanguageCodes = ['ta', 'te', 'kn', 'ml', 'hi'];
 
@@ -186,19 +287,25 @@ Map<String, String> defaultPerLanguageWritingPreferences() => {
       for (final code in kIndicLanguageCodes) code: 'native',
     };
 
-/// Resolves a stored or backend language identifier into a canonical Svaram
+/// Resolves a stored or backend language identifier into a canonical Swaram
 /// [LanguageCapability], or `null` for automatic / legacy `multi` values.
+/// Exact regional codes (`zh-HK`, `zh-TW`, `nl-BE`) are checked before base
+/// fallback (`en-IN` -> `en`, `ta-IN` -> `ta`).
 LanguageCapability? findSpeechLanguage(String? rawCode) {
   if (rawCode == null) return null;
   final normalized = rawCode.trim().toLowerCase();
   if (normalized.isEmpty || normalized == 'multi' || normalized == 'auto') {
     return null;
   }
-  final base = normalized.split('-').first;
-  for (final cap in kSpeechLanguages) {
-    if (cap.code == base) return cap;
+  final alias = _kCodeAliases[normalized];
+  if (alias != null) {
+    return _kSpeechByLowerCode[alias];
   }
-  return null;
+  final exact = _kSpeechByLowerCode[normalized];
+  if (exact != null) return exact;
+
+  final base = normalized.split('-').first;
+  return _kSpeechByLowerCode[base];
 }
 
 bool isSupportedSpeechLanguageCode(String? code) =>
@@ -216,7 +323,7 @@ class UnsupportedSpeechLanguageException implements Exception {
   String toString() => message;
 }
 
-/// Validates and returns the Deepgram Nova-3 fixed-language query parameters.
+/// Validates and returns the Deepgram Nova-3 query specification.
 /// Never falls back silently to English for an unsupported language code.
 Map<String, dynamic> buildDeepgramQuerySpec({
   required String recognitionMode,
@@ -237,13 +344,16 @@ Map<String, dynamic> buildDeepgramQuerySpec({
   }
 
   final selected = sanitizeSelectedLanguages(preferredLanguageHints);
-  if (selected.length == 1 && selected.first == 'ml') {
-    return {
-      'model': 'nova-3',
-      'language': 'ml',
-      'languageHints': const <String>[],
-      'excludedHints': const <String>[],
-    };
+  if (selected.length == 1) {
+    final cap = findSpeechLanguage(selected.first);
+    if (cap != null && !cap.supportsNova3MultilingualHint) {
+      return {
+        'model': 'nova-3',
+        'language': cap.code,
+        'languageHints': const <String>[],
+        'excludedHints': const <String>[],
+      };
+    }
   }
 
   final sanitized = sanitizeMultilingualHints(preferredLanguageHints);
@@ -262,7 +372,7 @@ List<String> sanitizeSelectedLanguages(List<String> requestedCodes) {
     final cap = findSpeechLanguage(raw);
     if (cap == null || !seen.add(cap.code)) continue;
     valid.add(cap.code);
-    if (valid.length >= 20) break;
+    if (valid.length >= 105) break;
   }
   return valid;
 }

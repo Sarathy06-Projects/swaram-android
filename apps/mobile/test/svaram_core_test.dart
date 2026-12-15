@@ -634,6 +634,8 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(find.text('Transcript history'), 200);
+      await tester.ensureVisible(find.text('Transcript history'));
+      await tester.pumpAndSettle();
       expect(find.text('Transcript history'), findsOneWidget);
       expect(find.text('Last 5 transcripts kept on Free plan'), findsOneWidget);
 

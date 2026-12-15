@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildDeepgramUploadConfig } from "@/lib/deepgram/service";
 import { BadRequestError } from "@/lib/errors/api-error";
 import {
+  DEFAULT_LANGUAGE_HINTS,
+  LANGUAGE_CAPABILITIES,
   resolveFixedLanguageOrThrow,
   sanitizeMultilingualHints,
 } from "@/lib/language/capabilities";
@@ -238,5 +240,27 @@ describe("deterministic Indic native and romanized transliteration", () => {
       "de",
     ]);
     expect(allCfg.excludedHints).toEqual(["ml"]);
+  });
+
+  it("includes all 103 Deepgram Nova-3 languages with English default and preserves regional variants", () => {
+    const entries = Object.values(LANGUAGE_CAPABILITIES);
+    expect(entries).toHaveLength(103);
+    expect(entries.filter((c) => c.supportsNova3MultilingualHint)).toHaveLength(55);
+    expect(entries.filter((c) => !c.supportsNova3MultilingualHint)).toHaveLength(48);
+    expect(DEFAULT_LANGUAGE_HINTS).toEqual(["en"]);
+
+    expect(resolveFixedLanguageOrThrow("zh-HK").code).toBe("zh-HK");
+    expect(resolveFixedLanguageOrThrow("zh-TW").code).toBe("zh-TW");
+    expect(resolveFixedLanguageOrThrow("nl-BE").code).toBe("nl-BE");
+    expect(resolveFixedLanguageOrThrow("zh-CN").code).toBe("zh");
+    expect(resolveFixedLanguageOrThrow("zh-Hant").code).toBe("zh-TW");
+
+    const urAuto = buildDeepgramUploadConfig({
+      recognitionMode: "auto",
+      preferredLanguageHints: ["ur"],
+      autoPunctuation: true,
+    });
+    expect(new URL(urAuto.uploadUrl).searchParams.get("language")).toBe("ur");
+    expect(new URL(urAuto.uploadUrl).searchParams.getAll("language_hint")).toEqual([]);
   });
 });

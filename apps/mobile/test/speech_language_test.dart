@@ -113,7 +113,7 @@ class _ConfigurableApiClient extends ApiClient {
               'preferredLanguage': null,
               'writingStyle': 'native',
               'perLanguageWritingPreferences': defaultPerLanguageWritingPreferences(),
-              'preferredLanguageHints': <String>[],
+              'preferredLanguageHints': <String>['en'],
               'settingsUpdatedAt': '2026-12-15T00:00:00Z',
             },
       };
@@ -240,6 +240,34 @@ void main() {
         ),
         throwsA(isA<UnsupportedSpeechLanguageException>()),
       );
+    });
+
+    test('exposes all 103 Deepgram Nova-3 languages and preserves regional variants', () {
+      expect(kSpeechLanguages.length, 103);
+      expect(kSpeechLanguages.map((c) => c.code).toSet().length, 103);
+      expect(
+        kSpeechLanguages.where((c) => c.supportsNova3MultilingualHint).length,
+        55,
+      );
+      expect(
+        kSpeechLanguages.where((c) => !c.supportsNova3MultilingualHint).length,
+        48,
+      );
+      expect(kDefaultLanguageHints, ['en']);
+
+      expect(findSpeechLanguage('zh-HK')?.code, 'zh-HK');
+      expect(findSpeechLanguage('zh-TW')?.code, 'zh-TW');
+      expect(findSpeechLanguage('nl-BE')?.code, 'nl-BE');
+      expect(findSpeechLanguage('zh-CN')?.code, 'zh');
+      expect(findSpeechLanguage('zh-Hant')?.code, 'zh-TW');
+      expect(findSpeechLanguage('en-IN')?.code, 'en');
+
+      final urSpec = buildDeepgramQuerySpec(
+        recognitionMode: 'auto',
+        preferredLanguageHints: ['ur'],
+      );
+      expect(urSpec['language'], 'ur');
+      expect(urSpec['languageHints'], isEmpty);
     });
   });
 
@@ -521,7 +549,7 @@ void main() {
       final ctrl = container.read(languagePreferencesProvider.notifier);
       await ctrl.toggleLanguageHint('ml');
       final st = container.read(languagePreferencesProvider);
-      expect(st.preferredLanguageHints, isEmpty);
+      expect(st.preferredLanguageHints, ['en']);
       expect(st.syncStatus, SpeechSyncStatus.unsupportedLanguage);
       expect(st.syncMessage, contains('Malayalam'));
     });
@@ -677,6 +705,12 @@ void main() {
 
       expect(find.text('Languages'), findsOneWidget);
       expect(find.text('Multilingual mode'), findsOneWidget);
+      expect(
+        find.text(
+          'For higher accuracy, select only the languages you speak to avoid collisions.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Romanized Supported Language'), findsOneWidget);
       expect(find.text('Tamil'), findsOneWidget);
       expect(find.text('Telugu'), findsOneWidget);
@@ -688,7 +722,7 @@ void main() {
 
       final outerScroll = find.byType(Scrollable).first;
 
-      // Multi-select Tamil in Multilingual mode
+      // Multi-select Tamil alongside default English in Multilingual mode
       await tester.tap(find.byKey(const Key('lang_row_ta')));
       await tester.pumpAndSettle();
 
@@ -700,22 +734,36 @@ void main() {
       expect(find.text('Tanglish'), findsOneWidget);
       expect(find.text('Native'), findsNWidgets(4));
 
-      // Scroll down to Other Languages (including Chinese, Japanese, English, Spanish, German)
+      // Scroll down to All Deepgram Supported Languages (including English default, Chinese, Japanese, Spanish, German)
       await tester.scrollUntilVisible(
-        find.byKey(const Key('lang_row_de')),
+        find.text('All Deepgram Supported Languages'),
         250,
         scrollable: outerScroll,
       );
-      expect(find.text('Other Languages'), findsOneWidget);
-      expect(find.text('Chinese'), findsOneWidget);
-      expect(find.text('Japanese'), findsOneWidget);
-      expect(find.text('English'), findsOneWidget);
-      expect(find.text('Spanish'), findsOneWidget);
-      expect(find.text('German'), findsOneWidget);
+      expect(find.text('All Deepgram Supported Languages'), findsOneWidget);
+      expect(find.text('English'), findsAtLeastNWidgets(1));
+      expect(find.text('Chinese (Mandarin, Simplified)'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('lang_row_en')));
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('lang_row_es')),
+        200,
+        scrollable: outerScroll,
+      );
+      await tester.ensureVisible(find.byKey(const Key('lang_row_es')));
       await tester.pumpAndSettle();
-      expect(api.patchBodies.last['preferredLanguageHints'], ['ta', 'en']);
+      expect(find.text('Spanish'), findsOneWidget);
+
+      // Toggle Spanish in addition to default English + Tamil
+      await tester.tap(find.byKey(const Key('lang_row_es')));
+      await tester.pumpAndSettle();
+      expect(api.patchBodies.last['preferredLanguageHints'], ['en', 'ta', 'es']);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('lang_row_de')),
+        200,
+        scrollable: outerScroll,
+      );
+      expect(find.text('German'), findsOneWidget);
 
       // Test live search filtering
       await tester.scrollUntilVisible(

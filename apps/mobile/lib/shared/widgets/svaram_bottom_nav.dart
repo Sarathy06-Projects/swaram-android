@@ -61,13 +61,14 @@ class SvaramBottomNav extends StatelessWidget {
                 children: SvaramNavTab.values.map((tab) {
                   final active = tab == currentTab;
                   return Expanded(
+                    flex: active ? 3 : 2,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: active ? null : () => context.go(tab.route),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+                          horizontal: 8,
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
@@ -88,7 +89,9 @@ class SvaramBottomNav extends StatelessWidget {
                               Flexible(
                                 child: Text(
                                   tab.label,
-                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.fade,
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 12,

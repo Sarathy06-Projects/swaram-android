@@ -43,6 +43,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authControllerProvider);
     ref.listen<AuthState>(authControllerProvider, (_, next) {
       _navigateIfReady(next);
     });
@@ -52,6 +53,15 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
+
+    final statusLabel = switch (auth.status) {
+      AuthStatus.initializing =>
+        auth.statusMessage ?? 'Restoring encrypted session...',
+      AuthStatus.authenticating =>
+        auth.statusMessage ?? 'Verifying your account...',
+      AuthStatus.authenticated || AuthStatus.testing => 'Opening your workspace...',
+      AuthStatus.unauthenticated => 'Ready to get started',
+    };
 
     return Scaffold(
       body: Container(
@@ -110,13 +120,32 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               ),
               const Spacer(),
               Padding(
-                padding: const EdgeInsets.only(bottom: 28),
-                child: Text(
-                  'Voice-to-text, anywhere',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: textSecondary,
-                  ),
+                padding: const EdgeInsets.fromLTRB(48, 0, 48, 32),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      width: 148,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          minHeight: 4,
+                          backgroundColor:
+                              SvaramTheme.primaryPurple.withValues(alpha: 0.14),
+                          color: SvaramTheme.primaryPurple,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      statusLabel,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

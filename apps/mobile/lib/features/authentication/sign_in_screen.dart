@@ -4,26 +4,110 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/svaram_theme.dart';
+import '../../shared/widgets/svaram_loaders.dart';
 import '../languages/languages_controller.dart';
 import '../permissions/permission_controller.dart';
 import '../usage/usage_controller.dart';
 import 'auth_controller.dart';
 
-class SignInScreen extends ConsumerWidget {
+class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
-  Future<void> _onAuthenticated(BuildContext context, WidgetRef ref) async {
-    ref.invalidate(usageSummaryProvider);
-    ref.invalidate(transcriptHistoryProvider);
-    await ref.read(languagePreferencesProvider.notifier).loadFromServer();
-    await ref.read(permissionControllerProvider.notifier).refresh();
-    if (!context.mounted) return;
-    final perms = ref.read(permissionControllerProvider).snapshot;
-    context.go(perms.allCompleted ? '/home' : '/permissions');
+  @override
+  ConsumerState<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends ConsumerState<SignInScreen> {
+  bool _preparingWorkspace = false;
+
+  Future<void> _onAuthenticated() async {
+    setState(() => _preparingWorkspace = true);
+    try {
+      ref.invalidate(usageSummaryProvider);
+      ref.invalidate(transcriptHistoryProvider);
+      await ref.read(languagePreferencesProvider.notifier).loadFromServer();
+      await ref.read(permissionControllerProvider.notifier).refresh();
+      if (!mounted) return;
+      final perms = ref.read(permissionControllerProvider).snapshot;
+      context.go(perms.allCompleted ? '/home' : '/permissions');
+    } finally {
+      if (mounted) {
+        setState(() => _preparingWorkspace = false);
+      }
+    }
+  }
+
+  List<SvaramLoaderStep> _buildAuthSteps(AuthState auth) {
+    final stage = _preparingWorkspace ? AuthLoadingStage.none : auth.loadingStage;
+
+    if (_preparingWorkspace) {
+      return const [
+        SvaramLoaderStep(
+          title: 'Google account',
+          subtitle: 'Account selected cleanly',
+          status: SvaramStepStatus.completed,
+        ),
+        SvaramLoaderStep(
+          title: 'Verifying session',
+          subtitle: 'Security handshake verified',
+          status: SvaramStepStatus.completed,
+        ),
+        SvaramLoaderStep(
+          title: 'Loading workspace',
+          subtitle: 'Fetching usage quota, language prefs & permissions...',
+          status: SvaramStepStatus.active,
+        ),
+      ];
+    }
+
+    final googleDone = stage == AuthLoadingStage.verifyingBackend ||
+        stage == AuthLoadingStage.persistingSession;
+
+    return [
+      SvaramLoaderStep(
+        title: 'Google account',
+        subtitle: googleDone
+            ? 'Google credentials received'
+            : 'Choose your Google account in the prompt...',
+        status: googleDone ? SvaramStepStatus.completed : SvaramStepStatus.active,
+      ),
+      SvaramLoaderStep(
+        title: 'Verifying session',
+        subtitle: stage == AuthLoadingStage.persistingSession
+            ? 'Svaram session verified'
+            : (stage == AuthLoadingStage.verifyingBackend
+                ? 'Validating Google identity & issuing secure token...'
+                : 'Waiting for Google sign-in'),
+        status: stage == AuthLoadingStage.persistingSession
+            ? SvaramStepStatus.completed
+            : (stage == AuthLoadingStage.verifyingBackend
+                ? SvaramStepStatus.active
+                : SvaramStepStatus.pending),
+      ),
+      SvaramLoaderStep(
+        title: 'Loading workspace',
+        subtitle: stage == AuthLoadingStage.persistingSession
+            ? 'Securing encrypted session on your phone...'
+            : 'Syncs quota, language prefs & setup status',
+        status: stage == AuthLoadingStage.persistingSession
+            ? SvaramStepStatus.active
+            : SvaramStepStatus.pending,
+      ),
+    ];
+  }
+
+  String _buttonLabel(AuthState auth) {
+    if (_preparingWorkspace) return 'Preparing your workspace...';
+    return switch (auth.loadingStage) {
+      AuthLoadingStage.googleAccountPicker => 'Connecting to Google...',
+      AuthLoadingStage.verifyingBackend => 'Verifying account...',
+      AuthLoadingStage.persistingSession => 'Securing session...',
+      _ => 'Signing in...',
+    };
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary =
@@ -31,7 +115,8 @@ class SignInScreen extends ConsumerWidget {
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
-    final isLoading = auth.status == AuthStatus.authenticating;
+    final isLoading =
+        auth.status == AuthStatus.authenticating || _preparingWorkspace;
 
     return Scaffold(
       body: Container(
@@ -45,14 +130,20 @@ class SignInScreen extends ConsumerWidget {
           ),
         ),
         child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  children: [
-                    const Spacer(),
+          child: LayoutBuilder(
+            builder: (context, viewport) => SingleChildScrollView(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 520,
+                    minHeight: viewport.maxHeight,
+                  ),
+                  child: IntrinsicHeight(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        children: [
+                          const Spacer(),
                     Container(
                       width: 68,
                       height: 68,
@@ -94,7 +185,13 @@ class SignInScreen extends ConsumerWidget {
                         color: textSecondary,
                       ),
                     ),
-                    if (auth.errorMessage != null) ...[
+                    if (isLoading) ...[
+                      const SizedBox(height: 22),
+                      SvaramStepLoaderCard(
+                        key: const Key('signin_step_loader'),
+                        steps: _buildAuthSteps(auth),
+                      ),
+                    ] else if (auth.errorMessage != null) ...[
                       const SizedBox(height: 20),
                       Container(
                         width: double.infinity,
@@ -121,18 +218,25 @@ class SignInScreen extends ConsumerWidget {
                               final ok = await ref
                                   .read(authControllerProvider.notifier)
                                   .signInWithGoogle();
-                              if (ok && context.mounted) {
-                                await _onAuthenticated(context, ref);
+                              if (ok && mounted) {
+                                await _onAuthenticated();
                               }
                             },
                       child: isLoading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.2,
-                                color: Colors.white,
-                              ),
+                          ? Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Text(_buttonLabel(auth)),
+                              ],
                             )
                           : Row(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -170,8 +274,8 @@ class SignInScreen extends ConsumerWidget {
                                 final ok = await ref
                                     .read(authControllerProvider.notifier)
                                     .enterTestingSession();
-                                if (ok && context.mounted) {
-                                  await _onAuthenticated(context, ref);
+                                if (ok && mounted) {
+                                  await _onAuthenticated();
                                 }
                               },
                         child: Text(
@@ -192,6 +296,9 @@ class SignInScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+            ),
+          ),
+        ),
             ),
           ),
         ),

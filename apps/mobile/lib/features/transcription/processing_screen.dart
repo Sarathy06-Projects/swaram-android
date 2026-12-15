@@ -1,14 +1,78 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/constants/languages.dart';
 import '../../core/theme/svaram_theme.dart';
+import '../../shared/widgets/svaram_loaders.dart';
 import '../recording/dictation_controller.dart';
 
 class ProcessingScreen extends ConsumerWidget {
   const ProcessingScreen({super.key});
 
+  String _headlineForStep(DictationProcessingStep step) {
+    return switch (step) {
+      DictationProcessingStep.preparingAudio => 'Finalizing your audio.',
+      DictationProcessingStep.authorizing => 'Checking quota & token.',
+      DictationProcessingStep.transcribing => 'Recognizing speech.',
+      DictationProcessingStep.formatting => 'Formatting & inserting text.',
+    };
+  }
+
+  List<SvaramLoaderStep> _buildSteps(
+    DictationProcessingStep currentStep,
+    String languageLabel,
+    int durationSeconds,
+  ) {
+    final activeIdx = currentStep.index;
+
+    SvaramStepStatus statusFor(int index) {
+      if (index < activeIdx) return SvaramStepStatus.completed;
+      if (index == activeIdx) return SvaramStepStatus.active;
+      return SvaramStepStatus.pending;
+    }
+
+    final durationText = durationSeconds > 0 ? '${durationSeconds}s WAV' : 'WAV ready';
+
+    return [
+      SvaramLoaderStep(
+        title: 'Preparing voice audio',
+        subtitle: activeIdx > 0
+            ? 'Noise-filtered $durationText captured cleanly'
+            : 'Applying noise suppression & finalizing WAV frames...',
+        status: statusFor(0),
+      ),
+      SvaramLoaderStep(
+        title: 'Authorizing Nova-3 session',
+        subtitle: activeIdx > 1
+            ? 'Quota verified & short-lived token ready'
+            : (activeIdx == 1
+                ? 'Checking remaining minutes & obtaining Deepgram token...'
+                : 'Verifies remaining monthly allowance'),
+        status: statusFor(1),
+      ),
+      SvaramLoaderStep(
+        title: 'Transcribing voice ($languageLabel)',
+        subtitle: activeIdx > 2
+            ? 'Speech decoded with Deepgram Nova-3'
+            : (activeIdx == 2
+                ? 'Streaming $durationText to Deepgram Nova-3...'
+                : 'Uses Nova-3 multilingual & custom vocabulary'),
+        status: statusFor(2),
+      ),
+      SvaramLoaderStep(
+        title: 'Formatting & saving',
+        subtitle: activeIdx == 3
+            ? 'Applying script style, numerals & saving transcript...'
+            : 'Formats script style & records usage',
+        status: statusFor(3),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final dictation = ref.watch(dictationControllerProvider);
+
     ref.listen<DictationState>(dictationControllerProvider, (previous, next) {
       if (previous?.phase == next.phase) return;
       if (next.phase == DictationPhase.completed ||
@@ -28,6 +92,20 @@ class ProcessingScreen extends ConsumerWidget {
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
+    final step = dictation.processingStep;
+    final stepNumber = step.index + 1;
+    final durationSec = ((dictation.durationMs + 999) ~/ 1000).clamp(0, 300);
+    final sessionLang = dictation.sessionLanguage;
+    final languageLabel = sessionLang == null
+        ? 'Automatic'
+        : formatCompactLanguageBadge(
+            recognitionMode: sessionLang.recognitionMode,
+            preferredLanguage: sessionLang.preferredLanguage,
+            writingStyle: sessionLang.writingStyle,
+            perLanguageWritingPreferences:
+                sessionLang.perLanguageWritingPreferences,
+          );
+
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
@@ -41,10 +119,10 @@ class ProcessingScreen extends ConsumerWidget {
         ),
         child: SafeArea(
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -55,6 +133,14 @@ class ProcessingScreen extends ConsumerWidget {
                         color: cardColor,
                         borderRadius: BorderRadius.circular(22),
                         border: Border.all(color: borderColor),
+                        boxShadow: [
+                          BoxShadow(
+                            color:
+                                SvaramTheme.primaryPurple.withValues(alpha: 0.12),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
                       ),
                       child: const Center(
                         child: SizedBox(
@@ -67,12 +153,31 @@ class ProcessingScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: SvaramTheme.primaryPurple.withValues(alpha: 0.11),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Text(
+                        'Step $stepNumber of 4 · $languageLabel',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: SvaramTheme.primaryPurple,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     Text(
-                      'Turning your\nvoice into text.',
+                      _headlineForStep(step),
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 28,
+                        fontSize: 26,
                         fontWeight: FontWeight.w700,
                         height: 1.18,
                         color: textPrimary,
@@ -81,43 +186,23 @@ class ProcessingScreen extends ConsumerWidget {
                     const SizedBox(height: 8),
                     Text(
                       'Powered by Deepgram Nova-3 Multilingual',
-                      style: TextStyle(fontSize: 14, color: textSecondary),
+                      style: TextStyle(fontSize: 13.5, color: textSecondary),
                     ),
-                    const SizedBox(height: 32),
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: cardColor,
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: borderColor),
+                    const SizedBox(height: 16),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: stepNumber / 4,
+                        minHeight: 5,
+                        backgroundColor:
+                            SvaramTheme.primaryPurple.withValues(alpha: 0.14),
+                        color: SvaramTheme.primaryPurple,
                       ),
-                      child: Column(
-                        children: [
-                          _StageRow(
-                            label: 'Preparing audio',
-                            status: 'Complete',
-                            color: SvaramTheme.successGreen,
-                            icon: Icons.check_circle_rounded,
-                            textPrimary: textPrimary,
-                          ),
-                          const Divider(height: 22),
-                          _StageRow(
-                            label: 'Recognizing speech',
-                            status: 'In progress',
-                            color: SvaramTheme.primaryPurple,
-                            icon: Icons.graphic_eq_rounded,
-                            textPrimary: textPrimary,
-                          ),
-                          const Divider(height: 22),
-                          _StageRow(
-                            label: 'Finalizing usage & text',
-                            status: 'Waiting',
-                            color: textSecondary,
-                            icon: Icons.hourglass_empty_rounded,
-                            textPrimary: textPrimary,
-                          ),
-                        ],
-                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    SvaramStepLoaderCard(
+                      key: const Key('transcript_stepper_loader'),
+                      steps: _buildSteps(step, languageLabel, durationSec),
                     ),
                   ],
                 ),
@@ -126,50 +211,6 @@ class ProcessingScreen extends ConsumerWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _StageRow extends StatelessWidget {
-  const _StageRow({
-    required this.label,
-    required this.status,
-    required this.color,
-    required this.icon,
-    required this.textPrimary,
-  });
-
-  final String label;
-  final String status;
-  final Color color;
-  final IconData icon;
-  final Color textPrimary;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, color: color, size: 20),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: textPrimary,
-            ),
-          ),
-        ),
-        Text(
-          status,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: color,
-          ),
-        ),
-      ],
     );
   }
 }

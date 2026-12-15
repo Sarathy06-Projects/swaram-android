@@ -5,6 +5,7 @@ import '../../app/providers.dart';
 import '../../core/permissions/permission_state.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
+import '../../shared/widgets/svaram_loaders.dart';
 import '../authentication/auth_controller.dart';
 import '../languages/languages_controller.dart';
 import '../permissions/permission_controller.dart';
@@ -345,6 +346,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
+                  if (usageAsync.isLoading && !usageAsync.hasValue) ...[
+                    const SvaramSyncBanner(
+                      message: 'Syncing your monthly quota and recent stats...',
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   Row(
                     children: [
                       Expanded(

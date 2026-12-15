@@ -20,9 +20,11 @@ import 'package:svaram/features/recording/dictation_controller.dart';
 import 'package:svaram/features/settings/settings_screen.dart';
 import 'package:svaram/features/snippets/snippets_screen.dart';
 import 'package:svaram/features/subscription/billing_controller.dart';
+import 'package:svaram/features/transcription/processing_screen.dart';
 import 'package:svaram/features/usage/usage_controller.dart';
 import 'package:svaram/features/usage/usage_screen.dart';
 import 'package:svaram/shared/widgets/svaram_bottom_nav.dart';
+import 'package:svaram/shared/widgets/svaram_loaders.dart';
 import 'package:svaram/app/providers.dart';
 
 class _FakeNativeBridge extends NativeBridge {
@@ -91,8 +93,13 @@ class _FakeGoogleAccount extends Fake implements GoogleSignInAccount {
 }
 
 class _FakeGoogleSignIn extends Fake implements GoogleSignIn {
+  _FakeGoogleSignIn({this.pendingSignIn});
+
+  final Completer<GoogleSignInAccount?>? pendingSignIn;
+
   @override
-  Future<GoogleSignInAccount?> signIn() async => _FakeGoogleAccount();
+  Future<GoogleSignInAccount?> signIn() =>
+      pendingSignIn != null ? pendingSignIn!.future : Future.value(_FakeGoogleAccount());
 
   @override
   Future<GoogleSignInAccount?> signOut() async => null;
@@ -449,6 +456,10 @@ void main() {
       expect(find.text('Remaining balance'), findsOneWidget);
       expect(find.text('Usage history'), findsNothing);
       expect(find.text('No dictation minutes charged yet this cycle.'), findsNothing);
+      expect(find.text('Say more, type less.'), findsOneWidget);
+      final headline = tester.widget<Text>(find.text('Say more, type less.'));
+      expect(headline.maxLines, 1);
+      expect(headline.softWrap, isFalse);
       expect(find.text('Svaram Pro'), findsOneWidget);
       expect(find.text('Upgrade to Pro'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Restore purchases'), 200);
@@ -581,4 +592,157 @@ void main() {
       expect(container.read(dictationControllerProvider).phase, DictationPhase.idle);
     });
   });
+
+  group('Meaningful Loaders & Transcript Stepper', () {
+    testWidgets('SignInScreen displays real-time 3-step loader while signing in',
+        (tester) async {
+      final completer = Completer<GoogleSignInAccount?>();
+      final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final storage = _InMemorySessionStorage();
+      final router = GoRouter(
+        initialLocation: '/sign-in',
+        routes: [
+          GoRoute(path: '/sign-in', builder: (_, __) => const SignInScreen()),
+          GoRoute(
+            path: '/permissions',
+            builder: (_, __) => const PermissionsScreen(),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+            googleSignInProvider.overrideWithValue(
+              _FakeGoogleSignIn(pendingSignIn: completer),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pump();
+
+      expect(find.byKey(const Key('signin_step_loader')), findsOneWidget);
+      expect(find.text('Connecting to Google...'), findsOneWidget);
+      expect(find.text('Google account'), findsOneWidget);
+      expect(find.text('Verifying session'), findsOneWidget);
+      expect(find.text('Loading workspace'), findsOneWidget);
+
+      completer.complete(_FakeGoogleAccount());
+      await tester.pumpAndSettle();
+      expect(find.byType(PermissionsScreen), findsOneWidget);
+    });
+
+    testWidgets('ProcessingScreen updates stepper loader cleanly across processing steps',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final storage = _InMemorySessionStorage();
+      final controller = _TestDictationController(
+        fakeBridge: fakeBridge,
+        storage: storage,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+            dictationControllerProvider.overrideWith((_) => controller),
+          ],
+          child: const MaterialApp(home: ProcessingScreen()),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('transcript_stepper_loader')), findsOneWidget);
+      expect(find.textContaining('Step 1 of 4'), findsOneWidget);
+      expect(find.text('Finalizing your audio.'), findsOneWidget);
+
+      controller.setTestState(
+        const DictationState(
+          phase: DictationPhase.processing,
+          processingStep: DictationProcessingStep.transcribing,
+          durationMs: 4000,
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('Step 3 of 4'), findsOneWidget);
+      expect(find.text('Recognizing speech.'), findsOneWidget);
+      expect(find.text('Done'), findsNWidgets(2));
+      expect(find.text('In progress'), findsOneWidget);
+      expect(find.text('Waiting'), findsOneWidget);
+    });
+
+    testWidgets('HistoryScreen shows skeleton cards with meaningful loading banner',
+        (tester) async {
+      final pendingHistory = Completer<List<TranscriptItem>>();
+      final storage = _InMemorySessionStorage();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+            usageSummaryProvider.overrideWith(
+              (ref) async => const UsageSummaryModel.freeDefaults(),
+            ),
+            transcriptHistoryProvider.overrideWith((_) => pendingHistory.future),
+          ],
+          child: const MaterialApp(home: HistoryScreen()),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(SvaramSkeletonList), findsOneWidget);
+      expect(find.text('Loading your recent transcripts...'), findsOneWidget);
+
+      pendingHistory.complete(const []);
+      await tester.pumpAndSettle();
+      expect(find.text('No transcriptions yet.'), findsOneWidget);
+    });
+  });
+}
+
+class _TestDictationController extends StateNotifier<DictationState>
+    implements DictationController {
+  _TestDictationController({
+    required NativeBridge fakeBridge,
+    required SecureSessionStorage storage,
+  }) : super(
+          const DictationState(
+            phase: DictationPhase.processing,
+            processingStep: DictationProcessingStep.preparingAudio,
+            durationMs: 3000,
+          ),
+        );
+
+  void setTestState(DictationState next) => state = next;
+
+  @override
+  Future<void> cancelDictation() async {}
+
+  @override
+  Future<void> pauseDictation() async {}
+
+  @override
+  void reset() {}
+
+  @override
+  Future<void> resumeDictation() async {}
+
+  @override
+  Future<void> startDictation() async {}
+
+  @override
+  Future<void> stopDictation() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

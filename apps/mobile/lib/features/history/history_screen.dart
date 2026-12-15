@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/svaram_theme.dart';
+import '../../shared/widgets/svaram_loaders.dart';
 import '../usage/usage_controller.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
@@ -103,7 +104,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             ),
           Expanded(
             child: historyAsync.isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const SvaramSkeletonList(
+                    loadingLabel: 'Loading your recent transcripts...',
+                  )
                 : items.isEmpty
                     ? Center(
                         child: Text(

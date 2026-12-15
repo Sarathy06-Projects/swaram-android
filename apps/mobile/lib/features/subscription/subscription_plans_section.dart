@@ -32,15 +32,20 @@ class SubscriptionPlansSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Say more.\nType less.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.w700,
-            height: 1.15,
-            letterSpacing: -0.6,
-            color: textPrimary,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            'Say more, type less.',
+            maxLines: 1,
+            softWrap: false,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              height: 1.15,
+              letterSpacing: -0.6,
+              color: textPrimary,
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -107,7 +112,23 @@ class SubscriptionPlansSection extends ConsumerWidget {
                     ? null
                     : () =>
                         ref.read(billingControllerProvider.notifier).purchasePro(),
-                child: Text(isPro ? 'Current plan' : 'Upgrade to Pro'),
+                child: billing.isLoading
+                    ? const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
+                          SizedBox(width: 10),
+                          Text('Connecting to Play Store...'),
+                        ],
+                      )
+                    : Text(isPro ? 'Current plan' : 'Upgrade to Pro'),
               ),
             ],
           ),

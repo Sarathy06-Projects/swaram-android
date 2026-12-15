@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
+import '../../shared/widgets/svaram_loaders.dart';
 import '../subscription/subscription_plans_section.dart';
 import 'usage_controller.dart';
 
@@ -53,6 +54,12 @@ class UsageScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
+          if (usageAsync.isLoading && !usageAsync.hasValue) ...[
+            const SvaramSyncBanner(
+              message: 'Syncing monthly balance and plan details...',
+            ),
+            const SizedBox(height: 14),
+          ],
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(

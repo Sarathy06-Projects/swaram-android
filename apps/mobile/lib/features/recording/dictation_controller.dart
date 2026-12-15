@@ -23,11 +23,19 @@ enum DictationPhase {
   error,
 }
 
+enum DictationProcessingStep {
+  preparingAudio,
+  authorizing,
+  transcribing,
+  formatting,
+}
+
 const int kWaveformBarCount = 24;
 
 class DictationState {
   const DictationState({
     required this.phase,
+    this.processingStep = DictationProcessingStep.preparingAudio,
     this.durationMs = 0,
     this.maxDurationSeconds = 120,
     this.amplitude = 0.0,
@@ -49,6 +57,7 @@ class DictationState {
   const DictationState.idle() : this(phase: DictationPhase.idle);
 
   final DictationPhase phase;
+  final DictationProcessingStep processingStep;
   final int durationMs;
   final int maxDurationSeconds;
   final double amplitude;
@@ -64,6 +73,7 @@ class DictationState {
 
   DictationState copyWith({
     DictationPhase? phase,
+    DictationProcessingStep? processingStep,
     int? durationMs,
     int? maxDurationSeconds,
     double? amplitude,
@@ -79,6 +89,7 @@ class DictationState {
   }) {
     return DictationState(
       phase: phase ?? this.phase,
+      processingStep: processingStep ?? this.processingStep,
       durationMs: durationMs ?? this.durationMs,
       maxDurationSeconds: maxDurationSeconds ?? this.maxDurationSeconds,
       amplitude: amplitude ?? this.amplitude,
@@ -176,8 +187,10 @@ class DictationController extends StateNotifier<DictationState> {
         final ms = (event['durationMs'] as num?)?.toInt() ?? state.durationMs;
         state = DictationState(
           phase: DictationPhase.processing,
+          processingStep: DictationProcessingStep.transcribing,
           durationMs: ms,
           maxDurationSeconds: state.maxDurationSeconds,
+          sessionLanguage: _activeSessionSnapshot ?? state.sessionLanguage,
         );
         break;
       case 'stopped':
@@ -362,6 +375,7 @@ class DictationController extends StateNotifier<DictationState> {
 
     state = DictationState(
       phase: DictationPhase.processing,
+      processingStep: DictationProcessingStep.preparingAudio,
       durationMs: durationMs,
       maxDurationSeconds: state.maxDurationSeconds,
       sessionLanguage: sessionSnapshot,
@@ -397,6 +411,10 @@ class DictationController extends StateNotifier<DictationState> {
     final pendingPreAuth = _preAuthFuture;
     _preAuthFuture = null;
     try {
+      state = state.copyWith(
+        phase: DictationPhase.processing,
+        processingStep: DictationProcessingStep.authorizing,
+      );
       final estimatedSec = ((durationMs + 999) ~/ 1000).clamp(1, 300);
       late final Map<String, dynamic> authData;
       if (pendingPreAuth != null) {
@@ -424,11 +442,25 @@ class DictationController extends StateNotifier<DictationState> {
       final uploadUrl = authData['uploadUrl'] as String;
       final accessToken = authData['accessToken'] as String;
 
+      if (mounted) {
+        state = state.copyWith(
+          phase: DictationPhase.processing,
+          processingStep: DictationProcessingStep.transcribing,
+        );
+      }
+
       final dgResult = await _upload.uploadAndTranscribe(
         uploadUrl: uploadUrl,
         accessToken: accessToken,
         filePath: filePath,
       );
+
+      if (mounted) {
+        state = state.copyWith(
+          phase: DictationPhase.processing,
+          processingStep: DictationProcessingStep.formatting,
+        );
+      }
 
       final formattedText = OutputScriptFormatter.format(
         dgResult.transcript,

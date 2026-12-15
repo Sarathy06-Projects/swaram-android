@@ -16,17 +16,40 @@ enum AuthStatus {
   authenticated,
 }
 
+enum AuthLoadingStage {
+  none,
+  restoringSession,
+  googleAccountPicker,
+  verifyingBackend,
+  persistingSession,
+}
+
 class AuthState {
   const AuthState({
     required this.status,
     this.session,
     this.errorMessage,
+    this.loadingStage = AuthLoadingStage.none,
+    this.statusMessage,
   });
 
-  const AuthState.initializing() : this(status: AuthStatus.initializing);
+  const AuthState.initializing([
+    String? message = 'Checking encrypted session...',
+  ]) : this(
+          status: AuthStatus.initializing,
+          loadingStage: AuthLoadingStage.restoringSession,
+          statusMessage: message,
+        );
   const AuthState.unauthenticated([String? error])
       : this(status: AuthStatus.unauthenticated, errorMessage: error);
-  const AuthState.authenticating() : this(status: AuthStatus.authenticating);
+  const AuthState.authenticating([
+    AuthLoadingStage stage = AuthLoadingStage.googleAccountPicker,
+    String? message = 'Connecting to Google...',
+  ]) : this(
+          status: AuthStatus.authenticating,
+          loadingStage: stage,
+          statusMessage: message,
+        );
   const AuthState.testing() : this(status: AuthStatus.testing);
   const AuthState.authenticated(StoredSession session)
       : this(status: AuthStatus.authenticated, session: session);
@@ -34,6 +57,8 @@ class AuthState {
   final AuthStatus status;
   final StoredSession? session;
   final String? errorMessage;
+  final AuthLoadingStage loadingStage;
+  final String? statusMessage;
 
   bool get isAuthenticated =>
       (status == AuthStatus.authenticated && session != null) ||
@@ -69,6 +94,7 @@ class AuthController extends StateNotifier<AuthState> {
   final GoogleSignIn _googleSignIn;
 
   Future<void> restoreSession() async {
+    state = const AuthState.initializing('Checking encrypted session...');
     try {
       final existing = await _storage.readSession();
       if (!mounted) return;
@@ -88,6 +114,7 @@ class AuthController extends StateNotifier<AuthState> {
         return;
       }
 
+      state = const AuthState.initializing('Syncing secure credentials...');
       await _bridge.syncNativeState(
         apiBaseUrl: AppConfig.apiBaseUrl,
         sessionToken: existing.token,
@@ -103,9 +130,16 @@ class AuthController extends StateNotifier<AuthState> {
   /// Debug/local development convenience login calling POST /api/auth/dev-session
   /// (returns 403 in production). Never called automatically in production flows.
   Future<bool> enterTestingSession() async {
-    state = const AuthState.authenticating();
+    state = const AuthState.authenticating(
+      AuthLoadingStage.verifyingBackend,
+      'Creating local dev session...',
+    );
     try {
       final response = await _apiClient.post('/api/auth/dev-session');
+      state = const AuthState.authenticating(
+        AuthLoadingStage.persistingSession,
+        'Saving session on device...',
+      );
       final session = await _persistSessionResponse(response);
       state = AuthState.authenticated(session);
       return true;
@@ -123,7 +157,10 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<bool> signInWithGoogle() async {
-    state = const AuthState.authenticating();
+    state = const AuthState.authenticating(
+      AuthLoadingStage.googleAccountPicker,
+      'Waiting for Google account selection...',
+    );
     try {
       final account = await _googleSignIn.signIn();
       if (account == null) {
@@ -131,6 +168,10 @@ class AuthController extends StateNotifier<AuthState> {
         return false;
       }
 
+      state = const AuthState.authenticating(
+        AuthLoadingStage.verifyingBackend,
+        'Verifying Google identity with Svaram...',
+      );
       final auth = await account.authentication;
       final idToken = auth.idToken;
       final accessToken = auth.accessToken;
@@ -152,6 +193,10 @@ class AuthController extends StateNotifier<AuthState> {
         },
       );
 
+      state = const AuthState.authenticating(
+        AuthLoadingStage.persistingSession,
+        'Securing encrypted session on your phone...',
+      );
       final session = await _persistSessionResponse(response);
       state = AuthState.authenticated(session);
       return true;

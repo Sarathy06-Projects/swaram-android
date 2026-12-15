@@ -47,7 +47,12 @@ export function getCalendarMonthBounds(now = new Date()): {
   return { periodStart, periodEnd };
 }
 
+let defaultProductsEnsured = false;
+
 export async function ensureDefaultProducts(db: AnyDb): Promise<void> {
+  if (defaultProductsEnsured) {
+    return;
+  }
   const config = getPlanConfig();
   await db
     .insert(subscriptionProducts)
@@ -68,6 +73,7 @@ export async function ensureDefaultProducts(db: AnyDb): Promise<void> {
       },
     ])
     .onConflictDoNothing({ target: subscriptionProducts.productId });
+  defaultProductsEnsured = true;
 }
 
 export async function getActiveEntitlement(db: DatabaseClient, userId: string) {
@@ -123,22 +129,24 @@ export async function getOrCreateCurrentUsagePeriod(
   userId: string,
 ) {
   await ensureDefaultProducts(db);
-  const entitlement = await getActiveEntitlement(db, userId);
   const now = new Date();
+  const [entitlement, existingRows] = await Promise.all([
+    getActiveEntitlement(db, userId),
+    db
+      .select()
+      .from(usagePeriods)
+      .where(
+        and(
+          eq(usagePeriods.userId, userId),
+          lte(usagePeriods.periodStart, now),
+          gt(usagePeriods.periodEnd, now),
+        ),
+      )
+      .orderBy(desc(usagePeriods.periodEnd))
+      .limit(1),
+  ]);
   const allocatedSeconds = entitlement.monthlyMinutes * 60;
-
-  const [existing] = await db
-    .select()
-    .from(usagePeriods)
-    .where(
-      and(
-        eq(usagePeriods.userId, userId),
-        lte(usagePeriods.periodStart, now),
-        gt(usagePeriods.periodEnd, now),
-      ),
-    )
-    .orderBy(desc(usagePeriods.periodEnd))
-    .limit(1);
+  const existing = existingRows[0];
 
   if (existing) {
     if (existing.allocatedSeconds < allocatedSeconds) {

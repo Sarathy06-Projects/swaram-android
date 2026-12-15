@@ -9,6 +9,19 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+
+data class NativeAuthGrant(
+    val ok: Boolean,
+    val baseUrl: String = "",
+    val sessionToken: String = "",
+    val jobId: String = "",
+    val uploadUrl: String = "",
+    val accessToken: String = "",
+    val errorCode: String? = null,
+    val errorMessage: String? = null,
+)
 
 data class NativeTranscriptionOutcome(
     val ok: Boolean,
@@ -22,16 +35,95 @@ data class NativeTranscriptionOutcome(
 
 /**
  * Executes Svaram's backend-authorized Deepgram Nova-3 prerecorded pipeline directly
- * from native Android services (floating bubble / Svaram Keyboard) using the locked
- * session SpeechConfigSnapshot, formatting output script before insertion.
+ * from native Android services (floating bubble / Svaram Keyboard):
+ * - Supports pre-authorizing while recording is active so post-stop latency approaches 0ms
+ *   for backend authorization and warms TLS sockets.
+ * - Invokes [onTranscriptReady] immediately after Deepgram returns & transliteration formats,
+ *   while final billing/history persistence runs right behind it before service exit.
  */
 object NativeTranscriptionClient {
+
+    fun preAuthorize(
+        context: Context,
+        sessionConfig: SpeechConfigSnapshot,
+        estimatedSec: Int = 120,
+    ): NativeAuthGrant {
+        val baseUrl = NativeSessionStore.getApiBaseUrl(context)
+        val sessionToken = NativeSessionStore.getSessionToken(context)
+        if (sessionToken.isNullOrBlank()) {
+            return NativeAuthGrant(
+                ok = false,
+                errorCode = "AUTH_REQUIRED",
+                errorMessage = "Sign in to Svaram first to enable transcription.",
+            )
+        }
+
+        val authPayload = JSONObject().apply {
+            put("recognitionMode", sessionConfig.recognitionMode)
+            if (sessionConfig.preferredLanguage != null) {
+                put("preferredLanguage", sessionConfig.preferredLanguage)
+                put("language", sessionConfig.preferredLanguage)
+            } else {
+                put("language", "multi")
+            }
+            if (sessionConfig.preferredLanguageHints.isNotEmpty()) {
+                put("preferredLanguageHints", JSONArray(sessionConfig.preferredLanguageHints))
+            }
+            put("writingStyle", sessionConfig.writingStyle)
+            put("estimatedDurationSeconds", estimatedSec.coerceIn(1, 300))
+        }
+
+        val authRes = postJson(
+            url = "$baseUrl/api/transcription/authorize",
+            bearerToken = sessionToken,
+            body = authPayload,
+            timeoutMs = 20_000,
+        )
+        if (!authRes.ok) {
+            return NativeAuthGrant(
+                ok = false,
+                baseUrl = baseUrl,
+                sessionToken = sessionToken,
+                errorCode = authRes.errorCode ?: "AUTHORIZE_FAILED",
+                errorMessage = authRes.errorMessage ?: "Unable to authorize transcription.",
+            )
+        }
+
+        val jobId = authRes.json?.optString("jobId").orEmpty()
+        val uploadUrl = authRes.json?.optString("uploadUrl").orEmpty()
+        val dgAccessToken = authRes.json?.optString("accessToken").orEmpty()
+        if (jobId.isEmpty() || uploadUrl.isEmpty() || dgAccessToken.isEmpty()) {
+            return NativeAuthGrant(
+                ok = false,
+                baseUrl = baseUrl,
+                sessionToken = sessionToken,
+                errorCode = "INVALID_AUTH_RESPONSE",
+                errorMessage = "Backend authorization payload was incomplete.",
+            )
+        }
+
+        return NativeAuthGrant(
+            ok = true,
+            baseUrl = baseUrl,
+            sessionToken = sessionToken,
+            jobId = jobId,
+            uploadUrl = uploadUrl,
+            accessToken = dgAccessToken,
+        )
+    }
+
+    fun abandonAuthorizedJob(grant: NativeAuthGrant?, reasonCode: String = "CANCELLED") {
+        if (grant == null || !grant.ok || grant.jobId.isEmpty()) return
+        reportFailure(grant.baseUrl, grant.sessionToken, grant.jobId, reasonCode)
+    }
 
     fun transcribeWavFile(
         context: Context,
         filePath: String,
         durationMs: Long,
         sessionConfig: SpeechConfigSnapshot = NativeSessionStore.getSpeechPreferencesSnapshot(context),
+        preAuthFuture: Future<NativeAuthGrant>? = null,
+        onTranscriptReady: ((transcriptText: String, detectedLanguage: String?, detectedLanguages: List<String>) -> Unit)? = null,
     ): NativeTranscriptionOutcome {
         val file = File(filePath)
         try {
@@ -43,71 +135,42 @@ object NativeTranscriptionClient {
                 )
             }
 
-            val baseUrl = NativeSessionStore.getApiBaseUrl(context)
-            val sessionToken = NativeSessionStore.getSessionToken(context)
-            if (sessionToken.isNullOrBlank()) {
-                return NativeTranscriptionOutcome(
-                    ok = false,
-                    errorCode = "AUTH_REQUIRED",
-                    errorMessage = "Sign in to Svaram first to enable transcription.",
-                )
-            }
-
             val estimatedSec = ((durationMs + 999L) / 1000L).toInt().coerceIn(1, 300)
 
-            // 1. Authorize job with session Speech & Language settings
-            val authPayload = JSONObject().apply {
-                put("recognitionMode", sessionConfig.recognitionMode)
-                if (sessionConfig.preferredLanguage != null) {
-                    put("preferredLanguage", sessionConfig.preferredLanguage)
-                    put("language", sessionConfig.preferredLanguage)
-                } else {
-                    put("language", "multi")
-                }
-                if (sessionConfig.preferredLanguageHints.isNotEmpty()) {
-                    put("preferredLanguageHints", JSONArray(sessionConfig.preferredLanguageHints))
-                }
-                put("writingStyle", sessionConfig.writingStyle)
-                put("estimatedDurationSeconds", estimatedSec)
-            }
+            // 1. Reuse in-flight pre-authorization when available (typically 0ms wait after Stop)
+            val grant = try {
+                preAuthFuture?.get(22_000, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                null
+            } ?: preAuthorize(context, sessionConfig, estimatedSec)
 
-            val authRes = postJson(
-                url = "$baseUrl/api/transcription/authorize",
-                bearerToken = sessionToken,
-                body = authPayload,
-                timeoutMs = 20_000,
-            )
-            if (!authRes.ok) {
+            if (!grant.ok) {
                 return NativeTranscriptionOutcome(
                     ok = false,
-                    errorCode = authRes.errorCode ?: "AUTHORIZE_FAILED",
-                    errorMessage = authRes.errorMessage ?: "Unable to authorize transcription.",
+                    errorCode = grant.errorCode ?: "AUTHORIZE_FAILED",
+                    errorMessage = grant.errorMessage ?: "Unable to authorize transcription.",
                 )
             }
 
-            val jobId = authRes.json?.optString("jobId").orEmpty()
-            val uploadUrl = authRes.json?.optString("uploadUrl").orEmpty()
-            val dgAccessToken = authRes.json?.optString("accessToken").orEmpty()
-            if (jobId.isEmpty() || uploadUrl.isEmpty() || dgAccessToken.isEmpty()) {
-                return NativeTranscriptionOutcome(
-                    ok = false,
-                    errorCode = "INVALID_AUTH_RESPONSE",
-                    errorMessage = "Backend authorization payload was incomplete.",
-                )
-            }
-
-            // 2. Upload WAV directly to Deepgram /v1/listen
+            // 2. Read & upload WAV directly to Deepgram /v1/listen
             val wavBytes = file.readBytes()
+            file.delete()
+
             val dgRes = postBinary(
-                url = uploadUrl,
-                bearerToken = dgAccessToken,
+                url = grant.uploadUrl,
+                bearerToken = grant.accessToken,
                 contentType = "audio/wav",
                 bytes = wavBytes,
                 timeoutMs = 60_000,
             )
 
             if (!dgRes.ok || dgRes.json == null) {
-                reportFailure(baseUrl, sessionToken, jobId, dgRes.errorCode ?: "DEEPGRAM_FAILED")
+                reportFailure(
+                    grant.baseUrl,
+                    grant.sessionToken,
+                    grant.jobId,
+                    dgRes.errorCode ?: "DEEPGRAM_FAILED",
+                )
                 return NativeTranscriptionOutcome(
                     ok = false,
                     errorCode = dgRes.errorCode ?: "DEEPGRAM_FAILED",
@@ -134,12 +197,15 @@ object NativeTranscriptionClient {
                 null
             }
 
-            // 3. Apply Output Script Transformation (Native / Romanized) cleanly before completion & commit
+            // 3. Apply deterministic Output Script formatting (Native / Romanized)
             val formattedTranscript = OutputScriptFormatter.format(rawTranscript, sessionConfig)
+
+            // Deliver text to UI/input field immediately before backend ledger round-trip
+            onTranscriptReady?.invoke(formattedTranscript, detectedLang, detectedLanguages)
 
             // 4. Complete job & bill atomically on backend
             val completePayload = JSONObject().apply {
-                put("jobId", jobId)
+                put("jobId", grant.jobId)
                 put("status", "completed")
                 put("transcriptText", formattedTranscript)
                 if (detectedLang != null) put("detectedLanguage", detectedLang)
@@ -149,8 +215,8 @@ object NativeTranscriptionClient {
             }
 
             val completeRes = postJson(
-                url = "$baseUrl/api/transcription/complete",
-                bearerToken = sessionToken,
+                url = "${grant.baseUrl}/api/transcription/complete",
+                bearerToken = grant.sessionToken,
                 body = completePayload,
                 timeoutMs = 20_000,
             )
@@ -216,6 +282,7 @@ object NativeTranscriptionClient {
         jobId: String,
         errorCode: String,
     ) {
+        if (baseUrl.isBlank() || sessionToken.isBlank() || jobId.isBlank()) return
         try {
             postJson(
                 url = "$baseUrl/api/transcription/complete",
@@ -267,11 +334,13 @@ object NativeTranscriptionClient {
                 setRequestProperty("Authorization", "Bearer $bearerToken")
                 setRequestProperty("Content-Type", contentType)
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("Connection", "keep-alive")
             }
             conn.outputStream.use { it.write(bytes) }
 
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+            // Fully reading and closing the stream allows Android's keep-alive pool to reuse TLS sockets.
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             val parsed = if (text.isNotEmpty()) {
                 try {
@@ -296,13 +365,12 @@ object NativeTranscriptionClient {
                 HttpJsonResult(ok = false, errorCode = errCode, errorMessage = errMsg)
             }
         } catch (e: Exception) {
+            conn?.disconnect()
             HttpJsonResult(
                 ok = false,
                 errorCode = "NETWORK_ERROR",
                 errorMessage = "Network error reaching server: ${e.message ?: "connection failed"}",
             )
-        } finally {
-            conn?.disconnect()
         }
     }
 }

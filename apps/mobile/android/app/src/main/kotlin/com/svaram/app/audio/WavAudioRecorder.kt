@@ -200,7 +200,7 @@ class WavAudioRecorder(
         }
 
         try {
-            workerThread?.join(1500)
+            workerThread?.join(500)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
@@ -240,7 +240,6 @@ class WavAudioRecorder(
                         break
                     }
                 }
-                fos.fd.sync()
             }
         } catch (_: Exception) {
             if (isRecording.get() && !isCancelled.get()) {

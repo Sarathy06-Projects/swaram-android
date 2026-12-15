@@ -26,11 +26,14 @@ import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.RecordingEventBus
 import com.svaram.app.ime.SvaramInputMethodService
 import com.svaram.app.language.SpeechConfigSnapshot
+import com.svaram.app.network.NativeAuthGrant
 import com.svaram.app.network.NativeTranscriptionClient
 import com.svaram.app.overlay.SvaramOverlayService
 import java.io.File
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Foreground service with FOREGROUND_SERVICE_TYPE_MICROPHONE for explicit, user-initiated dictation.
@@ -67,7 +70,7 @@ class SvaramRecordingService : Service() {
 
     private val recorder = WavAudioRecorder()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val workerExecutor = Executors.newSingleThreadExecutor()
+    private val workerExecutor = Executors.newFixedThreadPool(2)
 
     private var activeSource: String = SOURCE_APP
     private var audioManager: AudioManager? = null
@@ -75,6 +78,7 @@ class SvaramRecordingService : Service() {
     private var maxDurationSeconds: Int = 120
     private var isTranscribingNative = false
     private var activeSessionConfig = SpeechConfigSnapshot()
+    private var preAuthFuture: Future<NativeAuthGrant>? = null
 
     private val durationTicker = object : Runnable {
         override fun run() {
@@ -230,6 +234,18 @@ class SvaramRecordingService : Service() {
         )
 
         if (recorder.active()) {
+            val willUseFlutter = source == SOURCE_APP && RecordingEventBus.hasActiveListener()
+            preAuthFuture = if (!willUseFlutter) {
+                workerExecutor.submit<NativeAuthGrant> {
+                    NativeTranscriptionClient.preAuthorize(
+                        context = applicationContext,
+                        sessionConfig = activeSessionConfig,
+                        estimatedSec = maxDurationSeconds,
+                    )
+                }
+            } else {
+                null
+            }
             RecordingEventBus.emit(
                 "started",
                 mapOf(
@@ -270,9 +286,28 @@ class SvaramRecordingService : Service() {
         }
     }
 
+    private fun cancelPreAuth(reasonCode: String = "CANCELLED") {
+        val pending = preAuthFuture
+        preAuthFuture = null
+        if (pending != null) {
+            workerExecutor.execute {
+                try {
+                    if (pending.isDone) {
+                        NativeTranscriptionClient.abandonAuthorizedJob(pending.get(), reasonCode)
+                    } else {
+                        pending.cancel(true)
+                    }
+                } catch (_: Exception) {
+                    // Best-effort cleanup
+                }
+            }
+        }
+    }
+
     private fun handleCancel() {
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
+        cancelPreAuth("CANCELLED")
         recorder.cancel()
         isTranscribingNative = false
         RecordingEventBus.emit("cancelled")
@@ -285,8 +320,12 @@ class SvaramRecordingService : Service() {
     private fun handleStop() {
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
+        val sessionPreAuth = preAuthFuture
+        preAuthFuture = null
         val result = recorder.stop()
         if (result == null) {
+            preAuthFuture = sessionPreAuth
+            cancelPreAuth("CANCELLED")
             RecordingEventBus.emit("idle")
             notifyListeners(ServiceStatus(phase = Phase.IDLE, source = activeSource))
             updateOverlayIfActive(Phase.IDLE, 0L)
@@ -296,6 +335,8 @@ class SvaramRecordingService : Service() {
         }
 
         if (result.dataBytes <= 0L) {
+            preAuthFuture = sessionPreAuth
+            cancelPreAuth("RECORDING_TOO_SHORT")
             File(result.filePath).delete()
             emitError(
                 source = activeSource,
@@ -311,6 +352,8 @@ class SvaramRecordingService : Service() {
             activeSource == SOURCE_APP && RecordingEventBus.hasActiveListener()
 
         if (shouldUseFlutterPipeline) {
+            preAuthFuture = sessionPreAuth
+            cancelPreAuth("HANDOFF_TO_FLUTTER")
             RecordingEventBus.emit(
                 "stopped",
                 mapOf(
@@ -339,20 +382,56 @@ class SvaramRecordingService : Service() {
         )
         updateOverlayIfActive(Phase.PROCESSING, result.durationMs)
 
+        val deliveredEarly = AtomicBoolean(false)
         workerExecutor.execute {
             val outcome = NativeTranscriptionClient.transcribeWavFile(
                 context = applicationContext,
                 filePath = result.filePath,
                 durationMs = result.durationMs,
                 sessionConfig = activeSessionConfig,
+                preAuthFuture = sessionPreAuth,
+                onTranscriptReady = { text, detectedLang, _ ->
+                    if (deliveredEarly.compareAndSet(false, true)) {
+                        mainHandler.post {
+                            val commitResult = if (text.isNotEmpty()) {
+                                SvaramInputMethodService.commitFromHost(text)
+                            } else {
+                                SvaramInputMethodService.CommitResult.EMPTY_TEXT
+                            }
+                            if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext)) {
+                                SvaramOverlayService.deliverResult(
+                                    applicationContext,
+                                    text,
+                                    commitResult.name,
+                                    detectedLang,
+                                )
+                            }
+                        }
+                    }
+                },
             )
 
             mainHandler.post {
                 isTranscribingNative = false
                 if (outcome.ok) {
                     val text = outcome.transcriptText
-                    val commitResult = if (text.isNotEmpty()) {
-                        SvaramInputMethodService.commitFromHost(text)
+                    val commitResult = if (!deliveredEarly.get()) {
+                        val cr = if (text.isNotEmpty()) {
+                            SvaramInputMethodService.commitFromHost(text)
+                        } else {
+                            SvaramInputMethodService.CommitResult.EMPTY_TEXT
+                        }
+                        if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext)) {
+                            SvaramOverlayService.deliverResult(
+                                applicationContext,
+                                text,
+                                cr.name,
+                                outcome.detectedLanguage,
+                            )
+                        }
+                        cr
+                    } else if (text.isNotEmpty()) {
+                        SvaramInputMethodService.CommitResult.SUCCESS
                     } else {
                         SvaramInputMethodService.CommitResult.EMPTY_TEXT
                     }
@@ -380,15 +459,7 @@ class SvaramRecordingService : Service() {
                             insertStatus = commitResult.name,
                         ),
                     )
-                    if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext)) {
-                        SvaramOverlayService.deliverResult(
-                            applicationContext,
-                            text,
-                            commitResult.name,
-                            outcome.detectedLanguage,
-                        )
-                    }
-                } else {
+                } else if (!deliveredEarly.get()) {
                     emitError(
                         source = activeSource,
                         code = outcome.errorCode ?: "TRANSCRIPTION_FAILED",

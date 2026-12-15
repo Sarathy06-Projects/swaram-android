@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -137,7 +138,7 @@ class SvaramOverlayService : Service() {
             }
             SvaramRecordingService.Phase.PAUSED.name -> {
                 if (bubbleMode == BubbleMode.PAUSED && timerTextView != null) {
-                    timerTextView?.text = "${formatDuration(durationMs)} · Paused"
+                    timerTextView?.text = "Paused"
                 } else {
                     setMode(BubbleMode.PAUSED)
                 }
@@ -245,7 +246,11 @@ class SvaramOverlayService : Service() {
         }
         bubbleMode = mode
         renderBubbleContent()
-        clampAndUpdateLayout(snapToEdge = mode == BubbleMode.IDLE)
+        val isCompactCircle = mode == BubbleMode.IDLE ||
+            mode == BubbleMode.RECORDING ||
+            mode == BubbleMode.PAUSED ||
+            mode == BubbleMode.PROCESSING
+        clampAndUpdateLayout(snapToEdge = isCompactCircle)
     }
 
     private fun renderBubbleContent() {
@@ -452,137 +457,141 @@ class SvaramOverlayService : Service() {
         return wrapper
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun buildRecordingPillView(isPaused: Boolean): View {
-        val pill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(10), dp(8))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(28).toFloat()
-                setColor(Color.parseColor("#18181B"))
-                setStroke(dp(1), Color.parseColor(if (isPaused) "#F59E0B" else "#E53935"))
-            }
-            elevation = dp(10).toFloat()
-        }
-
-        val dot = View(this).apply {
-            val s = dp(9)
-            layoutParams = LinearLayout.LayoutParams(s, s).apply {
-                marginEnd = dp(8)
-            }
+        val sizePx = dp(56)
+        val wrapper = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(if (isPaused) "#F59E0B" else "#EF4444"))
+                setColor(Color.parseColor(if (isPaused) "#D97706" else "#DC2626"))
+                setStroke(dp(2), Color.parseColor("#E6FFFFFF"))
+            }
+            elevation = dp(10).toFloat()
+            contentDescription = if (isPaused) "Resume or stop recording" else "Stop recording"
+        }
+
+        // Crisp square white stop icon inside the circular bubble (no horizontal expansion)
+        val stopSquare = View(this).apply {
+            val iconSize = dp(18)
+            layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(4).toFloat()
+                setColor(Color.WHITE)
             }
         }
-        statusBadgeDot = dot
-        pill.addView(dot)
+        wrapper.addView(stopSquare)
 
         val timer = TextView(this).apply {
-            text = if (isPaused) "${formatDuration(recordingDurationMs)} · Paused" else formatDuration(recordingDurationMs)
+            text = if (isPaused) "Paused" else formatDuration(recordingDurationMs)
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 9f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setPadding(0, 0, dp(10), 0)
+            setPadding(dp(5), dp(1), dp(5), dp(1))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#E618181B"))
+                setStroke(dp(1), Color.parseColor("#80FFFFFF"))
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            )
         }
         timerTextView = timer
-        pill.addView(timer)
+        wrapper.addView(timer)
 
-        val langBadge = NativeSessionStore.getCompactOverlayLanguageBadge(this)
-        pill.addView(
-            TextView(this).apply {
-                text = langBadge
-                setTextColor(Color.parseColor("#DDD6FE"))
-                textSize = 11f
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(6), dp(2), dp(6), dp(2))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(10).toFloat()
-                    setColor(Color.parseColor("#2E2A4A"))
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    marginEnd = dp(8)
-                }
-            },
-        )
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        var startX = 0
+        var startY = 0
+        var downRawX = 0f
+        var downRawY = 0f
+        var moved = false
 
-        val pauseBtn = makePillButton(
-            label = if (isPaused) "Resume" else "Pause",
-            bgHex = "#2E2E36",
-            textColor = Color.WHITE,
-        ) {
-            performHaptic()
-            if (isPaused) {
-                SvaramRecordingService.resumeRecording(this)
-            } else {
-                SvaramRecordingService.pauseRecording(this)
+        wrapper.setOnTouchListener { v, event ->
+            val params = layoutParams ?: return@setOnTouchListener false
+            val view = rootContainer ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = params.x
+                    startY = params.y
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    moved = false
+                    v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).start()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (!moved && hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
+                        moved = true
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(70).start()
+                    }
+                    if (moved) {
+                        val bounds = getUsableBounds()
+                        val w = view.width.coerceAtLeast(sizePx)
+                        val h = view.height.coerceAtLeast(sizePx)
+                        params.x = (startX + dx.toInt()).coerceIn(
+                            bounds.minX,
+                            (bounds.maxX - w).coerceAtLeast(bounds.minX),
+                        )
+                        params.y = (startY + dy.toInt()).coerceIn(
+                            bounds.minY,
+                            (bounds.maxY - h).coerceAtLeast(bounds.minY),
+                        )
+                        windowManager.updateViewLayout(view, params)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(70).start()
+                    if (moved) {
+                        clampAndUpdateLayout(snapToEdge = true)
+                    } else {
+                        performHaptic()
+                        SvaramRecordingService.stopRecording(this)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(70).start()
+                    if (moved) {
+                        clampAndUpdateLayout(snapToEdge = true)
+                    }
+                    true
+                }
+                else -> false
             }
         }
-        pauseBtnView = pauseBtn
-        pill.addView(pauseBtn)
 
-        val stopBtn = makePillButton(
-            label = "Stop",
-            bgHex = "#6558E8",
-            textColor = Color.WHITE,
-            marginStart = dp(6),
-        ) {
-            performHaptic()
-            SvaramRecordingService.stopRecording(this)
-        }
-        pill.addView(stopBtn)
-
-        val cancelBtn = makePillButton(
-            label = "✕",
-            bgHex = "#3A2226",
-            textColor = Color.parseColor("#FCA5A5"),
-            marginStart = dp(6),
-        ) {
-            performHaptic()
-            SvaramRecordingService.cancelRecording(this)
-        }
-        pill.addView(cancelBtn)
-
-        return pill
+        return wrapper
     }
 
     private fun buildProcessingPillView(): View {
-        val pill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(10), dp(16), dp(10))
+        val sizePx = dp(56)
+        val wrapper = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
             background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(24).toFloat()
+                shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#18181B"))
-                setStroke(dp(1), Color.parseColor("#6558E8"))
+                setStroke(dp(2), Color.parseColor("#6558E8"))
             }
             elevation = dp(10).toFloat()
+            contentDescription = "Transcribing audio"
         }
 
         val spinner = ProgressBar(this).apply {
             isIndeterminate = true
-            val size = dp(18)
-            layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                marginEnd = dp(10)
-            }
+            indeterminateTintList = ColorStateList.valueOf(Color.WHITE)
+            val spinnerSize = dp(26)
+            layoutParams = FrameLayout.LayoutParams(spinnerSize, spinnerSize, Gravity.CENTER)
         }
-        pill.addView(spinner)
-
-        pill.addView(
-            TextView(this).apply {
-                text = "Transcribing…"
-                setTextColor(Color.WHITE)
-                textSize = 13f
-                typeface = Typeface.DEFAULT_BOLD
-            },
-        )
-        return pill
+        wrapper.addView(spinner)
+        return wrapper
     }
 
     private fun buildSuccessPillView(): View {

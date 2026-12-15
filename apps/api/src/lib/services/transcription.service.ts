@@ -40,18 +40,22 @@ export async function authorizeTranscriptionJob(
     estimatedDurationSeconds?: number;
   },
 ) {
-  const { period, entitlement } = await getOrCreateCurrentUsagePeriod(db, userId);
+  const [{ period, entitlement }, prefRows, grant] = await Promise.all([
+    getOrCreateCurrentUsagePeriod(db, userId),
+    db
+      .select()
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, userId))
+      .limit(1),
+    grantDeepgramTemporaryToken(360),
+  ]);
   const remainingSeconds = Math.max(0, period.allocatedSeconds - period.consumedSeconds);
 
   if (remainingSeconds <= 0) {
     throw new InsufficientUsageError(0);
   }
 
-  const [prefs] = await db
-    .select()
-    .from(userPreferences)
-    .where(eq(userPreferences.userId, userId))
-    .limit(1);
+  const [prefs] = prefRows;
 
   const planConfig = getPlanConfig();
   const planRecordingCap =
@@ -92,8 +96,6 @@ export async function authorizeTranscriptionJob(
     preferredLanguageHints: preferredHints,
     autoPunctuation,
   });
-
-  const grant = await grantDeepgramTemporaryToken(120);
 
   const [job] = await db
     .insert(transcriptionJobs)

@@ -54,6 +54,12 @@ class _FakeNativeBridge extends NativeBridge {
       syncedSessionToken = sessionToken;
     }
   }
+
+  @override
+  Future<Map<String, dynamic>?> loadSpeechPreferences() async => null;
+
+  @override
+  Future<void> saveSpeechPreferences(Map<String, dynamic> payload) async {}
 }
 
 class _FakeGoogleAuth extends Fake implements GoogleSignInAuthentication {
@@ -421,10 +427,12 @@ void main() {
     test('native amplitude and pause/resume events transition without flickering phases',
         () async {
       final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final storage = _InMemorySessionStorage();
       final container = ProviderContainer(
         overrides: [
           nativeBridgeProvider.overrideWithValue(fakeBridge),
-          apiClientProvider.overrideWithValue(_FakeApiClient(_InMemorySessionStorage())),
+          sessionStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
         ],
       );
       addTearDown(container.dispose);

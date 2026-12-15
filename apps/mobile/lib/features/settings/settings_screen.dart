@@ -182,24 +182,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             borderColor: borderColor,
             children: [
               ListTile(
-                title: const Text('Preferred language'),
-                subtitle: Text(
-                  langPrefs.preferredLanguage == 'multi'
-                      ? 'Multilingual'
-                      : langPrefs.preferredLanguage,
-                ),
+                title: const Text('Speech & Language'),
+                subtitle: Text(langPrefs.summaryLine),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => context.push('/languages'),
               ),
               Divider(height: 1, color: borderColor),
               SwitchListTile(
-                title: const Text('Multilingual recognition'),
-                value: langPrefs.preferredLanguage == 'multi',
+                title: const Text('Automatic language detection'),
+                value: langPrefs.isAutoMode,
                 activeThumbColor: SvaramTheme.primaryPurple,
                 onChanged: (enabled) {
-                  ref
-                      .read(languagePreferencesProvider.notifier)
-                      .setLanguage(enabled ? 'multi' : 'en-IN');
+                  final controller =
+                      ref.read(languagePreferencesProvider.notifier);
+                  if (enabled) {
+                    controller.selectAutoMode();
+                  } else {
+                    controller.selectFixedLanguage(langPrefs.lastFixedLanguage);
+                  }
                 },
               ),
               Divider(height: 1, color: borderColor),

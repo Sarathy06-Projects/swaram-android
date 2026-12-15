@@ -1,4 +1,9 @@
 import { UpstreamError } from "@/lib/errors/api-error";
+import {
+  resolveFixedLanguageOrThrow,
+  sanitizeMultilingualHints,
+  type RecognitionMode,
+} from "@/lib/language/capabilities";
 import { getOptionalEnv, requireEnv } from "@/lib/utils/env";
 
 const DEEPGRAM_AUTH_GRANT_URL = "https://api.deepgram.com/v1/auth/grant";
@@ -13,7 +18,10 @@ export interface DeepgramGrantResult {
 export interface DeepgramPrerecordedConfig {
   uploadUrl: string;
   model: string;
+  recognitionMode: RecognitionMode;
   language: string;
+  languageHints: string[];
+  excludedHints: string[];
   smartFormat: boolean;
   punctuate: boolean;
 }
@@ -83,22 +91,62 @@ export async function grantDeepgramTemporaryToken(
   );
 }
 
+/**
+ * Builds the verified Nova-3 prerecorded upload URL using the centralized capability
+ * registry:
+ * - Automatic mode: `model=nova-3&language=multi`, appending repeated `language_hint`
+ *   only when explicitly configured and supported in Nova-3 multilingual.
+ * - Fixed-language mode: `model=nova-3&language=<code>` (e.g. `ml` uses Nova-3
+ *   monolingual, never silently falling back to English).
+ */
 export function buildDeepgramUploadConfig(options: {
-  language: string;
+  recognitionMode?: RecognitionMode;
+  language?: string | null;
+  preferredLanguageHints?: string[] | null;
   autoPunctuation: boolean;
 }): DeepgramPrerecordedConfig {
-  const language = options.language || "multi";
+  const rawLang = options.language?.trim() || null;
+  const inferredMode: RecognitionMode =
+    options.recognitionMode ??
+    (!rawLang || rawLang === "multi" ? "auto" : "fixed");
+
   const params = new URLSearchParams({
     model: "nova-3",
-    language,
     smart_format: "true",
     punctuate: options.autoPunctuation ? "true" : "false",
   });
 
+  if (inferredMode === "auto") {
+    params.set("language", "multi");
+    const { validHints, excludedHints } = sanitizeMultilingualHints(
+      options.preferredLanguageHints,
+    );
+    for (const hint of validHints) {
+      params.append("language_hint", hint);
+    }
+
+    return {
+      uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
+      model: "nova-3",
+      recognitionMode: "auto",
+      language: "multi",
+      languageHints: validHints,
+      excludedHints,
+      smartFormat: true,
+      punctuate: options.autoPunctuation,
+    };
+  }
+
+  const capability = resolveFixedLanguageOrThrow(rawLang);
+  params.set("language", capability.code);
+
   return {
     uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
     model: "nova-3",
-    language,
+    recognitionMode: "fixed",
+    language: capability.code,
+    languageHints: [],
+    excludedHints: [],
     smartFormat: true,
     punctuate: options.autoPunctuation,
   };

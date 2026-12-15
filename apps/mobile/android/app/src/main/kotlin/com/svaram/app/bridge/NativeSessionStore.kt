@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.svaram.app.language.SpeechConfigSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
@@ -19,8 +20,9 @@ data class NativeSnippet(
 
 /**
  * Private native configuration and KeyStore-encrypted session token store.
- * Allows SvaramOverlayService and SvaramInputMethodService to perform
- * backend-authorized Deepgram uploads even when Flutter UI is backgrounded.
+ * Single persistent local store on Android so Speech & Language settings survive
+ * app restarts, device reboots, logouts/logins, and updates, and are directly
+ * read by SvaramOverlayService and SvaramInputMethodService.
  * Never stores permanent Deepgram API keys.
  */
 object NativeSessionStore {
@@ -29,8 +31,14 @@ object NativeSessionStore {
     private const val KEY_API_BASE_URL = "api_base_url"
     private const val KEY_ENC_SESSION_TOKEN = "enc_session_token"
     private const val KEY_ENC_TOKEN_IV = "enc_session_token_iv"
+    private const val KEY_RECOGNITION_MODE = "recognition_mode"
     private const val KEY_PREFERRED_LANGUAGE = "preferred_language"
+    private const val KEY_WRITING_STYLE = "writing_style"
+    private const val KEY_PER_LANG_WRITING_JSON = "per_lang_writing_json"
+    private const val KEY_PREFERRED_HINTS_JSON = "preferred_hints_json"
+    private const val KEY_SETTINGS_UPDATED_AT = "settings_updated_at"
     private const val KEY_AUTO_PUNCTUATION = "auto_punctuation"
+    private const val KEY_AUTO_CAPITALIZATION = "auto_capitalization"
     private const val KEY_MAX_RECORDING_SEC = "max_recording_sec"
     private const val KEY_SAVE_HISTORY = "save_history"
     private const val KEY_HAPTIC_FEEDBACK = "haptic_feedback"
@@ -51,16 +59,50 @@ object NativeSessionStore {
         maxRecordingSeconds: Int?,
         saveHistory: Boolean?,
         hapticFeedback: Boolean?,
+        recognitionMode: String? = null,
+        writingStyle: String? = null,
+        perLanguageWritingPreferences: Map<String, String>? = null,
+        preferredLanguageHints: List<String>? = null,
+        autoCapitalization: Boolean? = null,
+        settingsUpdatedAt: String? = null,
     ) {
         val editor = prefs(context).edit()
         if (!apiBaseUrl.isNullOrBlank()) {
             editor.putString(KEY_API_BASE_URL, apiBaseUrl.trimEnd('/'))
         }
+        if (recognitionMode != null) {
+            editor.putString(KEY_RECOGNITION_MODE, recognitionMode)
+        }
         if (preferredLanguage != null) {
-            editor.putString(KEY_PREFERRED_LANGUAGE, preferredLanguage)
+            if (preferredLanguage == "multi" || preferredLanguage.isBlank()) {
+                editor.remove(KEY_PREFERRED_LANGUAGE)
+            } else {
+                editor.putString(KEY_PREFERRED_LANGUAGE, preferredLanguage)
+            }
+        }
+        if (writingStyle != null) {
+            editor.putString(KEY_WRITING_STYLE, writingStyle)
+        }
+        if (perLanguageWritingPreferences != null) {
+            editor.putString(
+                KEY_PER_LANG_WRITING_JSON,
+                JSONObject(perLanguageWritingPreferences).toString(),
+            )
+        }
+        if (preferredLanguageHints != null) {
+            editor.putString(
+                KEY_PREFERRED_HINTS_JSON,
+                JSONArray(preferredLanguageHints).toString(),
+            )
+        }
+        if (settingsUpdatedAt != null) {
+            editor.putString(KEY_SETTINGS_UPDATED_AT, settingsUpdatedAt)
         }
         if (autoPunctuation != null) {
             editor.putBoolean(KEY_AUTO_PUNCTUATION, autoPunctuation)
+        }
+        if (autoCapitalization != null) {
+            editor.putBoolean(KEY_AUTO_CAPITALIZATION, autoCapitalization)
         }
         if (maxRecordingSeconds != null && maxRecordingSeconds > 0) {
             editor.putInt(KEY_MAX_RECORDING_SEC, maxRecordingSeconds.coerceIn(10, 300))
@@ -84,6 +126,148 @@ object NativeSessionStore {
             }
         }
         editor.apply()
+    }
+
+    fun saveSpeechPreferencesMap(context: Context, payload: Map<String, Any?>) {
+        val mode = (payload["recognitionMode"] as? String) ?: "auto"
+        val rawLang = payload["preferredLanguage"] as? String
+        val style = (payload["writingStyle"] as? String) ?: "native"
+
+        @Suppress("UNCHECKED_CAST")
+        val rawPerLang = payload["perLanguageWritingPreferences"] as? Map<String, Any?>
+        val perLang = rawPerLang?.mapValues { it.value?.toString() ?: "native" }
+
+        val rawHints = payload["preferredLanguageHints"] as? List<*>
+        val hints = rawHints?.mapNotNull { it?.toString() }
+
+        val editor = prefs(context).edit()
+            .putString(KEY_RECOGNITION_MODE, mode)
+            .putString(KEY_WRITING_STYLE, style)
+
+        if (mode == "auto" || rawLang.isNullOrBlank() || rawLang == "multi") {
+            editor.remove(KEY_PREFERRED_LANGUAGE)
+        } else {
+            editor.putString(KEY_PREFERRED_LANGUAGE, rawLang)
+        }
+        if (perLang != null) {
+            editor.putString(KEY_PER_LANG_WRITING_JSON, JSONObject(perLang).toString())
+        }
+        if (hints != null) {
+            editor.putString(KEY_PREFERRED_HINTS_JSON, JSONArray(hints).toString())
+        }
+        (payload["settingsUpdatedAt"] as? String)?.let {
+            editor.putString(KEY_SETTINGS_UPDATED_AT, it)
+        }
+        (payload["autoPunctuation"] as? Boolean)?.let {
+            editor.putBoolean(KEY_AUTO_PUNCTUATION, it)
+        }
+        (payload["autoCapitalization"] as? Boolean)?.let {
+            editor.putBoolean(KEY_AUTO_CAPITALIZATION, it)
+        }
+        (payload["historyEnabled"] as? Boolean)?.let {
+            editor.putBoolean(KEY_SAVE_HISTORY, it)
+        }
+        (payload["hapticFeedback"] as? Boolean)?.let {
+            editor.putBoolean(KEY_HAPTIC_FEEDBACK, it)
+        }
+        (payload["floatingEnabled"] as? Boolean)?.let {
+            editor.putBoolean(KEY_FLOATING_ENABLED, it)
+        }
+        editor.apply()
+    }
+
+    fun getSpeechPreferencesMap(context: Context): Map<String, Any?> {
+        val snap = getSpeechPreferencesSnapshot(context)
+        val p = prefs(context)
+        return mapOf(
+            "recognitionMode" to snap.recognitionMode,
+            "preferredLanguage" to snap.preferredLanguage,
+            "writingStyle" to snap.writingStyle,
+            "perLanguageWritingPreferences" to snap.perLanguageWritingPreferences,
+            "preferredLanguageHints" to snap.preferredLanguageHints,
+            "settingsUpdatedAt" to p.getString(KEY_SETTINGS_UPDATED_AT, null),
+            "autoPunctuation" to p.getBoolean(KEY_AUTO_PUNCTUATION, true),
+            "autoCapitalization" to snap.autoCapitalization,
+            "historyEnabled" to p.getBoolean(KEY_SAVE_HISTORY, true),
+            "hapticFeedback" to p.getBoolean(KEY_HAPTIC_FEEDBACK, true),
+            "floatingEnabled" to p.getBoolean(KEY_FLOATING_ENABLED, false),
+        )
+    }
+
+    fun getSpeechPreferencesSnapshot(context: Context): SpeechConfigSnapshot {
+        val p = prefs(context)
+        val rawLang = p.getString(KEY_PREFERRED_LANGUAGE, null)
+        val storedMode = p.getString(KEY_RECOGNITION_MODE, null)
+        val mode = when {
+            storedMode == "fixed" && !rawLang.isNullOrBlank() && rawLang != "multi" -> "fixed"
+            storedMode == "auto" -> "auto"
+            !rawLang.isNullOrBlank() && rawLang != "multi" -> "fixed"
+            else -> "auto"
+        }
+        val preferredLanguage = if (mode == "fixed") rawLang else null
+        val writingStyle = p.getString(KEY_WRITING_STYLE, "native") ?: "native"
+
+        val perLang = mutableMapOf(
+            "ta" to "native",
+            "te" to "native",
+            "kn" to "native",
+            "ml" to "native",
+            "hi" to "native",
+        )
+        val rawPerLang = p.getString(KEY_PER_LANG_WRITING_JSON, null)
+        if (!rawPerLang.isNullOrBlank()) {
+            try {
+                val obj = JSONObject(rawPerLang)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    perLang[k] = obj.optString(k, "native")
+                }
+            } catch (_: Exception) {
+                // Keep defaults
+            }
+        }
+
+        val hints = mutableListOf<String>()
+        val rawHints = p.getString(KEY_PREFERRED_HINTS_JSON, null)
+        if (!rawHints.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(rawHints)
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) hints.add(v)
+                }
+            } catch (_: Exception) {
+                // Keep defaults
+            }
+        }
+
+        return SpeechConfigSnapshot(
+            recognitionMode = mode,
+            preferredLanguage = preferredLanguage,
+            writingStyle = writingStyle,
+            perLanguageWritingPreferences = perLang,
+            preferredLanguageHints = hints,
+            autoCapitalization = p.getBoolean(KEY_AUTO_CAPITALIZATION, true),
+        )
+    }
+
+    fun getCompactOverlayLanguageBadge(context: Context): String {
+        val snap = getSpeechPreferencesSnapshot(context)
+        return compactOverlayBadgeFor(snap.recognitionMode, snap.preferredLanguage)
+    }
+
+    fun compactOverlayBadgeFor(recognitionMode: String, preferredLanguage: String?): String {
+        if (recognitionMode == "auto") return "Auto"
+        return when (preferredLanguage?.lowercase()) {
+            "ta" -> "தமிழ்"
+            "te" -> "తెలుగు"
+            "kn" -> "ಕನ್ನಡ"
+            "ml" -> "മലയാളം"
+            "hi" -> "हिन्दी"
+            "en" -> "EN"
+            else -> "Auto"
+        }
     }
 
     fun clearSessionToken(context: Context) {
@@ -111,8 +295,10 @@ object NativeSessionStore {
         return decryptToken(cipherText, iv)
     }
 
-    fun getPreferredLanguage(context: Context): String =
-        prefs(context).getString(KEY_PREFERRED_LANGUAGE, "multi") ?: "multi"
+    fun getPreferredLanguage(context: Context): String {
+        val snap = getSpeechPreferencesSnapshot(context)
+        return snap.preferredLanguage ?: "multi"
+    }
 
     fun isAutoPunctuation(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_PUNCTUATION, true)

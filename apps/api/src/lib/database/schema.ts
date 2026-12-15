@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   real,
   text,
@@ -36,7 +37,20 @@ export const userPreferences = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    recognitionMode: text("recognition_mode").notNull().default("auto"),
     preferredLanguage: text("preferred_language").notNull().default("multi"),
+    writingStyle: text("writing_style").notNull().default("native"),
+    perLanguageWritingPreferences: jsonb("per_language_writing_preferences")
+      .$type<Record<string, "native" | "romanized">>()
+      .notNull()
+      .default({ ta: "native", te: "native", kn: "native", ml: "native", hi: "native" }),
+    preferredLanguageHints: jsonb("preferred_language_hints")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    settingsUpdatedAt: timestamp("settings_updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
     transcriptionLanguageMode: text("transcription_language_mode")
       .notNull()
       .default("multilingual"),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../app/providers.dart';
+import '../../core/constants/languages.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../permissions/permission_controller.dart';
 import '../recording/dictation_controller.dart';
@@ -211,7 +212,14 @@ class _TranscriptionResultScreenState
                               ),
                             ),
                             Text(
-                              'Charged: ${state.chargedSeconds}s · ${state.detectedLanguage ?? 'auto'}',
+                              () {
+                                final langDisplay = state.detectedLanguages.length > 1
+                                    ? state.detectedLanguages
+                                        .map(formatLanguageDisplayName)
+                                        .join(' + ')
+                                    : formatLanguageDisplayName(state.detectedLanguage);
+                                return 'Charged: ${state.chargedSeconds}s · Detected: $langDisplay';
+                              }(),
                               style: TextStyle(fontSize: 12, color: textSecondary),
                             ),
                           ],

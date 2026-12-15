@@ -12,6 +12,7 @@ import {
   grantDeepgramTemporaryToken,
   verifyDeepgramRequestDuration,
 } from "@/lib/deepgram/service";
+import type { RecognitionMode, WritingStyle } from "@/lib/language/capabilities";
 import {
   BadRequestError,
   ForbiddenError,
@@ -30,7 +31,14 @@ const PRO_MAX_RECORDING_SECONDS = 300; // PRD Section 8: Paid max 5 minutes per 
 export async function authorizeTranscriptionJob(
   db: DatabaseClient,
   userId: string,
-  input: { language: string; estimatedDurationSeconds?: number },
+  input: {
+    recognitionMode?: RecognitionMode;
+    language?: string | null;
+    preferredLanguage?: string | null;
+    preferredLanguageHints?: string[];
+    writingStyle?: WritingStyle;
+    estimatedDurationSeconds?: number;
+  },
 ) {
   const { period, entitlement } = await getOrCreateCurrentUsagePeriod(db, userId);
   const remainingSeconds = Math.max(0, period.allocatedSeconds - period.consumedSeconds);
@@ -57,8 +65,35 @@ export async function authorizeTranscriptionJob(
     Math.min(remainingSeconds, requestedCap, planRecordingCap),
   );
 
-  const language = input.language || prefs?.preferredLanguage || "multi";
+  const rawLang =
+    input.preferredLanguage !== undefined
+      ? input.preferredLanguage
+      : input.language !== undefined
+        ? input.language
+        : prefs?.preferredLanguage;
+
+  const recognitionMode: RecognitionMode =
+    input.recognitionMode ??
+    (rawLang === "multi" || rawLang === null
+      ? "auto"
+      : prefs?.recognitionMode === "fixed"
+        ? "fixed"
+        : rawLang
+          ? "fixed"
+          : "auto");
+
+  const preferredHints =
+    input.preferredLanguageHints ?? prefs?.preferredLanguageHints ?? [];
   const autoPunctuation = prefs?.autoPunctuation ?? true;
+
+  const uploadConfig = buildDeepgramUploadConfig({
+    recognitionMode,
+    language: rawLang,
+    preferredLanguageHints: preferredHints,
+    autoPunctuation,
+  });
+
+  const grant = await grantDeepgramTemporaryToken(120);
 
   const [job] = await db
     .insert(transcriptionJobs)
@@ -66,19 +101,13 @@ export async function authorizeTranscriptionJob(
       userId,
       status: "authorized",
       maxAuthorizedSeconds,
-      language,
+      language: uploadConfig.language,
     })
     .returning();
 
   if (!job) {
     throw new Error("Failed to create transcription job");
   }
-
-  const grant = await grantDeepgramTemporaryToken(120);
-  const uploadConfig = buildDeepgramUploadConfig({
-    language,
-    autoPunctuation,
-  });
 
   return {
     jobId: job.id,
@@ -87,7 +116,13 @@ export async function authorizeTranscriptionJob(
     expiresIn: grant.expiresIn,
     maxDurationSeconds: maxAuthorizedSeconds,
     model: uploadConfig.model,
+    recognitionMode: uploadConfig.recognitionMode,
     language: uploadConfig.language,
+    languageHints: uploadConfig.languageHints,
+    excludedHints: uploadConfig.excludedHints,
+    writingStyle:
+      input.writingStyle ??
+      (prefs?.writingStyle === "romanized" ? "romanized" : "native"),
   };
 }
 

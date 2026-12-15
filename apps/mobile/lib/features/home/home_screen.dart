@@ -221,9 +221,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     borderRadius: BorderRadius.circular(20),
                                   ),
                                   child: Text(
-                                    langPrefs.preferredLanguage == 'multi'
-                                        ? 'Multilingual'
-                                        : langPrefs.preferredLanguage,
+                                    langPrefs.compactBadge,
                                     style: const TextStyle(
                                       color: SvaramTheme.primaryPurple,
                                       fontSize: 12,

@@ -1,5 +1,6 @@
 package com.svaram.app
 
+import android.provider.Settings
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.NativeSnippet
 import com.svaram.app.bridge.RecordingEventBus
@@ -162,6 +163,18 @@ class MainActivity : FlutterActivity() {
                 }
                 "clearNativeSession" -> {
                     NativeSessionStore.clearSessionToken(this)
+                    result.success(true)
+                }
+                "loadSpeechPreferences" -> {
+                    result.success(NativeSessionStore.getSpeechPreferencesMap(this))
+                }
+                "saveSpeechPreferences" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val prefs = call.arguments as? Map<String, Any?> ?: emptyMap()
+                    NativeSessionStore.saveSpeechPreferencesMap(this, prefs)
+                    if (NativeSessionStore.isFloatingBubbleEnabled(this) && Settings.canDrawOverlays(this)) {
+                        SvaramOverlayService.show(this)
+                    }
                     result.success(true)
                 }
                 "syncSnippets" -> {

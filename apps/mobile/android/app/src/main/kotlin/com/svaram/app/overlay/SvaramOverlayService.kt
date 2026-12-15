@@ -187,6 +187,10 @@ class SvaramOverlayService : Service() {
         NativeSessionStore.setFloatingBubbleEnabled(this, true)
 
         if (rootContainer != null) {
+            if (bubbleMode == BubbleMode.IDLE) {
+                renderBubbleContent()
+                clampAndUpdateLayout(snapToEdge = true)
+            }
             RecordingEventBus.emit("overlay_shown")
             return
         }
@@ -274,6 +278,27 @@ class SvaramOverlayService : Service() {
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
         }
         wrapper.addView(icon)
+
+        val badgeLabel = NativeSessionStore.getCompactOverlayLanguageBadge(this)
+        val badgeView = TextView(this).apply {
+            text = badgeLabel
+            setTextColor(Color.WHITE)
+            textSize = 9f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(5), dp(1), dp(5), dp(1))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#E618181B"))
+                setStroke(dp(1), Color.parseColor("#80FFFFFF"))
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            )
+        }
+        wrapper.addView(badgeView)
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
         var startX = 0
@@ -393,6 +418,28 @@ class SvaramOverlayService : Service() {
         }
         timerTextView = timer
         pill.addView(timer)
+
+        val langBadge = NativeSessionStore.getCompactOverlayLanguageBadge(this)
+        pill.addView(
+            TextView(this).apply {
+                text = langBadge
+                setTextColor(Color.parseColor("#DDD6FE"))
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.parseColor("#2E2A4A"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    marginEnd = dp(8)
+                }
+            },
+        )
 
         val pauseBtn = makePillButton(
             label = if (isPaused) "Resume" else "Pause",
@@ -657,9 +704,19 @@ class SvaramOverlayService : Service() {
             elevation = dp(12).toFloat()
         }
 
+        val speechSnap = NativeSessionStore.getSpeechPreferencesSnapshot(this)
+        val badgeText = NativeSessionStore.getCompactOverlayLanguageBadge(this)
+        val styleNote = if (speechSnap.recognitionMode == "fixed" &&
+            speechSnap.preferredLanguage != "en" &&
+            speechSnap.writingStyle == "romanized"
+        ) {
+            " · Romanized"
+        } else {
+            ""
+        }
         menu.addView(
             TextView(this).apply {
-                text = "Svaram Assistant"
+                text = "Svaram · $badgeText$styleNote"
                 setTextColor(Color.parseColor("#A1A1AA"))
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD

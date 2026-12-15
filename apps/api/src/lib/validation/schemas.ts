@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+const writingStyleSchema = z.enum(["native", "romanized"]);
+const languageCodeSchema = z
+  .string()
+  .min(2)
+  .max(20)
+  .regex(/^[a-zA-Z0-9-]+$/, "Invalid language code");
+
 export const googleAuthSchema = z
   .object({
     idToken: z.string().min(20, "Invalid Google ID token").max(4096).optional(),
@@ -10,12 +17,12 @@ export const googleAuthSchema = z
   });
 
 export const updatePreferencesSchema = z.object({
-  preferredLanguage: z
-    .string()
-    .min(2)
-    .max(20)
-    .regex(/^[a-zA-Z0-9-]+$/, "Invalid language code")
-    .optional(),
+  recognitionMode: z.enum(["auto", "fixed"]).optional(),
+  preferredLanguage: z.union([languageCodeSchema, z.null()]).optional(),
+  writingStyle: writingStyleSchema.optional(),
+  perLanguageWritingPreferences: z.record(z.string(), writingStyleSchema).optional(),
+  preferredLanguageHints: z.array(languageCodeSchema).max(6).optional(),
+  settingsUpdatedAt: z.string().datetime().optional(),
   transcriptionLanguageMode: z.enum(["multilingual", "specific"]).optional(),
   autoPunctuation: z.boolean().optional(),
   autoCapitalization: z.boolean().optional(),
@@ -29,12 +36,11 @@ export const updateTranscriptSchema = z.object({
 });
 
 export const authorizeTranscriptionSchema = z.object({
-  language: z
-    .string()
-    .min(2)
-    .max(20)
-    .regex(/^[a-zA-Z0-9-]+$/, "Invalid language code")
-    .default("multi"),
+  recognitionMode: z.enum(["auto", "fixed"]).optional(),
+  language: z.union([languageCodeSchema, z.null()]).optional(),
+  preferredLanguage: z.union([languageCodeSchema, z.null()]).optional(),
+  preferredLanguageHints: z.array(languageCodeSchema).max(6).optional(),
+  writingStyle: writingStyleSchema.optional(),
   estimatedDurationSeconds: z.number().int().min(1).max(600).optional(),
 });
 

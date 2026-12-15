@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/constants/languages.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../languages/languages_controller.dart';
 import '../usage/usage_controller.dart';
@@ -12,6 +13,8 @@ class RecordingScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final phase = ref.watch(dictationControllerProvider.select((s) => s.phase));
+    final sessionLang =
+        ref.watch(dictationControllerProvider.select((s) => s.sessionLanguage));
     final langPrefs = ref.watch(languagePreferencesProvider);
     final usage =
         ref.watch(usageSummaryProvider).valueOrNull ?? const UsageSummaryModel.freeDefaults();
@@ -94,9 +97,15 @@ class RecordingScreen extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        langPrefs.preferredLanguage == 'multi'
-                            ? 'Multilingual'
-                            : langPrefs.preferredLanguage,
+                        sessionLang != null
+                            ? formatCompactLanguageBadge(
+                                recognitionMode: sessionLang.recognitionMode,
+                                preferredLanguage: sessionLang.preferredLanguage,
+                                writingStyle: sessionLang.writingStyle,
+                                perLanguageWritingPreferences:
+                                    sessionLang.perLanguageWritingPreferences,
+                              )
+                            : langPrefs.compactBadge,
                         style: const TextStyle(
                           color: SvaramTheme.primaryPurple,
                           fontSize: 12,

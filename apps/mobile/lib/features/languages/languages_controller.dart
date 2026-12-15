@@ -1,143 +1,603 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
+import '../../core/config/app_config.dart';
+import '../../core/constants/languages.dart';
+import '../../core/errors/app_exception.dart';
 import '../../core/network/api_client.dart';
 import '../../core/services/native_bridge.dart';
+import '../../core/services/output_script_formatter.dart';
 import '../authentication/auth_controller.dart';
 
+enum SpeechSyncStatus {
+  loading,
+  idle,
+  saving,
+  saved,
+  offline,
+  authError,
+  unsupportedLanguage,
+  syncError,
+}
+
 class LanguagePreferencesState {
-  const LanguagePreferencesState({
-    this.preferredLanguage = 'multi',
+  LanguagePreferencesState({
+    this.recognitionMode = 'auto',
+    this.preferredLanguage,
+    this.lastFixedLanguage = 'ta',
+    this.writingStyle = 'native',
+    this.autoWritingStyle = 'native',
+    Map<String, String>? perLanguageWritingPreferences,
+    this.preferredLanguageHints = const [],
     this.autoPunctuation = true,
     this.autoCapitalization = true,
     this.historyEnabled = true,
     this.hapticFeedback = true,
     this.floatingEnabled = false,
-    this.recentlyUsed = const ['ta', 'hi'],
-    this.isSaving = false,
-  });
+    this.settingsUpdatedAt,
+    this.hasPendingCloudSync = false,
+    this.syncStatus = SpeechSyncStatus.idle,
+    this.syncMessage,
+  }) : perLanguageWritingPreferences = perLanguageWritingPreferences ??
+            defaultPerLanguageWritingPreferences();
 
-  final String preferredLanguage;
+  final String recognitionMode; // 'auto' | 'fixed'
+  final String? preferredLanguage; // 'en' | 'ta' | 'te' | 'kn' | 'ml' | 'hi' | null
+  final String lastFixedLanguage;
+  final String writingStyle; // 'native' | 'romanized'
+  final String autoWritingStyle; // remembered policy for Automatic detection
+  final Map<String, String> perLanguageWritingPreferences;
+  final List<String> preferredLanguageHints;
   final bool autoPunctuation;
   final bool autoCapitalization;
   final bool historyEnabled;
   final bool hapticFeedback;
   final bool floatingEnabled;
-  final List<String> recentlyUsed;
-  final bool isSaving;
+  final DateTime? settingsUpdatedAt;
+  final bool hasPendingCloudSync;
+  final SpeechSyncStatus syncStatus;
+  final String? syncMessage;
+
+  bool get isAutoMode => recognitionMode == 'auto';
+  bool get isFixedMode => recognitionMode == 'fixed';
+  bool get isSaving => syncStatus == SpeechSyncStatus.saving;
+  bool get isLoading => syncStatus == SpeechSyncStatus.loading;
+
+  LanguageCapability? get selectedCapability =>
+      findSpeechLanguage(preferredLanguage);
+
+  bool get showWritingStyleSection =>
+      !isAutoMode && (selectedCapability?.supportsWritingStyle ?? false);
+
+  String get compactBadge => formatCompactLanguageBadge(
+        recognitionMode: recognitionMode,
+        preferredLanguage: preferredLanguage,
+        writingStyle: writingStyle,
+        perLanguageWritingPreferences: perLanguageWritingPreferences,
+      );
+
+  String get summaryLine => formatSpeechSummaryLine(
+        recognitionMode: recognitionMode,
+        preferredLanguage: preferredLanguage,
+        writingStyle: writingStyle,
+        perLanguageWritingPreferences: perLanguageWritingPreferences,
+      );
+
+  SpeechLanguageSnapshot toSnapshot() => SpeechLanguageSnapshot(
+        recognitionMode: recognitionMode,
+        preferredLanguage: preferredLanguage,
+        writingStyle: writingStyle,
+        perLanguageWritingPreferences:
+            Map<String, String>.from(perLanguageWritingPreferences),
+        preferredLanguageHints: List<String>.from(preferredLanguageHints),
+        autoCapitalization: autoCapitalization,
+      );
+
+  Map<String, dynamic> toPayload({bool includeSettingsToggles = true}) => {
+        'recognitionMode': recognitionMode,
+        'preferredLanguage': recognitionMode == 'fixed' ? preferredLanguage : null,
+        'writingStyle': writingStyle,
+        'perLanguageWritingPreferences': perLanguageWritingPreferences,
+        'preferredLanguageHints': preferredLanguageHints,
+        if (settingsUpdatedAt != null)
+          'settingsUpdatedAt': settingsUpdatedAt!.toUtc().toIso8601String(),
+        if (includeSettingsToggles) ...{
+          'autoPunctuation': autoPunctuation,
+          'autoCapitalization': autoCapitalization,
+          'historyEnabled': historyEnabled,
+          'hapticFeedback': hapticFeedback,
+          'floatingEnabled': floatingEnabled,
+        },
+      };
 
   LanguagePreferencesState copyWith({
+    String? recognitionMode,
     String? preferredLanguage,
+    bool clearPreferredLanguage = false,
+    String? lastFixedLanguage,
+    String? writingStyle,
+    String? autoWritingStyle,
+    Map<String, String>? perLanguageWritingPreferences,
+    List<String>? preferredLanguageHints,
     bool? autoPunctuation,
     bool? autoCapitalization,
     bool? historyEnabled,
     bool? hapticFeedback,
     bool? floatingEnabled,
-    List<String>? recentlyUsed,
-    bool? isSaving,
+    DateTime? settingsUpdatedAt,
+    bool? hasPendingCloudSync,
+    SpeechSyncStatus? syncStatus,
+    String? syncMessage,
+    bool clearSyncMessage = false,
   }) {
     return LanguagePreferencesState(
-      preferredLanguage: preferredLanguage ?? this.preferredLanguage,
+      recognitionMode: recognitionMode ?? this.recognitionMode,
+      preferredLanguage: clearPreferredLanguage
+          ? null
+          : (preferredLanguage ?? this.preferredLanguage),
+      lastFixedLanguage: lastFixedLanguage ?? this.lastFixedLanguage,
+      writingStyle: writingStyle ?? this.writingStyle,
+      autoWritingStyle: autoWritingStyle ?? this.autoWritingStyle,
+      perLanguageWritingPreferences: perLanguageWritingPreferences ??
+          this.perLanguageWritingPreferences,
+      preferredLanguageHints:
+          preferredLanguageHints ?? this.preferredLanguageHints,
       autoPunctuation: autoPunctuation ?? this.autoPunctuation,
       autoCapitalization: autoCapitalization ?? this.autoCapitalization,
       historyEnabled: historyEnabled ?? this.historyEnabled,
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
       floatingEnabled: floatingEnabled ?? this.floatingEnabled,
-      recentlyUsed: recentlyUsed ?? this.recentlyUsed,
-      isSaving: isSaving ?? this.isSaving,
+      settingsUpdatedAt: settingsUpdatedAt ?? this.settingsUpdatedAt,
+      hasPendingCloudSync: hasPendingCloudSync ?? this.hasPendingCloudSync,
+      syncStatus: syncStatus ?? this.syncStatus,
+      syncMessage: clearSyncMessage ? null : (syncMessage ?? this.syncMessage),
     );
   }
 }
 
 class LanguagePreferencesController
     extends StateNotifier<LanguagePreferencesState> {
-  LanguagePreferencesController(this._ref, this._api, this._bridge)
-      : super(const LanguagePreferencesState());
+  LanguagePreferencesController(
+    this._ref,
+    this._api,
+    this._bridge, {
+    bool autoInitialize = true,
+  }) : super(LanguagePreferencesState()) {
+    if (autoInitialize) {
+      Future.microtask(initialize);
+    }
+  }
 
   final Ref _ref;
   final ApiClient _api;
   final NativeBridge _bridge;
+  bool _initialized = false;
+
+  Future<void> initialize() async {
+    if (_initialized || !mounted) return;
+    _initialized = true;
+    await loadLocalPreferences();
+    if (!mounted) return;
+    if (_ref.read(authControllerProvider).status == AuthStatus.authenticated) {
+      await loadFromServer();
+    } else if (state.syncStatus == SpeechSyncStatus.loading) {
+      state = state.copyWith(syncStatus: SpeechSyncStatus.idle);
+    }
+  }
+
+  Future<void> loadLocalPreferences() async {
+    if (!mounted) return;
+    state = state.copyWith(
+      syncStatus: SpeechSyncStatus.loading,
+      clearSyncMessage: true,
+    );
+    try {
+      final raw = await _bridge.loadSpeechPreferences();
+      if (!mounted) return;
+      if (raw == null || raw.isEmpty) {
+        state = state.copyWith(syncStatus: SpeechSyncStatus.idle);
+        return;
+      }
+      _applyRawPreferences(raw, fromCloud: false);
+    } catch (_) {
+      if (!mounted) return;
+      state = state.copyWith(syncStatus: SpeechSyncStatus.idle);
+    }
+  }
 
   Future<void> loadFromServer() async {
+    if (!mounted) return;
     if (_ref.read(authControllerProvider).status != AuthStatus.authenticated) {
       return;
     }
+
+    // If offline edits happened earlier, try pushing those first instead of
+    // clobbering newer user selections with stale server state.
+    if (state.hasPendingCloudSync) {
+      await retryCloudSync();
+      return;
+    }
+
     try {
-      final data = await _api.get('/api/user');
+      final data = await _api.get('/api/preferences');
+      if (!mounted) return;
       final prefs = data['preferences'] as Map<String, dynamic>?;
       if (prefs != null) {
-        state = state.copyWith(
-          preferredLanguage: (prefs['preferredLanguage'] as String?) ?? 'multi',
-          autoPunctuation: (prefs['autoPunctuation'] as bool?) ?? true,
-          autoCapitalization: (prefs['autoCapitalization'] as bool?) ?? true,
-          historyEnabled: (prefs['historyEnabled'] as bool?) ?? true,
-          hapticFeedback: (prefs['hapticFeedback'] as bool?) ?? true,
-          floatingEnabled: (prefs['floatingEnabled'] as bool?) ?? false,
-        );
-        await _syncToNative();
+        final serverUpdated = _parseDateTime(prefs['settingsUpdatedAt']);
+        final localUpdated = state.settingsUpdatedAt;
+        if (localUpdated != null &&
+            serverUpdated != null &&
+            localUpdated.isAfter(serverUpdated)) {
+          await retryCloudSync();
+          return;
+        }
+        _applyRawPreferences(prefs, fromCloud: true);
+        await _persistLocally();
       }
+    } on AppException catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        syncStatus: _classifyError(e),
+        syncMessage: e.message,
+      );
     } catch (_) {
-      // Keep local values when offline
+      // Retain local persistent preferences when offline
     }
   }
 
-  Future<void> setLanguage(String code) async {
-    final mode = code == 'multi' ? 'multilingual' : 'specific';
-    final recent = code == 'multi'
-        ? state.recentlyUsed
-        : [code, ...state.recentlyUsed.where((c) => c != code)].take(3).toList();
+  void applyServerPreferencesPayload(Map<String, dynamic> raw) {
+    _applyRawPreferences(raw, fromCloud: true);
+    unawaited(_persistLocally());
+  }
+
+  Future<void> selectAutoMode() async {
+    final now = DateTime.now().toUtc();
     state = state.copyWith(
-      preferredLanguage: code,
-      recentlyUsed: recent,
-      isSaving: true,
+      recognitionMode: 'auto',
+      clearPreferredLanguage: true,
+      writingStyle: state.autoWritingStyle,
+      settingsUpdatedAt: now,
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
     );
-    await _syncToNative();
-    await _patchRemote({'preferredLanguage': code, 'transcriptionLanguageMode': mode});
+    await _persistLocally();
+    await _pushToServer(state.toPayload());
+  }
+
+  Future<void> selectFixedLanguage(String code) async {
+    final cap = findSpeechLanguage(code);
+    if (cap == null || !cap.supportsNova3Fixed) {
+      state = state.copyWith(
+        syncStatus: SpeechSyncStatus.unsupportedLanguage,
+        syncMessage:
+            'Language "$code" is not supported cleanly by Nova-3. Please choose one of the listed languages.',
+      );
+      return;
+    }
+
+    final restoredStyle = cap.supportsWritingStyle
+        ? (state.perLanguageWritingPreferences[cap.code] ?? 'native')
+        : 'native';
+    final now = DateTime.now().toUtc();
+
+    state = state.copyWith(
+      recognitionMode: 'fixed',
+      preferredLanguage: cap.code,
+      lastFixedLanguage: cap.code,
+      writingStyle: restoredStyle,
+      settingsUpdatedAt: now,
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
+    );
+    await _persistLocally();
+    await _pushToServer(state.toPayload());
+  }
+
+  Future<void> setLanguage(String code) async {
+    if (code == 'multi' || code == 'auto') {
+      await selectAutoMode();
+    } else {
+      await selectFixedLanguage(code);
+    }
+  }
+
+  Future<void> setWritingStyle(String style) async {
+    if (style != 'native' && style != 'romanized') return;
+    final now = DateTime.now().toUtc();
+
+    if (state.isFixedMode) {
+      final cap = findSpeechLanguage(state.preferredLanguage);
+      if (cap == null || !cap.supportsWritingStyle) {
+        return;
+      }
+      final updatedPerLang = Map<String, String>.from(
+        state.perLanguageWritingPreferences,
+      )..[cap.code] = style;
+
+      state = state.copyWith(
+        writingStyle: style,
+        perLanguageWritingPreferences: updatedPerLang,
+        settingsUpdatedAt: now,
+        hasPendingCloudSync: true,
+        syncStatus: SpeechSyncStatus.saving,
+        clearSyncMessage: true,
+      );
+    } else {
+      state = state.copyWith(
+        writingStyle: style,
+        autoWritingStyle: style,
+        settingsUpdatedAt: now,
+        hasPendingCloudSync: true,
+        syncStatus: SpeechSyncStatus.saving,
+        clearSyncMessage: true,
+      );
+    }
+
+    await _persistLocally();
+    await _pushToServer(state.toPayload());
+  }
+
+  Future<void> toggleLanguageHint(String code) async {
+    final cap = findSpeechLanguage(code);
+    if (cap == null) {
+      state = state.copyWith(
+        syncStatus: SpeechSyncStatus.unsupportedLanguage,
+        syncMessage: 'Unsupported language hint "$code".',
+      );
+      return;
+    }
+
+    if (!cap.supportsNova3MultilingualHint) {
+      state = state.copyWith(
+        syncStatus: SpeechSyncStatus.unsupportedLanguage,
+        syncMessage: cap.multilingualLimitationNote ??
+            '${cap.englishName} cannot be used as a Nova-3 multilingual hint. Select ${cap.englishName} directly to use Nova-3 monolingual mode.',
+      );
+      return;
+    }
+
+    final current = List<String>.from(state.preferredLanguageHints);
+    if (current.contains(cap.code)) {
+      current.remove(cap.code);
+    } else {
+      current.add(cap.code);
+    }
+
+    state = state.copyWith(
+      preferredLanguageHints: current,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
+    );
+    await _persistLocally();
+    await _pushToServer(state.toPayload());
+  }
+
+  Future<void> clearLanguageHints() async {
+    if (state.preferredLanguageHints.isEmpty) return;
+    state = state.copyWith(
+      preferredLanguageHints: const [],
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
+    );
+    await _persistLocally();
+    await _pushToServer(state.toPayload());
   }
 
   Future<void> setAutoPunctuation(bool enabled) async {
-    state = state.copyWith(autoPunctuation: enabled, isSaving: true);
-    await _syncToNative();
-    await _patchRemote({'autoPunctuation': enabled});
+    state = state.copyWith(
+      autoPunctuation: enabled,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
+    );
+    await _persistLocally();
+    await _pushToServer({'autoPunctuation': enabled, ..._timestampPatch()});
+  }
+
+  Future<void> setAutoCapitalization(bool enabled) async {
+    state = state.copyWith(
+      autoCapitalization: enabled,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
+    );
+    await _persistLocally();
+    await _pushToServer({'autoCapitalization': enabled, ..._timestampPatch()});
   }
 
   Future<void> setHistoryEnabled(bool enabled) async {
-    state = state.copyWith(historyEnabled: enabled, isSaving: true);
-    await _syncToNative();
-    await _patchRemote({'historyEnabled': enabled});
+    state = state.copyWith(
+      historyEnabled: enabled,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
+    );
+    await _persistLocally();
+    await _pushToServer({'historyEnabled': enabled, ..._timestampPatch()});
   }
 
   Future<void> setHapticFeedback(bool enabled) async {
-    state = state.copyWith(hapticFeedback: enabled, isSaving: true);
-    await _syncToNative();
-    await _patchRemote({'hapticFeedback': enabled});
+    state = state.copyWith(
+      hapticFeedback: enabled,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      hasPendingCloudSync: true,
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
+    );
+    await _persistLocally();
+    await _pushToServer({'hapticFeedback': enabled, ..._timestampPatch()});
   }
 
   Future<void> setFloatingEnabled(bool enabled) async {
-    state = state.copyWith(floatingEnabled: enabled);
-    await _patchRemote({'floatingEnabled': enabled});
+    state = state.copyWith(
+      floatingEnabled: enabled,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      hasPendingCloudSync: true,
+    );
+    await _persistLocally();
+    await _pushToServer({'floatingEnabled': enabled, ..._timestampPatch()});
   }
 
-  Future<void> _syncToNative() async {
+  Future<void> retryCloudSync() async {
+    state = state.copyWith(
+      syncStatus: SpeechSyncStatus.saving,
+      clearSyncMessage: true,
+    );
+    await _pushToServer(state.toPayload());
+  }
+
+  Map<String, dynamic> _timestampPatch() => {
+        if (state.settingsUpdatedAt != null)
+          'settingsUpdatedAt': state.settingsUpdatedAt!.toUtc().toIso8601String(),
+      };
+
+  void _applyRawPreferences(
+    Map<String, dynamic> raw, {
+    required bool fromCloud,
+  }) {
+    final rawMode = raw['recognitionMode'] as String?;
+    final rawLang = raw['preferredLanguage'] as String?;
+    final cap = findSpeechLanguage(rawLang);
+    final resolvedMode =
+        rawMode == 'fixed' || (rawMode == null && cap != null) ? 'fixed' : 'auto';
+
+    final resolvedPreferred =
+        resolvedMode == 'fixed' ? (cap?.code ?? state.lastFixedLanguage) : null;
+
+    final perLang = defaultPerLanguageWritingPreferences();
+    final rawPerLang = raw['perLanguageWritingPreferences'];
+    if (rawPerLang is Map) {
+      for (final entry in rawPerLang.entries) {
+        final k = entry.key.toString();
+        final v = entry.value?.toString();
+        if (perLang.containsKey(k) && (v == 'native' || v == 'romanized')) {
+          perLang[k] = v!;
+        }
+      }
+    }
+
+    final rawHints = raw['preferredLanguageHints'];
+    final hints = rawHints is List
+        ? sanitizeMultilingualHints(rawHints.map((e) => e.toString()).toList())
+            .acceptedHints
+        : state.preferredLanguageHints;
+
+    final rawStyle = (raw['writingStyle'] as String?) == 'romanized'
+        ? 'romanized'
+        : 'native';
+    final effectiveStyle = resolvedMode == 'fixed' && resolvedPreferred != null
+        ? (resolvedPreferred == 'en'
+            ? 'native'
+            : (perLang[resolvedPreferred] ?? rawStyle))
+        : rawStyle;
+
+    state = state.copyWith(
+      recognitionMode: resolvedMode,
+      preferredLanguage: resolvedPreferred,
+      clearPreferredLanguage: resolvedPreferred == null,
+      lastFixedLanguage: resolvedPreferred ?? state.lastFixedLanguage,
+      writingStyle: effectiveStyle,
+      autoWritingStyle: resolvedMode == 'auto' ? effectiveStyle : state.autoWritingStyle,
+      perLanguageWritingPreferences: perLang,
+      preferredLanguageHints: hints,
+      autoPunctuation:
+          (raw['autoPunctuation'] as bool?) ?? state.autoPunctuation,
+      autoCapitalization:
+          (raw['autoCapitalization'] as bool?) ?? state.autoCapitalization,
+      historyEnabled: (raw['historyEnabled'] as bool?) ?? state.historyEnabled,
+      hapticFeedback: (raw['hapticFeedback'] as bool?) ?? state.hapticFeedback,
+      floatingEnabled:
+          (raw['floatingEnabled'] as bool?) ?? state.floatingEnabled,
+      settingsUpdatedAt:
+          _parseDateTime(raw['settingsUpdatedAt']) ?? state.settingsUpdatedAt,
+      hasPendingCloudSync: fromCloud ? false : state.hasPendingCloudSync,
+      syncStatus: SpeechSyncStatus.idle,
+      clearSyncMessage: true,
+    );
+  }
+
+  Future<void> _persistLocally() async {
+    await _bridge.saveSpeechPreferences(state.toPayload());
     await _bridge.syncNativeState(
-      preferredLanguage: state.preferredLanguage,
+      apiBaseUrl: AppConfig.apiBaseUrl,
+      preferredLanguage: state.preferredLanguage ?? 'multi',
       autoPunctuation: state.autoPunctuation,
       saveHistory: state.historyEnabled,
       hapticFeedback: state.hapticFeedback,
     );
   }
 
-  Future<void> _patchRemote(Map<String, dynamic> data) async {
+  Future<void> _pushToServer(Map<String, dynamic> data) async {
+    if (!mounted) return;
     if (_ref.read(authControllerProvider).status != AuthStatus.authenticated) {
-      state = state.copyWith(isSaving: false);
+      state = state.copyWith(
+        syncStatus: SpeechSyncStatus.saved,
+        hasPendingCloudSync: true,
+        syncMessage: 'Saved on device. Sign in to sync across restarts & cloud.',
+      );
       return;
     }
+
     try {
-      await _api.patch('/api/user', data: data);
+      final response = await _api.patch('/api/preferences', data: data);
+      if (!mounted) return;
+      final prefs = response['preferences'] as Map<String, dynamic>?;
+      if (prefs != null) {
+        _applyRawPreferences(prefs, fromCloud: true);
+        await _persistLocally();
+      }
+      if (!mounted) return;
+      state = state.copyWith(
+        hasPendingCloudSync: false,
+        syncStatus: SpeechSyncStatus.saved,
+        syncMessage: 'Speech preferences saved',
+      );
+    } on AppException catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        hasPendingCloudSync: true,
+        syncStatus: _classifyError(e),
+        syncMessage: e.message,
+      );
     } catch (_) {
-      // Preserve local preference even when offline
-    } finally {
-      state = state.copyWith(isSaving: false);
+      if (!mounted) return;
+      state = state.copyWith(
+        hasPendingCloudSync: true,
+        syncStatus: SpeechSyncStatus.offline,
+        syncMessage:
+            'Saved locally on your phone. Cloud sync will retry when online.',
+      );
     }
+  }
+
+  SpeechSyncStatus _classifyError(AppException e) {
+    if (e.code == 'UNSUPPORTED_LANGUAGE' || e.code == 'INVALID_LANGUAGE_HINT') {
+      return SpeechSyncStatus.unsupportedLanguage;
+    }
+    if (e.statusCode == 401 || e.code == 'UNAUTHORIZED') {
+      return SpeechSyncStatus.authError;
+    }
+    if (e.code == 'NETWORK_ERROR' || e.code == 'TIMEOUT') {
+      return SpeechSyncStatus.offline;
+    }
+    return SpeechSyncStatus.syncError;
+  }
+
+  DateTime? _parseDateTime(dynamic raw) {
+    if (raw is DateTime) return raw.toUtc();
+    if (raw is String && raw.trim().isNotEmpty) {
+      return DateTime.tryParse(raw.trim())?.toUtc();
+    }
+    return null;
   }
 }
 

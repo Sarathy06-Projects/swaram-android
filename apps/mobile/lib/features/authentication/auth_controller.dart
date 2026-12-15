@@ -69,26 +69,35 @@ class AuthController extends StateNotifier<AuthState> {
   final GoogleSignIn _googleSignIn;
 
   Future<void> restoreSession() async {
-    final existing = await _storage.readSession();
-    if (existing == null) {
-      await _bridge.clearNativeSession();
-      state = const AuthState.unauthenticated();
-      return;
-    }
+    try {
+      final existing = await _storage.readSession();
+      if (!mounted) return;
+      if (existing == null) {
+        await _bridge.clearNativeSession();
+        if (!mounted) return;
+        state = const AuthState.unauthenticated();
+        return;
+      }
 
-    final expiresAt = DateTime.tryParse(existing.expiresAt);
-    if (expiresAt == null || expiresAt.isBefore(DateTime.now())) {
-      await _storage.clearSession();
-      await _bridge.clearNativeSession();
-      state = const AuthState.unauthenticated();
-      return;
-    }
+      final expiresAt = DateTime.tryParse(existing.expiresAt);
+      if (expiresAt == null || expiresAt.isBefore(DateTime.now())) {
+        await _storage.clearSession();
+        await _bridge.clearNativeSession();
+        if (!mounted) return;
+        state = const AuthState.unauthenticated();
+        return;
+      }
 
-    await _bridge.syncNativeState(
-      apiBaseUrl: AppConfig.apiBaseUrl,
-      sessionToken: existing.token,
-    );
-    state = AuthState.authenticated(existing);
+      await _bridge.syncNativeState(
+        apiBaseUrl: AppConfig.apiBaseUrl,
+        sessionToken: existing.token,
+      );
+      if (!mounted) return;
+      state = AuthState.authenticated(existing);
+    } catch (_) {
+      if (!mounted) return;
+      state = const AuthState.unauthenticated();
+    }
   }
 
   /// Debug/local development convenience login calling POST /api/auth/dev-session
@@ -185,10 +194,13 @@ class AuthController extends StateNotifier<AuthState> {
     );
     await _storage.saveSession(session);
     final prefs = response['preferences'] as Map<String, dynamic>?;
+    if (prefs != null) {
+      await _bridge.saveSpeechPreferences(prefs);
+    }
     await _bridge.syncNativeState(
       apiBaseUrl: AppConfig.apiBaseUrl,
       sessionToken: session.token,
-      preferredLanguage: prefs?['preferredLanguage'] as String?,
+      preferredLanguage: (prefs?['preferredLanguage'] as String?) ?? 'multi',
       autoPunctuation: prefs?['autoPunctuation'] as bool?,
       saveHistory: prefs?['historyEnabled'] as bool?,
       hapticFeedback: prefs?['hapticFeedback'] as bool?,

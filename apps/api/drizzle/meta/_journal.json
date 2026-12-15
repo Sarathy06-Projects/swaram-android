@@ -15,6 +15,13 @@
       "when": 1797289816204,
       "tag": "0001_purple_karen_page",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797301349704,
+      "tag": "0002_colorful_trish_tilby",
+      "breakpoints": true
     }
   ]
 }

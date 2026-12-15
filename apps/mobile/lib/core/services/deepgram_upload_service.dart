@@ -10,6 +10,7 @@ class DeepgramTranscriptionResponse {
     required this.transcript,
     required this.durationSeconds,
     this.detectedLanguage,
+    this.detectedLanguages = const [],
     this.confidence,
   });
 
@@ -17,6 +18,7 @@ class DeepgramTranscriptionResponse {
   final String transcript;
   final double durationSeconds;
   final String? detectedLanguage;
+  final List<String> detectedLanguages;
   final double? confidence;
 }
 
@@ -84,7 +86,34 @@ class DeepgramUploadService {
       final requestId = (metadata['request_id'] as String?) ?? '';
       final duration = (metadata['duration'] as num?)?.toDouble() ?? 0.0;
       final transcript = ((firstAlt['transcript'] as String?) ?? '').trim();
-      final detectedLanguage = firstChannel['detected_language'] as String?;
+
+      final detectedSet = <String>{};
+      final rawDetected = firstChannel['detected_language'] as String?;
+      if (rawDetected != null && rawDetected.trim().isNotEmpty) {
+        detectedSet.add(rawDetected.trim());
+      }
+      final altLangs = firstAlt['languages'];
+      if (altLangs is List) {
+        for (final entry in altLangs) {
+          final code = entry?.toString().trim();
+          if (code != null && code.isNotEmpty) detectedSet.add(code);
+        }
+      }
+      final words = firstAlt['words'];
+      if (words is List) {
+        for (final w in words) {
+          if (w is Map) {
+            final wl = w['language']?.toString().trim();
+            if (wl != null && wl.isNotEmpty) detectedSet.add(wl);
+          }
+        }
+      }
+
+      final detectedLanguages = detectedSet.toList(growable: false);
+      final detectedLanguage =
+          (rawDetected != null && rawDetected.trim().isNotEmpty)
+              ? rawDetected.trim()
+              : (detectedLanguages.isNotEmpty ? detectedLanguages.first : null);
       final confidence = (firstAlt['confidence'] as num?)?.toDouble();
 
       return DeepgramTranscriptionResponse(
@@ -92,6 +121,7 @@ class DeepgramUploadService {
         transcript: transcript,
         durationSeconds: duration,
         detectedLanguage: detectedLanguage,
+        detectedLanguages: detectedLanguages,
         confidence: confidence,
       );
     } on DioException catch (e) {

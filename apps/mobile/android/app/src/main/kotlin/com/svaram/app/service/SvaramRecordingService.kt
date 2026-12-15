@@ -25,6 +25,7 @@ import com.svaram.app.audio.WavAudioRecorder
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.RecordingEventBus
 import com.svaram.app.ime.SvaramInputMethodService
+import com.svaram.app.language.SpeechConfigSnapshot
 import com.svaram.app.network.NativeTranscriptionClient
 import com.svaram.app.overlay.SvaramOverlayService
 import java.io.File
@@ -73,6 +74,7 @@ class SvaramRecordingService : Service() {
     private var focusRequest: AudioFocusRequest? = null
     private var maxDurationSeconds: Int = 120
     private var isTranscribingNative = false
+    private var activeSessionConfig = SpeechConfigSnapshot()
 
     private val durationTicker = object : Runnable {
         override fun run() {
@@ -152,7 +154,10 @@ class SvaramRecordingService : Service() {
         }
 
         activeSource = source
+        activeSource = source
         maxDurationSeconds = NativeSessionStore.getMaxRecordingSeconds(this)
+        // Capture speech configuration once per session so mid-recording edits apply only to the next session.
+        activeSessionConfig = NativeSessionStore.getSpeechPreferencesSnapshot(this)
 
         ensureNotificationChannel()
         val notification = buildNotification(isPaused = false, statusText = getString(R.string.recording_notification_text))
@@ -323,6 +328,7 @@ class SvaramRecordingService : Service() {
                 context = applicationContext,
                 filePath = result.filePath,
                 durationMs = result.durationMs,
+                sessionConfig = activeSessionConfig,
             )
 
             mainHandler.post {
@@ -340,6 +346,7 @@ class SvaramRecordingService : Service() {
                         mapOf(
                             "transcriptText" to text,
                             "detectedLanguage" to outcome.detectedLanguage,
+                            "detectedLanguages" to outcome.detectedLanguages,
                             "chargedSeconds" to outcome.chargedSeconds,
                             "durationMs" to result.durationMs,
                             "insertStatus" to commitResult.name,

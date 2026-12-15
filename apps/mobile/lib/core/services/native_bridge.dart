@@ -127,4 +127,24 @@ class NativeBridge {
       // No-op in headless unit tests
     }
   }
+
+  Future<Map<String, dynamic>?> loadSpeechPreferences() async {
+    try {
+      final raw = await _method.invokeMethod<Map<Object?, Object?>>(
+        'loadSpeechPreferences',
+      );
+      if (raw == null) return null;
+      return raw.map((k, v) => MapEntry(k.toString(), v));
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<void> saveSpeechPreferences(Map<String, dynamic> payload) async {
+    try {
+      await _method.invokeMethod('saveSpeechPreferences', payload);
+    } on MissingPluginException {
+      // No-op in headless unit tests
+    }
+  }
 }

@@ -5,6 +5,7 @@ import { issueSessionToken } from "@/lib/auth/session";
 import { getDb } from "@/lib/database/client";
 import { userPreferences, users } from "@/lib/database/schema";
 import { handleApiError } from "@/lib/errors/api-error";
+import { serializePreferences } from "@/lib/services/preferences.service";
 import { getOrCreateCurrentUsagePeriod } from "@/lib/services/usage.service";
 import { enforceRateLimit } from "@/lib/utils/rate-limit";
 import { googleAuthSchema } from "@/lib/validation/schemas";
@@ -77,17 +78,7 @@ export async function POST(request: Request) {
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
       },
-      preferences: preferences
-        ? {
-            preferredLanguage: preferences.preferredLanguage,
-            transcriptionLanguageMode: preferences.transcriptionLanguageMode,
-            autoPunctuation: preferences.autoPunctuation,
-            autoCapitalization: preferences.autoCapitalization,
-            historyEnabled: preferences.historyEnabled,
-            hapticFeedback: preferences.hapticFeedback,
-            floatingEnabled: preferences.floatingEnabled,
-          }
-        : null,
+      preferences: preferences ? serializePreferences(preferences) : null,
     });
   } catch (error) {
     return handleApiError(error);

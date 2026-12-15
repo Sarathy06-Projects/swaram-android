@@ -1,31 +1,278 @@
-class LanguageOption {
-  const LanguageOption({
+/// Centralized capability definition for every speech recognition language
+/// supported by Svaram on Deepgram Nova-3.
+class LanguageCapability {
+  const LanguageCapability({
     required this.code,
-    required this.name,
+    required this.englishName,
     required this.nativeName,
+    required this.compactBadge,
+    required this.supportsWritingStyle,
+    required this.supportsNova3Fixed,
+    required this.supportsNova3MultilingualHint,
+    this.romanizedLabel,
+    this.nativeExample,
+    this.romanizedExample,
+    this.mixedNativeExample,
+    this.mixedRomanizedExample,
+    this.multilingualLimitationNote,
   });
 
   final String code;
-  final String name;
+  final String englishName;
   final String nativeName;
+  final String compactBadge;
+  final bool supportsWritingStyle;
+  final bool supportsNova3Fixed;
+  final bool supportsNova3MultilingualHint;
+  final String? romanizedLabel;
+  final String? nativeExample;
+  final String? romanizedExample;
+  final String? mixedNativeExample;
+  final String? mixedRomanizedExample;
+  final String? multilingualLimitationNote;
+
+  String get selectionPrompt => 'How should Svaram write your speech?';
 }
 
-const List<LanguageOption> kSupportedLanguages = [
-  LanguageOption(
-    code: 'multi',
-    name: 'Multilingual (Auto Code-Switching)',
-    nativeName: 'Auto',
+const List<LanguageCapability> kSpeechLanguages = [
+  LanguageCapability(
+    code: 'en',
+    englishName: 'English',
+    nativeName: 'English',
+    compactBadge: 'EN',
+    supportsWritingStyle: false,
+    supportsNova3Fixed: true,
+    supportsNova3MultilingualHint: true,
   ),
-  LanguageOption(code: 'en-IN', name: 'English (India)', nativeName: 'English'),
-  LanguageOption(code: 'en-US', name: 'English (US)', nativeName: 'English'),
-  LanguageOption(code: 'ta', name: 'Tamil', nativeName: 'தமிழ்'),
-  LanguageOption(code: 'hi', name: 'Hindi', nativeName: 'हिन्दी'),
-  LanguageOption(code: 'te', name: 'Telugu', nativeName: 'తెలుగు'),
-  LanguageOption(code: 'ml', name: 'Malayalam', nativeName: 'മലയാളം'),
-  LanguageOption(code: 'es', name: 'Spanish', nativeName: 'Español'),
-  LanguageOption(code: 'fr', name: 'French', nativeName: 'Français'),
-  LanguageOption(code: 'de', name: 'German', nativeName: 'Deutsch'),
-  LanguageOption(code: 'pt', name: 'Portuguese', nativeName: 'Português'),
-  LanguageOption(code: 'ja', name: 'Japanese', nativeName: '日本語'),
-  LanguageOption(code: 'it', name: 'Italian', nativeName: 'Italiano'),
+  LanguageCapability(
+    code: 'ta',
+    englishName: 'Tamil',
+    nativeName: 'தமிழ்',
+    compactBadge: 'தமிழ்',
+    supportsWritingStyle: true,
+    supportsNova3Fixed: true,
+    supportsNova3MultilingualHint: true,
+    romanizedLabel: 'Romanized (Tanglish)',
+    nativeExample: 'நான் வீட்டிற்கு செல்கிறேன்.',
+    romanizedExample: 'Naan veetukku selgiren.',
+    mixedNativeExample: 'நாளைக்கு meeting இருக்கு.',
+    mixedRomanizedExample: 'Naalaikku meeting irukku.',
+  ),
+  LanguageCapability(
+    code: 'te',
+    englishName: 'Telugu',
+    nativeName: 'తెలుగు',
+    compactBadge: 'తెలుగు',
+    supportsWritingStyle: true,
+    supportsNova3Fixed: true,
+    supportsNova3MultilingualHint: true,
+    romanizedLabel: 'Romanized Telugu',
+    nativeExample: 'నేను ఇంటికి వెళ్తున్నాను.',
+    romanizedExample: 'Nenu intiki velthunnanu.',
+    mixedNativeExample: 'రేపు office లో meeting ఉంది.',
+    mixedRomanizedExample: 'Repu office lo meeting undi.',
+  ),
+  LanguageCapability(
+    code: 'kn',
+    englishName: 'Kannada',
+    nativeName: 'ಕನ್ನಡ',
+    compactBadge: 'ಕನ್ನಡ',
+    supportsWritingStyle: true,
+    supportsNova3Fixed: true,
+    supportsNova3MultilingualHint: true,
+    romanizedLabel: 'Romanized Kannada',
+    nativeExample: 'ನಾನು ಮನೆಗೆ ಹೋಗುತ್ತಿದ್ದೇನೆ.',
+    romanizedExample: 'Naanu manege hoguttiddene.',
+    mixedNativeExample: 'ನಾಳೆ office ನಲ್ಲಿ meeting ಇದೆ.',
+    mixedRomanizedExample: 'Naale office nalli meeting ide.',
+  ),
+  LanguageCapability(
+    code: 'ml',
+    englishName: 'Malayalam',
+    nativeName: 'മലയാളം',
+    compactBadge: 'മലയാളം',
+    supportsWritingStyle: true,
+    supportsNova3Fixed: true,
+    supportsNova3MultilingualHint: false,
+    romanizedLabel: 'Romanized Malayalam',
+    nativeExample: 'ഞാൻ വീട്ടിലേക്ക് പോകുന്നു.',
+    romanizedExample: 'Njaan veettilekku pokunnu.',
+    mixedNativeExample: 'നാളെ office ൽ meeting ഉണ്ട്.',
+    mixedRomanizedExample: 'Naale office il meeting undu.',
+    multilingualLimitationNote:
+        'Malayalam uses Nova-3 monolingual recognition directly when selected here. Deepgram does not support it as a multilingual Auto language hint.',
+  ),
+  LanguageCapability(
+    code: 'hi',
+    englishName: 'Hindi',
+    nativeName: 'हिन्दी',
+    compactBadge: 'हिन्दी',
+    supportsWritingStyle: true,
+    supportsNova3Fixed: true,
+    supportsNova3MultilingualHint: true,
+    romanizedLabel: 'Romanized Hindi',
+    nativeExample: 'मैं घर जा रहा हूँ।',
+    romanizedExample: 'Main ghar jaa raha hoon.',
+    mixedNativeExample: 'कल office में meeting है.',
+    mixedRomanizedExample: 'Kal office mein meeting hai.',
+  ),
 ];
+
+const List<String> kIndicLanguageCodes = ['ta', 'te', 'kn', 'ml', 'hi'];
+
+Map<String, String> defaultPerLanguageWritingPreferences() => {
+      for (final code in kIndicLanguageCodes) code: 'native',
+    };
+
+/// Resolves a stored or backend language identifier into a canonical Svaram
+/// [LanguageCapability], or `null` for automatic / legacy `multi` values.
+LanguageCapability? findSpeechLanguage(String? rawCode) {
+  if (rawCode == null) return null;
+  final normalized = rawCode.trim().toLowerCase();
+  if (normalized.isEmpty || normalized == 'multi' || normalized == 'auto') {
+    return null;
+  }
+  final base = normalized.split('-').first;
+  for (final cap in kSpeechLanguages) {
+    if (cap.code == base) return cap;
+  }
+  return null;
+}
+
+bool isSupportedSpeechLanguageCode(String? code) =>
+    findSpeechLanguage(code) != null;
+
+class UnsupportedSpeechLanguageException implements Exception {
+  UnsupportedSpeechLanguageException(this.code)
+      : message =
+            'Speech language "$code" is not supported on this Nova-3 configuration.';
+
+  final String code;
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Validates and returns the Deepgram Nova-3 fixed-language query parameters.
+/// Never falls back silently to English for an unsupported language code.
+Map<String, dynamic> buildDeepgramQuerySpec({
+  required String recognitionMode,
+  String? preferredLanguage,
+  List<String> preferredLanguageHints = const [],
+}) {
+  if (recognitionMode == 'fixed') {
+    final cap = findSpeechLanguage(preferredLanguage);
+    if (cap == null || !cap.supportsNova3Fixed) {
+      throw UnsupportedSpeechLanguageException(preferredLanguage ?? 'null');
+    }
+    return {
+      'model': 'nova-3',
+      'language': cap.code,
+      'languageHints': const <String>[],
+      'excludedHints': const <String>[],
+    };
+  }
+
+  final sanitized = sanitizeMultilingualHints(preferredLanguageHints);
+  return {
+    'model': 'nova-3',
+    'language': 'multi',
+    'languageHints': sanitized.acceptedHints,
+    'excludedHints': sanitized.excludedHints,
+  };
+}
+
+class MultilingualHintSanitizationResult {
+  const MultilingualHintSanitizationResult({
+    required this.acceptedHints,
+    required this.excludedHints,
+  });
+
+  final List<String> acceptedHints;
+  final List<String> excludedHints;
+}
+
+MultilingualHintSanitizationResult sanitizeMultilingualHints(
+  List<String> requestedHints,
+) {
+  final seen = <String>{};
+  final accepted = <String>[];
+  final excluded = <String>[];
+
+  for (final raw in requestedHints) {
+    final cap = findSpeechLanguage(raw);
+    if (cap == null) {
+      final cleaned = raw.trim().toLowerCase();
+      if (cleaned.isNotEmpty && !excluded.contains(cleaned)) {
+        excluded.add(cleaned);
+      }
+      continue;
+    }
+    if (!seen.add(cap.code)) continue;
+    if (cap.supportsNova3MultilingualHint) {
+      accepted.add(cap.code);
+    } else {
+      excluded.add(cap.code);
+    }
+  }
+  return MultilingualHintSanitizationResult(
+    acceptedHints: accepted,
+    excludedHints: excluded,
+  );
+}
+
+String formatLanguageDisplayName(String? rawCode) {
+  if (rawCode == null ||
+      rawCode.trim().isEmpty ||
+      rawCode.toLowerCase() == 'multi' ||
+      rawCode.toLowerCase() == 'auto') {
+    return 'Automatic detection';
+  }
+  final cap = findSpeechLanguage(rawCode);
+  if (cap != null) {
+    return cap.code == 'en'
+        ? cap.englishName
+        : '${cap.englishName} (${cap.nativeName})';
+  }
+  return rawCode.toUpperCase();
+}
+
+String formatCompactLanguageBadge({
+  required String recognitionMode,
+  String? preferredLanguage,
+  String? writingStyle,
+  Map<String, String> perLanguageWritingPreferences = const {},
+}) {
+  if (recognitionMode == 'auto') {
+    return writingStyle == 'romanized' ? 'Auto · Romanized' : 'Auto';
+  }
+  final cap = findSpeechLanguage(preferredLanguage);
+  if (cap == null) return 'Auto';
+  if (!cap.supportsWritingStyle) return cap.englishName;
+  final style = perLanguageWritingPreferences[cap.code] ?? writingStyle ?? 'native';
+  final shortStyle = style == 'romanized'
+      ? (cap.code == 'ta' ? 'Tanglish' : 'Romanized')
+      : cap.nativeName;
+  return '${cap.englishName} · $shortStyle';
+}
+
+String formatSpeechSummaryLine({
+  required String recognitionMode,
+  String? preferredLanguage,
+  required String writingStyle,
+  Map<String, String> perLanguageWritingPreferences = const {},
+}) {
+  if (recognitionMode == 'auto') {
+    return writingStyle == 'romanized'
+        ? 'Automatic detection · Default Romanized'
+        : 'Automatic detection · Native script';
+  }
+  final cap = findSpeechLanguage(preferredLanguage);
+  if (cap == null) return 'Automatic detection';
+  if (!cap.supportsWritingStyle) return cap.englishName;
+  final style = perLanguageWritingPreferences[cap.code] ?? writingStyle;
+  final styleLabel =
+      style == 'romanized' ? (cap.romanizedLabel ?? 'Romanized') : '${cap.nativeName} (Native)';
+  return '${cap.englishName} · $styleLabel';
+}

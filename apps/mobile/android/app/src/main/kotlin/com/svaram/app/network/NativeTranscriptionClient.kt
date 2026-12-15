@@ -2,6 +2,9 @@ package com.svaram.app.network
 
 import android.content.Context
 import com.svaram.app.bridge.NativeSessionStore
+import com.svaram.app.language.OutputScriptFormatter
+import com.svaram.app.language.SpeechConfigSnapshot
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -11,6 +14,7 @@ data class NativeTranscriptionOutcome(
     val ok: Boolean,
     val transcriptText: String = "",
     val detectedLanguage: String? = null,
+    val detectedLanguages: List<String> = emptyList(),
     val chargedSeconds: Int = 0,
     val errorCode: String? = null,
     val errorMessage: String? = null,
@@ -18,8 +22,8 @@ data class NativeTranscriptionOutcome(
 
 /**
  * Executes Svaram's backend-authorized Deepgram Nova-3 prerecorded pipeline directly
- * from native Android services (floating bubble / Svaram Keyboard) when Flutter UI is
- * backgrounded or inactive.
+ * from native Android services (floating bubble / Svaram Keyboard) using the locked
+ * session SpeechConfigSnapshot, formatting output script before insertion.
  */
 object NativeTranscriptionClient {
 
@@ -27,6 +31,7 @@ object NativeTranscriptionClient {
         context: Context,
         filePath: String,
         durationMs: Long,
+        sessionConfig: SpeechConfigSnapshot = NativeSessionStore.getSpeechPreferencesSnapshot(context),
     ): NativeTranscriptionOutcome {
         val file = File(filePath)
         try {
@@ -48,14 +53,24 @@ object NativeTranscriptionClient {
                 )
             }
 
-            val language = NativeSessionStore.getPreferredLanguage(context)
             val estimatedSec = ((durationMs + 999L) / 1000L).toInt().coerceIn(1, 300)
 
-            // 1. Authorize job + obtain short-lived Deepgram JWT
+            // 1. Authorize job with session Speech & Language settings
             val authPayload = JSONObject().apply {
-                put("language", language)
+                put("recognitionMode", sessionConfig.recognitionMode)
+                if (sessionConfig.preferredLanguage != null) {
+                    put("preferredLanguage", sessionConfig.preferredLanguage)
+                    put("language", sessionConfig.preferredLanguage)
+                } else {
+                    put("language", "multi")
+                }
+                if (sessionConfig.preferredLanguageHints.isNotEmpty()) {
+                    put("preferredLanguageHints", JSONArray(sessionConfig.preferredLanguageHints))
+                }
+                put("writingStyle", sessionConfig.writingStyle)
                 put("estimatedDurationSeconds", estimatedSec)
             }
+
             val authRes = postJson(
                 url = "$baseUrl/api/transcription/authorize",
                 bearerToken = sessionToken,
@@ -92,7 +107,6 @@ object NativeTranscriptionClient {
             )
 
             if (!dgRes.ok || dgRes.json == null) {
-                // Report failed job so user is never billed
                 reportFailure(baseUrl, sessionToken, jobId, dgRes.errorCode ?: "DEEPGRAM_FAILED")
                 return NativeTranscriptionOutcome(
                     ok = false,
@@ -110,19 +124,24 @@ object NativeTranscriptionClient {
             val alternatives = firstChannel?.optJSONArray("alternatives")
             val firstAlt = if (alternatives != null && alternatives.length() > 0) alternatives.optJSONObject(0) else null
 
-            val transcript = firstAlt?.optString("transcript").orEmpty().trim()
-            val detectedLang = firstChannel?.optString("detected_language").orEmpty().ifEmpty { null }
+            val rawTranscript = firstAlt?.optString("transcript").orEmpty().trim()
+            val detectedLanguages = extractLanguages(firstChannel, firstAlt)
+            val detectedLang = detectedLanguages.firstOrNull()
+                ?: sessionConfig.preferredLanguage
             val confidence = if (firstAlt != null && firstAlt.has("confidence")) {
                 firstAlt.optDouble("confidence")
             } else {
                 null
             }
 
-            // 3. Complete job & bill atomically on backend
+            // 3. Apply Output Script Transformation (Native / Romanized) cleanly before completion & commit
+            val formattedTranscript = OutputScriptFormatter.format(rawTranscript, sessionConfig)
+
+            // 4. Complete job & bill atomically on backend
             val completePayload = JSONObject().apply {
                 put("jobId", jobId)
                 put("status", "completed")
-                put("transcriptText", transcript)
+                put("transcriptText", formattedTranscript)
                 if (detectedLang != null) put("detectedLanguage", detectedLang)
                 if (confidence != null && !confidence.isNaN()) put("confidence", confidence)
                 put("audioDurationSeconds", dgDuration)
@@ -139,8 +158,9 @@ object NativeTranscriptionClient {
             if (!completeRes.ok) {
                 return NativeTranscriptionOutcome(
                     ok = false,
-                    transcriptText = transcript,
+                    transcriptText = formattedTranscript,
                     detectedLanguage = detectedLang,
+                    detectedLanguages = detectedLanguages,
                     errorCode = completeRes.errorCode ?: "COMPLETE_FAILED",
                     errorMessage = completeRes.errorMessage ?: "Failed to finalize usage accounting.",
                 )
@@ -149,8 +169,9 @@ object NativeTranscriptionClient {
             val chargedSeconds = completeRes.json?.optInt("chargedSeconds", 0) ?: 0
             return NativeTranscriptionOutcome(
                 ok = true,
-                transcriptText = transcript,
+                transcriptText = formattedTranscript,
                 detectedLanguage = detectedLang,
+                detectedLanguages = detectedLanguages,
                 chargedSeconds = chargedSeconds,
             )
         } catch (e: Exception) {
@@ -164,6 +185,29 @@ object NativeTranscriptionClient {
                 file.delete()
             }
         }
+    }
+
+    private fun extractLanguages(channel: JSONObject?, alt: JSONObject?): List<String> {
+        val list = mutableListOf<String>()
+        val channelLang = channel?.optString("detected_language").orEmpty().trim()
+        if (channelLang.isNotEmpty()) list.add(channelLang)
+
+        val altLangs = alt?.optJSONArray("languages")
+        if (altLangs != null) {
+            for (i in 0 until altLangs.length()) {
+                val code = altLangs.optString(i).trim()
+                if (code.isNotEmpty() && code !in list) list.add(code)
+            }
+        }
+
+        val words = alt?.optJSONArray("words")
+        if (words != null) {
+            for (i in 0 until words.length()) {
+                val wLang = words.optJSONObject(i)?.optString("language").orEmpty().trim()
+                if (wLang.isNotEmpty() && wLang !in list) list.add(wLang)
+            }
+        }
+        return list
     }
 
     private fun reportFailure(

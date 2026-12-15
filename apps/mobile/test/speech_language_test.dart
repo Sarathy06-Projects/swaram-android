@@ -1,0 +1,634 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:svaram/app/providers.dart';
+import 'package:svaram/core/constants/languages.dart';
+import 'package:svaram/core/errors/app_exception.dart';
+import 'package:svaram/core/network/api_client.dart';
+import 'package:svaram/core/permissions/permission_state.dart';
+import 'package:svaram/core/services/deepgram_upload_service.dart';
+import 'package:svaram/core/services/native_bridge.dart';
+import 'package:svaram/core/services/output_script_formatter.dart';
+import 'package:svaram/core/storage/secure_session_storage.dart';
+import 'package:svaram/features/authentication/auth_controller.dart';
+import 'package:svaram/features/languages/languages_controller.dart';
+import 'package:svaram/features/languages/languages_screen.dart';
+import 'package:svaram/features/recording/dictation_controller.dart';
+
+class _MemoryNativeBridge extends NativeBridge {
+  final StreamController<Map<String, dynamic>> _events =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  Map<String, dynamic>? savedSpeechPrefs;
+  final List<Map<String, dynamic>> savedCalls = [];
+  final List<String> committedTexts = [];
+
+  @override
+  Stream<Map<String, dynamic>> get recordingEvents => _events.stream;
+
+  void emit(Map<String, dynamic> event) => _events.add(event);
+
+  @override
+  Future<PermissionSnapshot> getPermissions() async =>
+      const PermissionSnapshot.empty();
+
+  @override
+  Future<Map<String, dynamic>?> loadSpeechPreferences() async => savedSpeechPrefs;
+
+  @override
+  Future<void> saveSpeechPreferences(Map<String, dynamic> payload) async {
+    savedSpeechPrefs = Map<String, dynamic>.from(payload);
+    savedCalls.add(Map<String, dynamic>.from(payload));
+  }
+
+  @override
+  Future<void> syncNativeState({
+    String? apiBaseUrl,
+    String? sessionToken,
+    String? preferredLanguage,
+    bool? autoPunctuation,
+    int? maxRecordingSeconds,
+    bool? saveHistory,
+    bool? hapticFeedback,
+  }) async {}
+
+  @override
+  Future<void> startRecording() async {
+    emit({'type': 'started', 'maxDurationSeconds': 120});
+  }
+
+  @override
+  Future<String> commitText(String text) async {
+    committedTexts.add(text);
+    return 'SUCCESS';
+  }
+}
+
+class _MemorySessionStorage extends SecureSessionStorage {
+  StoredSession? session = const StoredSession(
+    token: 'test-session-jwt',
+    expiresAt: '2027-01-01T00:00:00Z',
+    userId: 'user-1',
+    email: 'user@svaram.app',
+  );
+
+  @override
+  Future<StoredSession?> readSession() async => session;
+
+  @override
+  Future<void> saveSession(StoredSession s) async => session = s;
+
+  @override
+  Future<void> clearSession() async => session = null;
+}
+
+class _ConfigurableApiClient extends ApiClient {
+  _ConfigurableApiClient(super.storage);
+
+  bool failNetwork = false;
+  Map<String, dynamic>? serverPrefs;
+  final List<Map<String, dynamic>> patchBodies = [];
+  final List<Map<String, dynamic>> authorizeBodies = [];
+  final List<Map<String, dynamic>> completeBodies = [];
+
+  @override
+  Future<Map<String, dynamic>> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    if (failNetwork) {
+      throw const AppException(
+        code: 'NETWORK_ERROR',
+        message: 'No internet connection.',
+      );
+    }
+    if (path == '/api/preferences') {
+      return {
+        'preferences': serverPrefs ??
+            {
+              'recognitionMode': 'auto',
+              'preferredLanguage': null,
+              'writingStyle': 'native',
+              'perLanguageWritingPreferences': defaultPerLanguageWritingPreferences(),
+              'preferredLanguageHints': <String>[],
+              'settingsUpdatedAt': '2026-12-15T00:00:00Z',
+            },
+      };
+    }
+    return <String, dynamic>{};
+  }
+
+  @override
+  Future<Map<String, dynamic>> patch(
+    String path, {
+    Map<String, dynamic>? data,
+  }) async {
+    if (failNetwork) {
+      throw const AppException(
+        code: 'NETWORK_ERROR',
+        message: 'Network unavailable while syncing.',
+      );
+    }
+    if (path == '/api/preferences') {
+      final body = Map<String, dynamic>.from(data ?? {});
+      patchBodies.add(body);
+      serverPrefs = {
+        ...?serverPrefs,
+        ...body,
+      };
+      return {'preferences': serverPrefs};
+    }
+    return <String, dynamic>{};
+  }
+
+  @override
+  Future<Map<String, dynamic>> post(
+    String path, {
+    Map<String, dynamic>? data,
+  }) async {
+    if (path == '/api/transcription/authorize') {
+      authorizeBodies.add(Map<String, dynamic>.from(data ?? {}));
+      return {
+        'jobId': 'job-123',
+        'uploadUrl': 'https://api.deepgram.com/v1/listen?model=nova-3&language=ta',
+        'accessToken': 'ephemeral-dg-token',
+      };
+    }
+    if (path == '/api/transcription/complete') {
+      completeBodies.add(Map<String, dynamic>.from(data ?? {}));
+      return {
+        'chargedSeconds': 4,
+        'transcript': {
+          'id': 'tr-123',
+          'transcriptText': data?['transcriptText'] ?? '',
+        },
+      };
+    }
+    return <String, dynamic>{};
+  }
+}
+
+class _FakeDeepgramUploadService extends DeepgramUploadService {
+  _FakeDeepgramUploadService(this.nextResponse);
+
+  DeepgramTranscriptionResponse nextResponse;
+
+  @override
+  Future<DeepgramTranscriptionResponse> uploadAndTranscribe({
+    required String uploadUrl,
+    required String accessToken,
+    required String filePath,
+  }) async {
+    return nextResponse;
+  }
+}
+
+class _AuthenticatedNotifier extends AuthController {
+  _AuthenticatedNotifier({
+    required super.apiClient,
+    required super.storage,
+    required super.bridge,
+  }) : super(autoRestore: false) {
+    state = const AuthState.authenticated(
+      StoredSession(
+        token: 'jwt-1',
+        expiresAt: '2027-01-01T00:00:00Z',
+        userId: 'user-1',
+        email: 'user@svaram.app',
+        displayName: 'Sarathy',
+      ),
+    );
+  }
+}
+
+void main() {
+  group('Deepgram language capability registry', () {
+    test('builds unrestricted Nova-3 multilingual query when hints omitted', () {
+      final spec = buildDeepgramQuerySpec(recognitionMode: 'auto');
+      expect(spec['model'], 'nova-3');
+      expect(spec['language'], 'multi');
+      expect(spec['languageHints'], isEmpty);
+    });
+
+    test('excludes Malayalam from Nova-3 multilingual hints cleanly', () {
+      final spec = buildDeepgramQuerySpec(
+        recognitionMode: 'auto',
+        preferredLanguageHints: ['ta', 'ml', 'en'],
+      );
+      expect(spec['language'], 'multi');
+      expect(spec['languageHints'], ['ta', 'en']);
+      expect(spec['excludedHints'], ['ml']);
+    });
+
+    test('uses monolingual ml when Malayalam is chosen as fixed language', () {
+      final spec = buildDeepgramQuerySpec(
+        recognitionMode: 'fixed',
+        preferredLanguage: 'ml',
+      );
+      expect(spec['model'], 'nova-3');
+      expect(spec['language'], 'ml');
+    });
+
+    test('never falls back silently to English for unsupported codes', () {
+      expect(
+        () => buildDeepgramQuerySpec(
+          recognitionMode: 'fixed',
+          preferredLanguage: 'xx',
+        ),
+        throwsA(isA<UnsupportedSpeechLanguageException>()),
+      );
+    });
+  });
+
+  group('OutputScriptFormatter deterministic transliteration', () {
+    test('native mode preserves recognized native scripts untouched', () {
+      const tamil = 'நான் வீட்டிற்கு செல்கிறேன்.';
+      final out = OutputScriptFormatter.format(
+        tamil,
+        const SpeechLanguageSnapshot(
+          recognitionMode: 'fixed',
+          preferredLanguage: 'ta',
+          writingStyle: 'native',
+        ),
+      );
+      expect(out, tamil);
+    });
+
+    test('romanizes Tamil, Telugu, Kannada, Malayalam & Hindi preserving English & numbers', () {
+      final taOut = OutputScriptFormatter.format(
+        'நாளைக்கு meeting 3 PM இருக்கு.',
+        const SpeechLanguageSnapshot(
+          recognitionMode: 'fixed',
+          preferredLanguage: 'ta',
+          writingStyle: 'romanized',
+          perLanguageWritingPreferences: {'ta': 'romanized'},
+        ),
+      );
+      expect(taOut, contains('meeting'));
+      expect(taOut, contains('3 PM'));
+      expect(taOut.endsWith('.'), isTrue);
+      expect(RegExp(r'[\u0B80-\u0BFF]').hasMatch(taOut), isFalse);
+
+      final teOut = OutputScriptFormatter.format(
+        'రేపు office లో meeting ఉంది.',
+        const SpeechLanguageSnapshot(
+          recognitionMode: 'fixed',
+          preferredLanguage: 'te',
+          writingStyle: 'romanized',
+          perLanguageWritingPreferences: {'te': 'romanized'},
+        ),
+      );
+      expect(teOut, contains('office'));
+      expect(teOut, contains('meeting'));
+      expect(RegExp(r'[\u0C00-\u0C7F]').hasMatch(teOut), isFalse);
+
+      final knOut = OutputScriptFormatter.format(
+        'ನಾಳೆ office ನಲ್ಲಿ meeting ಇದೆ.',
+        const SpeechLanguageSnapshot(
+          recognitionMode: 'fixed',
+          preferredLanguage: 'kn',
+          writingStyle: 'romanized',
+          perLanguageWritingPreferences: {'kn': 'romanized'},
+        ),
+      );
+      expect(knOut, contains('office'));
+      expect(RegExp(r'[\u0C80-\u0CFF]').hasMatch(knOut), isFalse);
+
+      final mlOut = OutputScriptFormatter.format(
+        'നാളെ office meeting ഉണ്ട്.',
+        const SpeechLanguageSnapshot(
+          recognitionMode: 'fixed',
+          preferredLanguage: 'ml',
+          writingStyle: 'romanized',
+          perLanguageWritingPreferences: {'ml': 'romanized'},
+        ),
+      );
+      expect(mlOut, contains('office'));
+      expect(mlOut, contains('meeting'));
+      expect(RegExp(r'[\u0D00-\u0D7F]').hasMatch(mlOut), isFalse);
+
+      final hiOut = OutputScriptFormatter.format(
+        'कल office में 2 PM meeting है.',
+        const SpeechLanguageSnapshot(
+          recognitionMode: 'fixed',
+          preferredLanguage: 'hi',
+          writingStyle: 'romanized',
+          perLanguageWritingPreferences: {'hi': 'romanized'},
+        ),
+      );
+      expect(hiOut, contains('office'));
+      expect(hiOut, contains('2 PM'));
+      expect(hiOut, contains('meeting'));
+      expect(RegExp(r'[\u0900-\u097F]').hasMatch(hiOut), isFalse);
+    });
+  });
+
+  group('LanguagePreferencesController state, persistence & offline recovery', () {
+    test('defaults to auto, remembers per-language prefs across switches, and persists across restart', () async {
+      final bridge = _MemoryNativeBridge();
+      final storage = _MemorySessionStorage();
+      final api = _ConfigurableApiClient(storage);
+
+      ProviderContainer makeContainer() => ProviderContainer(
+            overrides: [
+              nativeBridgeProvider.overrideWithValue(bridge),
+              apiClientProvider.overrideWithValue(api),
+              sessionStorageProvider.overrideWithValue(storage),
+              authControllerProvider.overrideWith(
+                (ref) => _AuthenticatedNotifier(
+                  apiClient: api,
+                  storage: storage,
+                  bridge: bridge,
+                ),
+              ),
+              languagePreferencesProvider.overrideWith(
+                (ref) => LanguagePreferencesController(
+                  ref,
+                  api,
+                  bridge,
+                  autoInitialize: false,
+                ),
+              ),
+            ],
+          );
+
+      final c1 = makeContainer();
+      addTearDown(c1.dispose);
+      final ctrl1 = c1.read(languagePreferencesProvider.notifier);
+      await ctrl1.initialize();
+
+      expect(c1.read(languagePreferencesProvider).recognitionMode, 'auto');
+      expect(c1.read(languagePreferencesProvider).preferredLanguage, isNull);
+
+      await ctrl1.selectFixedLanguage('ta');
+      await ctrl1.setWritingStyle('romanized');
+      expect(c1.read(languagePreferencesProvider).writingStyle, 'romanized');
+      expect(bridge.savedCalls, isNotEmpty);
+
+      // Switch to Telugu -> defaults to native
+      await ctrl1.selectFixedLanguage('te');
+      expect(c1.read(languagePreferencesProvider).preferredLanguage, 'te');
+      expect(c1.read(languagePreferencesProvider).writingStyle, 'native');
+      expect(c1.read(languagePreferencesProvider).showWritingStyleSection, isTrue);
+
+      // Switch to English -> hides Indian writing style section
+      await ctrl1.selectFixedLanguage('en');
+      expect(c1.read(languagePreferencesProvider).preferredLanguage, 'en');
+      expect(c1.read(languagePreferencesProvider).showWritingStyleSection, isFalse);
+
+      // Switch back to Tamil -> restores remembered Romanized preference
+      await ctrl1.selectFixedLanguage('ta');
+      expect(c1.read(languagePreferencesProvider).writingStyle, 'romanized');
+
+      // Simulated app restart with a fresh container loading from NativeBridge
+      final c2 = makeContainer();
+      addTearDown(c2.dispose);
+      await c2.read(languagePreferencesProvider.notifier).initialize();
+      final restored = c2.read(languagePreferencesProvider);
+      expect(restored.recognitionMode, 'fixed');
+      expect(restored.preferredLanguage, 'ta');
+      expect(restored.writingStyle, 'romanized');
+      expect(restored.perLanguageWritingPreferences['te'], 'native');
+    });
+
+    test('preserves local updates offline and retries cloud sync on recovery', () async {
+      final bridge = _MemoryNativeBridge();
+      final storage = _MemorySessionStorage();
+      final api = _ConfigurableApiClient(storage)..failNetwork = true;
+
+      final container = ProviderContainer(
+        overrides: [
+          nativeBridgeProvider.overrideWithValue(bridge),
+          apiClientProvider.overrideWithValue(api),
+          sessionStorageProvider.overrideWithValue(storage),
+          authControllerProvider.overrideWith(
+            (ref) => _AuthenticatedNotifier(
+              apiClient: api,
+              storage: storage,
+              bridge: bridge,
+            ),
+          ),
+          languagePreferencesProvider.overrideWith(
+            (ref) => LanguagePreferencesController(
+              ref,
+              api,
+              bridge,
+              autoInitialize: false,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final ctrl = container.read(languagePreferencesProvider.notifier);
+      await ctrl.selectFixedLanguage('kn');
+      await ctrl.setWritingStyle('romanized');
+
+      final offlineState = container.read(languagePreferencesProvider);
+      expect(offlineState.preferredLanguage, 'kn');
+      expect(offlineState.writingStyle, 'romanized');
+      expect(offlineState.syncStatus, SpeechSyncStatus.offline);
+      expect(offlineState.hasPendingCloudSync, isTrue);
+      expect(bridge.savedSpeechPrefs?['preferredLanguage'], 'kn');
+
+      // Recover network and retry sync
+      api.failNetwork = false;
+      await ctrl.retryCloudSync();
+      final synced = container.read(languagePreferencesProvider);
+      expect(synced.syncStatus, SpeechSyncStatus.saved);
+      expect(synced.hasPendingCloudSync, isFalse);
+      expect(api.patchBodies.last['preferredLanguage'], 'kn');
+    });
+
+    test('rejects Malayalam hint inside Auto mode with clear compatibility message', () async {
+      final bridge = _MemoryNativeBridge();
+      final storage = _MemorySessionStorage();
+      final api = _ConfigurableApiClient(storage);
+
+      final container = ProviderContainer(
+        overrides: [
+          nativeBridgeProvider.overrideWithValue(bridge),
+          apiClientProvider.overrideWithValue(api),
+          sessionStorageProvider.overrideWithValue(storage),
+          languagePreferencesProvider.overrideWith(
+            (ref) => LanguagePreferencesController(
+              ref,
+              api,
+              bridge,
+              autoInitialize: false,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final ctrl = container.read(languagePreferencesProvider.notifier);
+      await ctrl.toggleLanguageHint('ml');
+      final st = container.read(languagePreferencesProvider);
+      expect(st.preferredLanguageHints, isEmpty);
+      expect(st.syncStatus, SpeechSyncStatus.unsupportedLanguage);
+      expect(st.syncMessage, contains('Malayalam'));
+    });
+  });
+
+  group('Active session stability', () {
+    test('keeps active recording locked to start-of-session settings when preferences change mid-recording', () async {
+      final bridge = _MemoryNativeBridge();
+      final storage = _MemorySessionStorage();
+      final api = _ConfigurableApiClient(storage);
+      final fakeUpload = _FakeDeepgramUploadService(
+        const DeepgramTranscriptionResponse(
+          requestId: 'dg-req-1',
+          transcript: 'நாளைக்கு meeting இருக்கு.',
+          durationSeconds: 3.2,
+          detectedLanguage: 'ta',
+          detectedLanguages: ['ta'],
+        ),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          nativeBridgeProvider.overrideWithValue(bridge),
+          apiClientProvider.overrideWithValue(api),
+          sessionStorageProvider.overrideWithValue(storage),
+          deepgramUploadServiceProvider.overrideWithValue(fakeUpload),
+          authControllerProvider.overrideWith(
+            (ref) => _AuthenticatedNotifier(
+              apiClient: api,
+              storage: storage,
+              bridge: bridge,
+            ),
+          ),
+          languagePreferencesProvider.overrideWith(
+            (ref) => LanguagePreferencesController(
+              ref,
+              api,
+              bridge,
+              autoInitialize: false,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final langCtrl = container.read(languagePreferencesProvider.notifier);
+      await langCtrl.selectFixedLanguage('ta');
+      await langCtrl.setWritingStyle('romanized');
+
+      final dictCtrl = container.read(dictationControllerProvider.notifier);
+      await dictCtrl.startDictation();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(container.read(dictationControllerProvider).phase, DictationPhase.recording);
+
+      // User changes settings while recording is still active
+      await langCtrl.selectFixedLanguage('hi');
+      await langCtrl.setWritingStyle('native');
+
+      // Stop event arrives after settings changed
+      bridge.emit({
+        'type': 'stopped',
+        'filePath': '${Directory.systemTemp.path}/unused.wav',
+        'durationMs': 3200,
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      // Verify authorize sent locked Tamil session and formatted Tamil text as Romanized
+      expect(api.authorizeBodies.last['language'], 'ta');
+      expect(api.authorizeBodies.last['writingStyle'], 'romanized');
+      final committed = bridge.committedTexts.last;
+      expect(committed, contains('meeting'));
+      expect(RegExp(r'[\u0B80-\u0BFF]').hasMatch(committed), isFalse);
+
+      // Preference state updated cleanly for the next session
+      expect(container.read(languagePreferencesProvider).preferredLanguage, 'hi');
+    });
+  });
+
+  group('Speech & Language screen UI', () {
+    testWidgets('expands fixed languages, shows Tanglish for Tamil, hides script cards for English, and warns during active recording', (tester) async {
+      final bridge = _MemoryNativeBridge();
+      final storage = _MemorySessionStorage();
+      final api = _ConfigurableApiClient(storage);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(bridge),
+            apiClientProvider.overrideWithValue(api),
+            sessionStorageProvider.overrideWithValue(storage),
+            authControllerProvider.overrideWith(
+              (ref) => _AuthenticatedNotifier(
+                apiClient: api,
+                storage: storage,
+                bridge: bridge,
+              ),
+            ),
+            languagePreferencesProvider.overrideWith(
+              (ref) => LanguagePreferencesController(
+                ref,
+                api,
+                bridge,
+                autoInitialize: false,
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: LanguagesScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Speech & Language'), findsOneWidget);
+      expect(
+        find.text('Choose how Svaram understands and writes your voice.'),
+        findsOneWidget,
+      );
+      expect(find.text('Automatic detection'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('mode_fixed_card')),
+        200,
+      );
+      await tester.tap(find.byKey(const Key('mode_fixed_card')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('English'), findsAtLeastNWidgets(1));
+      expect(find.text('தமிழ்'), findsAtLeastNWidgets(1));
+      expect(find.text('తెలుగు'), findsAtLeastNWidgets(1));
+      expect(find.text('ಕನ್ನಡ'), findsAtLeastNWidgets(1));
+      expect(find.text('മലയാളം'), findsAtLeastNWidgets(1));
+      expect(find.text('हिन्दी'), findsAtLeastNWidgets(1));
+
+      // Tamil shows Native vs Tanglish cards
+      await tester.scrollUntilVisible(find.byKey(const Key('writing_romanized_ta')), 250);
+      expect(find.text('How should Svaram write your speech?'), findsOneWidget);
+      expect(find.text('Romanized (Tanglish)'), findsOneWidget);
+
+      // Switching to English hides Indian writing preference section
+      await tester.scrollUntilVisible(find.byKey(const Key('lang_card_en')), -250);
+      await tester.ensureVisible(find.byKey(const Key('lang_card_en')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('lang_card_en')));
+      await tester.pumpAndSettle();
+      expect(find.text('How should Svaram write your speech?'), findsNothing);
+
+      // Switching to Telugu shows Romanized Telugu
+      await tester.scrollUntilVisible(find.byKey(const Key('lang_card_te')), 200);
+      await tester.ensureVisible(find.byKey(const Key('lang_card_te')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('lang_card_te')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byKey(const Key('writing_romanized_te')), 250);
+      expect(find.text('Romanized Telugu'), findsOneWidget);
+
+      // Simulate active recording banner
+      bridge.emit({'type': 'started', 'maxDurationSeconds': 120});
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Recording session active'), -300);
+      await tester.ensureVisible(find.text('Recording session active'));
+      expect(find.text('Recording session active'), findsOneWidget);
+    });
+  });
+}

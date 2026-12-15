@@ -100,7 +100,7 @@ class _TranscriptionResultScreenState
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
-    return Scaffold(
+    return SvaramAmbientScaffold(
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),

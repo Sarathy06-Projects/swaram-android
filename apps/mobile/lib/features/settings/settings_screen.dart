@@ -114,7 +114,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     final maxDurationText = usage.planName == 'Pro' ? '5 min (Pro)' : '2 min (Free)';
 
-    return Scaffold(
+    return SvaramAmbientScaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

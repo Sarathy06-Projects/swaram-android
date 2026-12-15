@@ -44,25 +44,28 @@ class SvaramTheme {
       return BoxDecoration(
         gradient: RadialGradient(
           center: const Alignment(0, -1.05),
-          radius: 1.05,
+          radius: 1.25,
           colors: [
-            skyGlowDark.withValues(alpha: 0.22),
-            const Color(0xFF58CEE8).withValues(alpha: 0.0),
+            const Color(0xFF4FB8F6).withValues(alpha: 0.68),
+            const Color(0xFF2B84C2).withValues(alpha: 0.36),
+            const Color(0xFF153754).withValues(alpha: 0.14),
+            darkBackground.withValues(alpha: 0.0),
           ],
-          stops: const [0.0, 0.8],
+          stops: const [0.0, 0.36, 0.68, 1.0],
         ),
       );
     }
     return BoxDecoration(
-      gradient: RadialGradient(
-        center: const Alignment(0, -1.05),
-        radius: 1.15,
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
         colors: [
-          skyGlow.withValues(alpha: 0.85),
-          skyGlow.withValues(alpha: 0.28),
+          const Color(0xFFB3DEFF),
+          const Color(0xFFD5EDFF).withValues(alpha: 0.88),
+          const Color(0xFFEEF7FF).withValues(alpha: 0.55),
           surfaceWhite.withValues(alpha: 0.0),
         ],
-        stops: const [0.0, 0.45, 0.9],
+        stops: const [0.0, 0.32, 0.68, 1.0],
       ),
     );
   }
@@ -205,6 +208,61 @@ class SvaramTheme {
           if (states.contains(WidgetState.selected)) return primaryBlue;
           return darkSurfaceElevated;
         }),
+      ),
+    );
+  }
+}
+
+/// Shared Scaffold providing the ambient Light sky-blue and bright Dark horizon
+/// gradient behind the app bar and top cards across every Svaram screen.
+class SvaramAmbientScaffold extends StatelessWidget {
+  const SvaramAmbientScaffold({
+    super.key,
+    this.appBar,
+    required this.body,
+    this.bottomNavigationBar,
+    this.floatingActionButton,
+    this.glowHeight = 360,
+    this.wrapBodyInSafeArea = true,
+  });
+
+  final PreferredSizeWidget? appBar;
+  final Widget body;
+  final Widget? bottomNavigationBar;
+  final Widget? floatingActionButton;
+  final double glowHeight;
+  final bool wrapBodyInSafeArea;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor =
+        isDark ? SvaramTheme.darkBackground : SvaramTheme.backgroundNeutral;
+
+    return Scaffold(
+      backgroundColor: bgColor,
+      extendBodyBehindAppBar: appBar != null,
+      appBar: appBar,
+      bottomNavigationBar: bottomNavigationBar,
+      floatingActionButton: floatingActionButton,
+      body: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: glowHeight,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: SvaramTheme.screenTopGlowDecoration(context),
+              ),
+            ),
+          ),
+          if (wrapBodyInSafeArea)
+            SafeArea(bottom: false, child: body)
+          else
+            body,
+        ],
       ),
     );
   }

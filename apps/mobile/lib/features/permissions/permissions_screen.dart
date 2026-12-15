@@ -49,9 +49,8 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
     final completedCount = snapshot.completedCount;
     final allDone = snapshot.allCompleted;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
+    return SvaramAmbientScaffold(
+      body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: Column(
@@ -209,7 +208,6 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
             ),
           ),
         ),
-      ),
     );
   }
 }

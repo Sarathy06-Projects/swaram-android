@@ -38,9 +38,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
+    return SvaramAmbientScaffold(
+      body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
             child: Padding(
@@ -127,7 +126,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
           ),
         ),
-      ),
     );
   }
 }

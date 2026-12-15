@@ -94,7 +94,7 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
-    return Scaffold(
+    return SvaramAmbientScaffold(
       appBar: AppBar(
         title: const Text('Notes'),
         actions: [

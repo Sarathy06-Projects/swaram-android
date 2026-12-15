@@ -26,6 +26,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     precacheImage(const AssetImage('assets/images/home_sky_card.png'), context);
+    precacheImage(
+      const AssetImage('assets/images/home_sky_dark_card.png'),
+      context,
+    );
   }
 
   @override
@@ -131,9 +135,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             top: 0,
             left: 0,
             right: 0,
-            height: 340,
+            height: 410,
             child: IgnorePointer(
-              child: Container(
+              child: DecoratedBox(
                 decoration: SvaramTheme.screenTopGlowDecoration(context),
               ),
             ),
@@ -326,7 +330,7 @@ class _HeroSkyRecordingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderColor = isDark
-        ? SvaramTheme.primaryBlue.withValues(alpha: 0.45)
+        ? const Color(0xFF1D3349)
         : SvaramTheme.skyBorder;
 
     return Container(
@@ -335,7 +339,7 @@ class _HeroSkyRecordingCard extends StatelessWidget {
         border: Border.all(color: borderColor, width: 1),
         boxShadow: [
           BoxShadow(
-            color: SvaramTheme.textPrimary.withValues(alpha: isDark ? 0.35 : 0.04),
+            color: SvaramTheme.textPrimary.withValues(alpha: isDark ? 0.40 : 0.05),
             blurRadius: 30.5,
             offset: const Offset(0, 6),
           ),
@@ -353,35 +357,25 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: isDark
-                        ? const [Color(0xFF0E1B2B), Color(0xFF142438)]
+                        ? const [Color(0xFF0C2B40), Color(0xFF0A2436)]
                         : const [Color(0xFFC2E4FC), Color(0xFFE7F5FF)],
                   ),
                 ),
               ),
             ),
             Positioned.fill(
-              child: Image.asset(
-                'assets/images/home_sky_card.png',
-                fit: BoxFit.cover,
-                alignment: Alignment.center,
-                gaplessPlayback: true,
-              ),
-            ),
-            if (isDark)
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        const Color(0xFF0E1726).withValues(alpha: 0.72),
-                        const Color(0xFF142136).withValues(alpha: 0.80),
-                      ],
-                    ),
-                  ),
+              child: Transform.scale(
+                scale: 1.045,
+                child: Image.asset(
+                  isDark
+                      ? 'assets/images/home_sky_dark_card.png'
+                      : 'assets/images/home_sky_card.png',
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
+                  gaplessPlayback: true,
                 ),
               ),
+            ),
             Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -393,32 +387,28 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                     onTap: onLanguageTap,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
+                        horizontal: 14,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
                         color: isDark
-                            ? const Color(0xFF1C2C42).withValues(alpha: 0.92)
+                            ? const Color(0xFF0B0D11)
                             : SvaramTheme.primaryBlueLight,
                         borderRadius: BorderRadius.circular(9999),
-                        border: isDark
-                            ? Border.all(
-                                color:
-                                    SvaramTheme.primaryBlue.withValues(alpha: 0.4),
-                              )
-                            : null,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.language_rounded,
+                            isDark
+                                ? Icons.translate_rounded
+                                : Icons.language_rounded,
                             size: 14,
                             color: isDark
-                                ? SvaramTheme.skyBorder
+                                ? const Color(0xFFBEC6D3)
                                 : SvaramTheme.primaryBlueDeep,
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 5),
                           Text(
                             languageLabel,
                             style: TextStyle(
@@ -427,7 +417,7 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                               height: 16 / 12,
                               letterSpacing: 0.1,
                               color: isDark
-                                  ? SvaramTheme.skyBorder
+                                  ? const Color(0xFFC7CEDB)
                                   : SvaramTheme.primaryBlueDeep,
                             ),
                           ),
@@ -436,7 +426,7 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  // Diffused glow + symmetric waveform bars + 56px mic button
+                  // Diffused glow + symmetric waveform bars + mic circle button
                   Container(
                     height: 72,
                     padding: const EdgeInsets.symmetric(vertical: 8),
@@ -447,15 +437,18 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                         radius: 1.0,
                         colors: isDark
                             ? [
-                                SvaramTheme.primaryBlue.withValues(alpha: 0.25),
-                                SvaramTheme.primaryBlue.withValues(alpha: 0.0),
+                                Colors.white.withValues(alpha: 0.14),
+                                SvaramTheme.primaryBlue.withValues(alpha: 0.08),
+                                Colors.transparent,
                               ]
                             : [
                                 const Color(0xFFA1E6FF).withValues(alpha: 0.55),
                                 const Color(0xFFDFFDFF).withValues(alpha: 0.45),
                                 const Color(0xFFDFFFFF).withValues(alpha: 0.0),
                               ],
-                        stops: isDark ? const [0.0, 0.85] : const [0.0, 0.48, 0.78],
+                        stops: isDark
+                            ? const [0.0, 0.5, 0.85]
+                            : const [0.0, 0.48, 0.78],
                       ),
                     ),
                     child: Row(
@@ -463,9 +456,11 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                       children: [
                         _WaveformGroup(
                           heights: const [12, 20, 28, 16],
-                          opacities: const [0.40, 0.60, 0.80, 0.55],
+                          opacities: isDark
+                              ? const [0.45, 0.72, 0.90, 0.65]
+                              : const [0.40, 0.60, 0.80, 0.55],
                           barColor: isDark
-                              ? SvaramTheme.skyBorder
+                              ? Colors.white
                               : SvaramTheme.primaryBlueWave,
                         ),
                         const SizedBox(width: 16),
@@ -476,19 +471,25 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                             width: 56,
                             height: 56,
                             decoration: BoxDecoration(
-                              color: SvaramTheme.primaryBlueDark,
+                              color: isDark
+                                  ? const Color(0xFF060709)
+                                  : SvaramTheme.primaryBlueDark,
                               shape: BoxShape.circle,
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFF58C2E8)
-                                      .withValues(alpha: 0.28),
+                                  color: (isDark
+                                          ? Colors.black
+                                          : const Color(0xFF58C2E8))
+                                      .withValues(alpha: isDark ? 0.45 : 0.28),
                                   blurRadius: 18,
                                   offset: const Offset(0, 6),
                                 ),
                               ],
                             ),
-                            child: const Icon(
-                              Icons.mic_rounded,
+                            child: Icon(
+                              isDark
+                                  ? Icons.mic_none_rounded
+                                  : Icons.mic_rounded,
                               size: 26,
                               color: Colors.white,
                             ),
@@ -497,9 +498,11 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                         const SizedBox(width: 16),
                         _WaveformGroup(
                           heights: const [16, 28, 20, 12],
-                          opacities: const [0.55, 0.80, 0.60, 0.40],
+                          opacities: isDark
+                              ? const [0.65, 0.90, 0.72, 0.45]
+                              : const [0.55, 0.80, 0.60, 0.40],
                           barColor: isDark
-                              ? SvaramTheme.skyBorder
+                              ? Colors.white
                               : SvaramTheme.primaryBlueWave,
                         ),
                       ],
@@ -513,7 +516,7 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                       fontSize: 14,
                       fontWeight: FontWeight.w400,
                       height: 20 / 14,
-                      color: isDark ? SvaramTheme.darkTextPrimary : Colors.black,
+                      color: isDark ? Colors.white : Colors.black,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -522,23 +525,25 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                     height: 48,
                     child: Material(
                       color: isDark
-                          ? SvaramTheme.primaryBlue
+                          ? const Color(0xFF4291CA)
                           : SvaramTheme.textPrimary,
                       borderRadius: BorderRadius.circular(9999),
                       child: InkWell(
                         key: const Key('home_start_recording_button'),
                         borderRadius: BorderRadius.circular(9999),
                         onTap: onRecordTap,
-                        child: const Row(
+                        child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Icon(
-                              Icons.mic_none_rounded,
+                              isDark
+                                  ? Icons.graphic_eq_rounded
+                                  : Icons.mic_none_rounded,
                               size: 18,
                               color: Colors.white,
                             ),
-                            SizedBox(width: 8),
-                            Text(
+                            const SizedBox(width: 8),
+                            const Text(
                               'Start recording',
                               style: TextStyle(
                                 fontSize: 14,

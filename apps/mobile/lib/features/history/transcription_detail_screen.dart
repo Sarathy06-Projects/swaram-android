@@ -119,7 +119,7 @@ class _TranscriptionDetailScreenState
 
     final item = widget.item;
 
-    return Scaffold(
+    return SvaramAmbientScaffold(
       appBar: AppBar(
         title: const Text('Transcript details'),
         actions: [

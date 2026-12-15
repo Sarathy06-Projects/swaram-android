@@ -30,7 +30,7 @@ class SubscriptionScreen extends ConsumerWidget {
             top: 0,
             left: 0,
             right: 0,
-            height: 220,
+            height: 360,
             child: IgnorePointer(
               child: Container(
                 decoration: SvaramTheme.screenTopGlowDecoration(context),

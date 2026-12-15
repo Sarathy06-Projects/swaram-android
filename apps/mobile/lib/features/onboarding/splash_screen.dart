@@ -63,19 +63,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       AuthStatus.unauthenticated => 'Ready to get started',
     };
 
-    return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment.center,
-            radius: 0.9,
-            colors: isDark
-                ? const [Color(0xFF231E3A), SvaramTheme.darkBackground]
-                : const [Color(0xFFFCEFE8), Color(0xFFFDFBFA)],
-          ),
-        ),
-        child: SafeArea(
-          child: Column(
+    return SvaramAmbientScaffold(
+      body: Column(
             children: [
               const Spacer(),
               Center(
@@ -150,8 +139,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 }

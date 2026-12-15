@@ -118,19 +118,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final isLoading =
         auth.status == AuthStatus.authenticating || _preparingWorkspace;
 
-    return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: isDark
-                ? const [Color(0xFF1B1830), SvaramTheme.darkBackground]
-                : const [Color(0xFFDFF0FF), Color(0xFFFDF5EE)],
-          ),
-        ),
-        child: SafeArea(
-          child: LayoutBuilder(
+    return SvaramAmbientScaffold(
+      body: LayoutBuilder(
             builder: (context, viewport) => SingleChildScrollView(
               child: Center(
                 child: ConstrainedBox(
@@ -299,9 +288,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             ),
           ),
         ),
-            ),
-          ),
-        ),
+      ),
       ),
     );
   }

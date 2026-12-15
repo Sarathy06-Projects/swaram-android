@@ -51,7 +51,6 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
     final dictation = ref.watch(dictationControllerProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? SvaramTheme.darkBackground : const Color(0xFFF6F6FA);
     final cardColor = isDark ? SvaramTheme.darkSurface : SvaramTheme.surfaceWhite;
     final borderColor =
         isDark ? SvaramTheme.darkBorder : const Color(0xFFE9E9F0);
@@ -69,10 +68,8 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
         prefs.preferredLanguageHints.contains('ml') &&
         prefs.preferredLanguageHints.length > 1;
 
-    return Scaffold(
-      backgroundColor: bgColor,
-      body: SafeArea(
-        child: Column(
+    return SvaramAmbientScaffold(
+      body: Column(
           children: [
             _HeaderBar(
               title: 'Languages',
@@ -267,7 +264,6 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 }

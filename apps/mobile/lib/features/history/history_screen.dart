@@ -40,7 +40,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 .contains(_query.trim().toLowerCase()))
             .toList();
 
-    return Scaffold(
+    return SvaramAmbientScaffold(
       appBar: AppBar(title: const Text('Transcript history')),
       body: Column(
         children: [

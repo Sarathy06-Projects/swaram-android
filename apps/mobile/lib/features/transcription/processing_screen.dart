@@ -106,19 +106,8 @@ class ProcessingScreen extends ConsumerWidget {
                 sessionLang.perLanguageWritingPreferences,
           );
 
-    return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment.center,
-            radius: 0.9,
-            colors: isDark
-                ? const [Color(0xFF231E3A), SvaramTheme.darkBackground]
-                : const [Color(0xFFFCEFE8), SvaramTheme.backgroundNeutral],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
+    return SvaramAmbientScaffold(
+      body: Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: ConstrainedBox(
@@ -209,8 +198,6 @@ class ProcessingScreen extends ConsumerWidget {
               ),
             ),
           ),
-        ),
-      ),
     );
   }
 }

@@ -25,7 +25,7 @@ class UsageScreen extends ConsumerWidget {
     final usage = usageAsync.valueOrNull ?? const UsageSummaryModel.freeDefaults();
     final remainingPct = (usage.remainingRatio * 100).round();
 
-    return Scaffold(
+    return SvaramAmbientScaffold(
       appBar: AppBar(
         title: const Text('Usage'),
         actions: [

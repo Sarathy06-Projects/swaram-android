@@ -46,9 +46,8 @@ class RecordingScreen extends ConsumerWidget {
           context.go('/home');
         }
       },
-      child: Scaffold(
-        body: SafeArea(
-          child: Padding(
+      child: SvaramAmbientScaffold(
+        body: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
             child: Column(
               children: [
@@ -230,8 +229,7 @@ class RecordingScreen extends ConsumerWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

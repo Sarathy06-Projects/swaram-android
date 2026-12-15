@@ -13,13 +13,16 @@ import 'package:svaram/core/services/native_bridge.dart';
 import 'package:svaram/core/storage/secure_session_storage.dart';
 import 'package:svaram/features/authentication/auth_controller.dart';
 import 'package:svaram/features/authentication/sign_in_screen.dart';
+import 'package:svaram/features/history/history_screen.dart';
 import 'package:svaram/features/home/home_screen.dart';
 import 'package:svaram/features/permissions/permissions_screen.dart';
 import 'package:svaram/features/recording/dictation_controller.dart';
+import 'package:svaram/features/settings/settings_screen.dart';
 import 'package:svaram/features/snippets/snippets_screen.dart';
 import 'package:svaram/features/subscription/billing_controller.dart';
 import 'package:svaram/features/usage/usage_controller.dart';
 import 'package:svaram/features/usage/usage_screen.dart';
+import 'package:svaram/shared/widgets/svaram_bottom_nav.dart';
 import 'package:svaram/app/providers.dart';
 
 class _FakeNativeBridge extends NativeBridge {
@@ -63,6 +66,9 @@ class _FakeNativeBridge extends NativeBridge {
 
   @override
   Future<void> saveSpeechPreferences(Map<String, dynamic> payload) async {}
+
+  @override
+  Future<bool> isOverlayActive() async => false;
 }
 
 class _FakeGoogleAuth extends Fake implements GoogleSignInAuthentication {
@@ -269,8 +275,8 @@ void main() {
     });
   });
 
-  group('SnippetsScreen', () {
-    testWidgets('renders default pinned snippets and filters by category',
+  group('SnippetsScreen (Notes)', () {
+    testWidgets('renders Notes screen, bottom nav without History, and filters snippets',
         (tester) async {
       await tester.pumpWidget(
         const ProviderScope(
@@ -279,12 +285,86 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.widgetWithText(AppBar, 'Notes'), findsOneWidget);
       expect(find.text('Saved snippets'), findsOneWidget);
+      expect(find.byType(SvaramBottomNav), findsOneWidget);
+      expect(
+        SvaramNavTab.values.map((t) => t.label).toList(),
+        ['Home', 'Usage', 'Notes', 'Settings'],
+      );
+      expect(find.byIcon(Icons.home_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.pie_chart_outline_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.sticky_note_2_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.history_rounded), findsNothing);
+      expect(find.text('Notes'), findsNWidgets(2));
+      expect(find.text('History'), findsNothing);
       expect(find.text('Meeting link'), findsOneWidget);
       await tester.tap(find.text('Personal'));
       await tester.pumpAndSettle();
       expect(find.text('Home delivery address'), findsOneWidget);
       expect(find.text('Meeting link'), findsNothing);
+    });
+  });
+
+  group('SettingsScreen & HistoryScreen navigation', () {
+    testWidgets('opens Transcript history from Settings and shows Free-tier limit notice',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final storage = _InMemorySessionStorage();
+      final router = GoRouter(
+        initialLocation: '/settings',
+        routes: [
+          GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
+          GoRoute(path: '/history', builder: (_, __) => const HistoryScreen()),
+          GoRoute(path: '/languages', builder: (_, __) => const SizedBox()),
+          GoRoute(path: '/permissions', builder: (_, __) => const SizedBox()),
+          GoRoute(path: '/subscription', builder: (_, __) => const SizedBox()),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+            usageSummaryProvider.overrideWith(
+              (ref) async => const UsageSummaryModel.freeDefaults(),
+            ),
+            transcriptHistoryProvider.overrideWith(
+              (ref) async => const [
+                TranscriptItem(
+                  id: 'tr-1',
+                  jobId: 'job-1',
+                  transcriptText: 'Testing Free-tier history item',
+                  audioDurationSeconds: 12,
+                  language: 'en',
+                  createdAt: '2026-12-15T09:00:00Z',
+                ),
+              ],
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('Transcript history'), 200);
+      expect(find.text('Transcript history'), findsOneWidget);
+      expect(find.text('Last 5 transcripts kept on Free plan'), findsOneWidget);
+
+      await tester.tap(find.text('Transcript history'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HistoryScreen), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Transcript history'), findsOneWidget);
+      expect(
+        find.text('Free account stores your last 5 transcripts; older ones are permanently deleted.'),
+        findsOneWidget,
+      );
+      expect(find.text('Testing Free-tier history item'), findsOneWidget);
+      expect(find.byType(SvaramBottomNav), findsNothing);
     });
   });
 

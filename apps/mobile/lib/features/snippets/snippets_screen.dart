@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/svaram_theme.dart';
+import '../../shared/widgets/svaram_bottom_nav.dart';
 import 'snippets_controller.dart';
 
 class SnippetsScreen extends ConsumerStatefulWidget {
@@ -88,12 +89,14 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
     final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
     final borderColor =
         isDark ? SvaramTheme.darkBorder : SvaramTheme.borderNeutral;
+    final textPrimary =
+        isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Saved snippets'),
+        title: const Text('Notes'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -108,6 +111,15 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          Text(
+            'Saved snippets',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
           Text(
             'Repeated text ready in your floating assistant',
             style: TextStyle(fontSize: 13, color: textSecondary),
@@ -232,6 +244,7 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: const SvaramBottomNav(currentTab: SvaramNavTab.notes),
     );
   }
 }

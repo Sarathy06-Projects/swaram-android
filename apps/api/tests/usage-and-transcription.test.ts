@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { calculateChargeableSeconds } from "@/lib/services/usage.service";
-import { completeTranscriptionJob } from "@/lib/services/transcription.service";
+import {
+  completeTranscriptionJob,
+  pruneFreeTierTranscripts,
+} from "@/lib/services/transcription.service";
 import { ForbiddenError } from "@/lib/errors/api-error";
 import {
   authorizeTranscriptionSchema,
@@ -195,5 +198,36 @@ describe("usage calculation and transcription completion", () => {
     expect(() =>
       completeTranscriptionSchema.parse({ jobId: "not-a-uuid", status: "completed" }),
     ).toThrow();
+  });
+
+  it("prunes transcripts beyond last 5 for Free accounts", async () => {
+    let deleteCalled = false;
+    const fakeRows = [
+      { id: "tr-7" },
+      { id: "tr-6" },
+      { id: "tr-5" },
+      { id: "tr-4" },
+      { id: "tr-3" },
+      { id: "tr-2" },
+      { id: "tr-1" },
+    ];
+    const fakeDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            orderBy: async () => fakeRows,
+          }),
+        }),
+      }),
+      delete: () => ({
+        where: async () => {
+          deleteCalled = true;
+        },
+      }),
+    } as never;
+
+    const removed = await pruneFreeTierTranscripts(fakeDb, "user-free", 5);
+    expect(deleteCalled).toBe(true);
+    expect(removed).toBe(2);
   });
 });

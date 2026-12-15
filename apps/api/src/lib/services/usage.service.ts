@@ -1,7 +1,10 @@
 import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
-import type { DatabaseClient, TransactionalDatabaseClient } from "@/lib/database/client";
+import type {
+  AnyDatabaseClient,
+  DatabaseClient,
+} from "@/lib/database/client";
 
-type AnyDb = DatabaseClient | TransactionalDatabaseClient;
+type AnyDb = AnyDatabaseClient;
 import {
   subscriptionProducts,
   subscriptions,
@@ -76,7 +79,7 @@ export async function ensureDefaultProducts(db: AnyDb): Promise<void> {
   defaultProductsEnsured = true;
 }
 
-export async function getActiveEntitlement(db: DatabaseClient, userId: string) {
+export async function getActiveEntitlement(db: AnyDb, userId: string) {
   const now = new Date();
   const config = getPlanConfig();
 

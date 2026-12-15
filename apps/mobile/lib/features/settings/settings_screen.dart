@@ -281,13 +281,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 onTap: () => context.push('/permissions'),
               ),
-              Divider(height: 1, color: borderColor),
-              ListTile(
-                title: const Text('Saved snippets'),
-                subtitle: const Text('Quick-insert phrases in floating bubble'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/snippets'),
-              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -321,6 +314,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             cardColor: cardColor,
             borderColor: borderColor,
             children: [
+              ListTile(
+                title: const Text('Transcript history'),
+                subtitle: Text(
+                  usage.planName == 'Pro'
+                      ? 'View full transcript archive'
+                      : 'Last 5 transcripts kept on Free plan',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/history'),
+              ),
+              Divider(height: 1, color: borderColor),
               SwitchListTile(
                 title: const Text('Save transcription history'),
                 subtitle: const Text('Audio is never stored permanently'),
@@ -420,11 +424,11 @@ class _SettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: cardColor,
+    return Material(
+      color: cardColor,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: borderColor),
+        side: BorderSide(color: borderColor),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(children: children),

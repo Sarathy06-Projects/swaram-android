@@ -1,5 +1,9 @@
-import { and, eq, gt, sql } from "drizzle-orm";
-import type { DatabaseClient, TransactionalDatabaseClient } from "@/lib/database/client";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import type {
+  AnyDatabaseClient,
+  DatabaseClient,
+  TransactionalDatabaseClient,
+} from "@/lib/database/client";
 import {
   transcriptionJobs,
   transcripts,
@@ -22,8 +26,43 @@ import {
 import { getPlanConfig } from "@/lib/utils/env";
 import {
   calculateChargeableSeconds,
+  getActiveEntitlement,
   getOrCreateCurrentUsagePeriod,
 } from "./usage.service";
+
+export const FREE_TRANSCRIPT_HISTORY_LIMIT = 5;
+
+/**
+ * Permanently deletes transcript rows beyond [keepCount] (newest first) for Free accounts.
+ * Usage ledger & transcription jobs remain untouched so monthly billing stays accurate.
+ */
+export async function pruneFreeTierTranscripts(
+  db: AnyDatabaseClient,
+  userId: string,
+  keepCount = FREE_TRANSCRIPT_HISTORY_LIMIT,
+): Promise<number> {
+  const rows = await db
+    .select({ id: transcripts.id })
+    .from(transcripts)
+    .where(eq(transcripts.userId, userId))
+    .orderBy(desc(transcripts.createdAt), desc(transcripts.id));
+
+  if (rows.length <= keepCount) {
+    return 0;
+  }
+
+  const idsToDelete = rows.slice(keepCount).map((row) => row.id);
+  await db
+    .delete(transcripts)
+    .where(
+      and(
+        eq(transcripts.userId, userId),
+        inArray(transcripts.id, idsToDelete),
+      ),
+    );
+
+  return idsToDelete.length;
+}
 
 const FREE_MAX_RECORDING_SECONDS = 120; // PRD Section 8: Free max 2 minutes per recording
 const PRO_MAX_RECORDING_SECONDS = 300; // PRD Section 8: Paid max 5 minutes per recording
@@ -282,6 +321,12 @@ export async function completeTranscriptionJob(
         .onConflictDoNothing({ target: transcripts.jobId })
         .returning();
       savedTranscript = inserted ?? null;
+
+      const entitlement = await getActiveEntitlement(tx, userId);
+      const planConfig = getPlanConfig();
+      if (entitlement.productId !== planConfig.proProductId) {
+        await pruneFreeTierTranscripts(tx, userId, FREE_TRANSCRIPT_HISTORY_LIMIT);
+      }
     }
 
     await tx

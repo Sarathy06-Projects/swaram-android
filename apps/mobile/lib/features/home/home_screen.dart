@@ -406,7 +406,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         .read(permissionControllerProvider.notifier)
                         .showOverlayBubble(),
                     onOpenSetup: () => context.push('/permissions'),
-                    onOpenSnippets: () => context.push('/snippets'),
+                    onOpenSnippets: () => context.go('/notes'),
                     cardColor: cardColor,
                     borderColor: borderColor,
                     textPrimary: textPrimary,

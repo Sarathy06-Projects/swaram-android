@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/svaram_theme.dart';
-import '../../shared/widgets/svaram_bottom_nav.dart';
 import '../usage/usage_controller.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
@@ -19,6 +18,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final historyAsync = ref.watch(transcriptHistoryProvider);
+    final usage = ref.watch(usageSummaryProvider).valueOrNull ??
+        const UsageSummaryModel.freeDefaults();
+    final isFreePlan = usage.planName != 'Pro';
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
     final borderColor =
@@ -38,11 +40,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             .toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('History')),
+      appBar: AppBar(title: const Text('Transcript history')),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
             child: TextField(
               onChanged: (value) => setState(() => _query = value),
               decoration: InputDecoration(
@@ -62,6 +64,43 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               ),
             ),
           ),
+          if (isFreePlan)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: SvaramTheme.primaryPurple.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: SvaramTheme.primaryPurple.withValues(alpha: 0.2),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: SvaramTheme.primaryPurple,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Free account stores your last 5 transcripts; older ones are permanently deleted.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => context.push('/subscription'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      child: const Text('Pro'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Expanded(
             child: historyAsync.isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -171,7 +210,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: const SvaramBottomNav(currentTab: SvaramNavTab.history),
     );
   }
 }

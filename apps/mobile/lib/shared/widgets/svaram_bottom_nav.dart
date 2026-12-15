@@ -5,7 +5,7 @@ import '../../core/theme/svaram_theme.dart';
 enum SvaramNavTab {
   home('/home', 'Home', Icons.home_rounded),
   usage('/usage', 'Usage', Icons.pie_chart_outline_rounded),
-  history('/history', 'History', Icons.history_rounded),
+  notes('/notes', 'Notes', Icons.sticky_note_2_outlined),
   settings('/settings', 'Settings', Icons.settings_outlined);
 
   const SvaramNavTab(this.route, this.label, this.icon);

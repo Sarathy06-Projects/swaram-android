@@ -60,6 +60,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/subscription', builder: (_, __) => const SubscriptionScreen()),
       GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
       GoRoute(path: '/languages', builder: (_, __) => const LanguagesScreen()),
+      GoRoute(path: '/notes', builder: (_, __) => const SnippetsScreen()),
       GoRoute(path: '/snippets', builder: (_, __) => const SnippetsScreen()),
     ],
   );

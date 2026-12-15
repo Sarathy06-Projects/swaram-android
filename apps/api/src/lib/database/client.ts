@@ -39,3 +39,10 @@ export function getTransactionalDb() {
 
 export type DatabaseClient = ReturnType<typeof getDb>;
 export type TransactionalDatabaseClient = ReturnType<typeof getTransactionalDb>;
+export type TransactionClient = Parameters<
+  Parameters<TransactionalDatabaseClient["transaction"]>[0]
+>[0];
+export type AnyDatabaseClient =
+  | DatabaseClient
+  | TransactionalDatabaseClient
+  | TransactionClient;

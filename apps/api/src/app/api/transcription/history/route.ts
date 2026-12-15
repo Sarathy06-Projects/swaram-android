@@ -4,6 +4,12 @@ import { requireAuth } from "@/lib/auth/session";
 import { getDb } from "@/lib/database/client";
 import { transcriptionJobs, transcripts } from "@/lib/database/schema";
 import { handleApiError } from "@/lib/errors/api-error";
+import {
+  FREE_TRANSCRIPT_HISTORY_LIMIT,
+  pruneFreeTierTranscripts,
+} from "@/lib/services/transcription.service";
+import { getActiveEntitlement } from "@/lib/services/usage.service";
+import { getPlanConfig } from "@/lib/utils/env";
 import { historyQuerySchema } from "@/lib/validation/schemas";
 
 export async function GET(request: Request) {
@@ -16,32 +22,48 @@ export async function GET(request: Request) {
     });
 
     const db = getDb();
-    const offset = (page - 1) * limit;
+    const entitlement = await getActiveEntitlement(db, auth.userId);
+    const planConfig = getPlanConfig();
+    const isPro = entitlement.productId === planConfig.proProductId;
 
-    const rows = await db
-      .select({
-        id: transcripts.id,
-        jobId: transcripts.jobId,
-        transcriptText: transcripts.transcriptText,
-        detectedLanguage: transcripts.detectedLanguage,
-        confidence: transcripts.confidence,
-        audioDurationSeconds: transcriptionJobs.audioDurationSeconds,
-        language: transcriptionJobs.language,
-        createdAt: transcripts.createdAt,
-      })
-      .from(transcripts)
-      .innerJoin(transcriptionJobs, eq(transcripts.jobId, transcriptionJobs.id))
-      .where(eq(transcripts.userId, auth.userId))
-      .orderBy(desc(transcripts.createdAt))
-      .limit(limit)
-      .offset(offset);
+    if (!isPro) {
+      await pruneFreeTierTranscripts(db, auth.userId, FREE_TRANSCRIPT_HISTORY_LIMIT);
+    }
+
+    const effectiveLimit = isPro
+      ? limit
+      : Math.min(limit, FREE_TRANSCRIPT_HISTORY_LIMIT);
+    const offset = (page - 1) * effectiveLimit;
+
+    const rows =
+      !isPro && offset >= FREE_TRANSCRIPT_HISTORY_LIMIT
+        ? []
+        : await db
+            .select({
+              id: transcripts.id,
+              jobId: transcripts.jobId,
+              transcriptText: transcripts.transcriptText,
+              detectedLanguage: transcripts.detectedLanguage,
+              confidence: transcripts.confidence,
+              audioDurationSeconds: transcriptionJobs.audioDurationSeconds,
+              language: transcriptionJobs.language,
+              createdAt: transcripts.createdAt,
+            })
+            .from(transcripts)
+            .innerJoin(transcriptionJobs, eq(transcripts.jobId, transcriptionJobs.id))
+            .where(eq(transcripts.userId, auth.userId))
+            .orderBy(desc(transcripts.createdAt), desc(transcripts.id))
+            .limit(effectiveLimit)
+            .offset(offset);
 
     const [countRow] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(transcripts)
       .where(eq(transcripts.userId, auth.userId));
 
-    const total = countRow?.count ?? 0;
+    const total = isPro
+      ? (countRow?.count ?? 0)
+      : Math.min(countRow?.count ?? 0, FREE_TRANSCRIPT_HISTORY_LIMIT);
 
     return NextResponse.json({
       items: rows.map((row) => ({
@@ -54,11 +76,15 @@ export async function GET(request: Request) {
         language: row.language,
         createdAt: row.createdAt.toISOString(),
       })),
+      retention: {
+        planName: entitlement.planName,
+        maxStoredTranscripts: isPro ? null : FREE_TRANSCRIPT_HISTORY_LIMIT,
+      },
       pagination: {
         page,
-        limit,
+        limit: effectiveLimit,
         total,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
+        totalPages: Math.max(1, Math.ceil(total / effectiveLimit)),
       },
     });
   } catch (error) {

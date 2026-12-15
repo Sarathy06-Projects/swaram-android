@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="svaram_purple">#6558E8</color>
+    <color name="svaram_purple_dark">#4D41C7</color>
+    <color name="svaram_recording_red">#E53935</color>
+    <color name="svaram_surface">#FFFFFF</color>
+    <color name="svaram_surface_variant">#F4F4F8</color>
+    <color name="svaram_text_primary">#18181B</color>
+    <color name="svaram_text_secondary">#71717A</color>
+</resources>

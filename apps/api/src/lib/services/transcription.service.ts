@@ -1,0 +1,280 @@
+import { and, eq, gt, sql } from "drizzle-orm";
+import type { DatabaseClient, TransactionalDatabaseClient } from "@/lib/database/client";
+import {
+  transcriptionJobs,
+  transcripts,
+  usageLedger,
+  usagePeriods,
+  userPreferences,
+} from "@/lib/database/schema";
+import {
+  buildDeepgramUploadConfig,
+  grantDeepgramTemporaryToken,
+  verifyDeepgramRequestDuration,
+} from "@/lib/deepgram/service";
+import {
+  BadRequestError,
+  ForbiddenError,
+  InsufficientUsageError,
+  NotFoundError,
+} from "@/lib/errors/api-error";
+import { getPlanConfig } from "@/lib/utils/env";
+import {
+  calculateChargeableSeconds,
+  getOrCreateCurrentUsagePeriod,
+} from "./usage.service";
+
+const FREE_MAX_RECORDING_SECONDS = 120; // PRD Section 8: Free max 2 minutes per recording
+const PRO_MAX_RECORDING_SECONDS = 300; // PRD Section 8: Paid max 5 minutes per recording
+
+export async function authorizeTranscriptionJob(
+  db: DatabaseClient,
+  userId: string,
+  input: { language: string; estimatedDurationSeconds?: number },
+) {
+  const { period, entitlement } = await getOrCreateCurrentUsagePeriod(db, userId);
+  const remainingSeconds = Math.max(0, period.allocatedSeconds - period.consumedSeconds);
+
+  if (remainingSeconds <= 0) {
+    throw new InsufficientUsageError(0);
+  }
+
+  const [prefs] = await db
+    .select()
+    .from(userPreferences)
+    .where(eq(userPreferences.userId, userId))
+    .limit(1);
+
+  const planConfig = getPlanConfig();
+  const planRecordingCap =
+    entitlement.productId === planConfig.proProductId
+      ? PRO_MAX_RECORDING_SECONDS
+      : FREE_MAX_RECORDING_SECONDS;
+
+  const requestedCap = input.estimatedDurationSeconds ?? planRecordingCap;
+  const maxAuthorizedSeconds = Math.max(
+    1,
+    Math.min(remainingSeconds, requestedCap, planRecordingCap),
+  );
+
+  const language = input.language || prefs?.preferredLanguage || "multi";
+  const autoPunctuation = prefs?.autoPunctuation ?? true;
+
+  const [job] = await db
+    .insert(transcriptionJobs)
+    .values({
+      userId,
+      status: "authorized",
+      maxAuthorizedSeconds,
+      language,
+    })
+    .returning();
+
+  if (!job) {
+    throw new Error("Failed to create transcription job");
+  }
+
+  const grant = await grantDeepgramTemporaryToken(120);
+  const uploadConfig = buildDeepgramUploadConfig({
+    language,
+    autoPunctuation,
+  });
+
+  return {
+    jobId: job.id,
+    uploadUrl: uploadConfig.uploadUrl,
+    accessToken: grant.accessToken,
+    expiresIn: grant.expiresIn,
+    maxDurationSeconds: maxAuthorizedSeconds,
+    model: uploadConfig.model,
+    language: uploadConfig.language,
+  };
+}
+
+export async function completeTranscriptionJob(
+  txDb: TransactionalDatabaseClient,
+  userId: string,
+  input: {
+    jobId: string;
+    status: "completed" | "failed";
+    transcriptText?: string;
+    detectedLanguage?: string;
+    confidence?: number;
+    audioDurationSeconds?: number;
+    deepgramRequestId?: string;
+    errorCode?: string;
+  },
+) {
+  let verifiedDuration: number | null = null;
+  if (input.status === "completed" && input.deepgramRequestId) {
+    const verification = await verifyDeepgramRequestDuration(input.deepgramRequestId);
+    if (verification) {
+      verifiedDuration = verification.verifiedDurationSeconds;
+    }
+  }
+
+  return txDb.transaction(async (tx) => {
+    const [job] = await tx
+      .select()
+      .from(transcriptionJobs)
+      .where(eq(transcriptionJobs.id, input.jobId))
+      .limit(1);
+
+    if (!job) {
+      throw new NotFoundError("Transcription job not found", "JOB_NOT_FOUND");
+    }
+
+    if (job.userId !== userId) {
+      throw new ForbiddenError("You do not own this transcription job", "JOB_FORBIDDEN");
+    }
+
+    // Idempotent completion: if already finalized, return existing state without re-charging.
+    if (job.status === "completed" || job.status === "failed") {
+      const [existingTranscript] = await tx
+        .select()
+        .from(transcripts)
+        .where(eq(transcripts.jobId, job.id))
+        .limit(1);
+
+      return {
+        jobId: job.id,
+        status: job.status,
+        chargedSeconds: job.audioDurationSeconds ?? 0,
+        alreadyProcessed: true,
+        transcript: existingTranscript
+          ? {
+              id: existingTranscript.id,
+              text: existingTranscript.transcriptText,
+              detectedLanguage: existingTranscript.detectedLanguage,
+              confidence: existingTranscript.confidence,
+            }
+          : null,
+      };
+    }
+
+    const now = new Date();
+
+    if (input.status === "failed") {
+      await tx
+        .update(transcriptionJobs)
+        .set({
+          status: "failed",
+          errorCode: input.errorCode ?? "TRANSCRIPTION_FAILED",
+          deepgramRequestId: input.deepgramRequestId ?? null,
+          completedAt: now,
+        })
+        .where(eq(transcriptionJobs.id, job.id));
+
+      return {
+        jobId: job.id,
+        status: "failed",
+        chargedSeconds: 0,
+        alreadyProcessed: false,
+        transcript: null,
+      };
+    }
+
+    const transcriptText = (input.transcriptText ?? "").trim();
+    const rawDuration = verifiedDuration ?? input.audioDurationSeconds ?? 0;
+    const chargedSeconds = calculateChargeableSeconds(
+      rawDuration,
+      job.maxAuthorizedSeconds,
+    );
+
+    if (input.status === "completed" && !input.deepgramRequestId && rawDuration <= 0) {
+      throw new BadRequestError(
+        "Completed transcription must include duration or Deepgram request ID",
+        "MISSING_TRANSCRIPTION_METADATA",
+      );
+    }
+
+    if (chargedSeconds > 0) {
+      const updatedPeriods = await tx
+        .update(usagePeriods)
+        .set({
+          consumedSeconds: sql`LEAST(${usagePeriods.allocatedSeconds}, ${usagePeriods.consumedSeconds} + ${chargedSeconds})`,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(usagePeriods.userId, userId),
+            gt(usagePeriods.periodEnd, now),
+          ),
+        )
+        .returning();
+
+      if (updatedPeriods.length === 0) {
+        throw new InsufficientUsageError(0);
+      }
+
+      await tx
+        .insert(usageLedger)
+        .values({
+          userId,
+          jobId: job.id,
+          secondsCharged: chargedSeconds,
+          entryType: "transcription_debit",
+        })
+        .onConflictDoNothing();
+    }
+
+    const [prefs] = await tx
+      .select({ historyEnabled: userPreferences.historyEnabled })
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, userId))
+      .limit(1);
+
+    const historyEnabled = prefs?.historyEnabled ?? true;
+    let savedTranscript: {
+      id: string;
+      transcriptText: string;
+      detectedLanguage: string | null;
+      confidence: number | null;
+    } | null = null;
+
+    if (historyEnabled) {
+      const [inserted] = await tx
+        .insert(transcripts)
+        .values({
+          userId,
+          jobId: job.id,
+          transcriptText,
+          detectedLanguage: input.detectedLanguage ?? null,
+          confidence: input.confidence ?? null,
+        })
+        .onConflictDoNothing({ target: transcripts.jobId })
+        .returning();
+      savedTranscript = inserted ?? null;
+    }
+
+    await tx
+      .update(transcriptionJobs)
+      .set({
+        status: "completed",
+        audioDurationSeconds: chargedSeconds,
+        deepgramRequestId: input.deepgramRequestId ?? null,
+        completedAt: now,
+      })
+      .where(eq(transcriptionJobs.id, job.id));
+
+    return {
+      jobId: job.id,
+      status: "completed",
+      chargedSeconds,
+      alreadyProcessed: false,
+      transcript: savedTranscript
+        ? {
+            id: savedTranscript.id,
+            text: savedTranscript.transcriptText,
+            detectedLanguage: savedTranscript.detectedLanguage,
+            confidence: savedTranscript.confidence,
+          }
+        : {
+            id: job.id,
+            text: transcriptText,
+            detectedLanguage: input.detectedLanguage ?? null,
+            confidence: input.confidence ?? null,
+          },
+    };
+  });
+}

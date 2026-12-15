@@ -1,0 +1,31 @@
+name: svaram
+description: Svaram — Multilingual voice-to-text Android application. Your voice. Everywhere.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  go_router: ^14.8.1
+  dio: ^5.8.0+1
+  freezed_annotation: ^2.4.4
+  json_annotation: ^4.9.0
+  flutter_secure_storage: ^9.2.4
+  google_sign_in: ^6.2.2
+  in_app_purchase: ^3.2.1
+  intl: ^0.20.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  build_runner: ^2.4.15
+  freezed: ^2.5.8
+  json_serializable: ^6.9.4
+
+flutter:
+  uses-material-design: true

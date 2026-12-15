@@ -1,0 +1,288 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../app/providers.dart';
+import '../../core/theme/svaram_theme.dart';
+import '../permissions/permission_controller.dart';
+import '../recording/dictation_controller.dart';
+import '../usage/usage_controller.dart';
+
+class TranscriptionResultScreen extends ConsumerStatefulWidget {
+  const TranscriptionResultScreen({super.key});
+
+  @override
+  ConsumerState<TranscriptionResultScreen> createState() =>
+      _TranscriptionResultScreenState();
+}
+
+class _TranscriptionResultScreenState
+    extends ConsumerState<TranscriptionResultScreen> {
+  late final TextEditingController _textController;
+  late final String _initialText;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initialText = ref.read(dictationControllerProvider).transcriptText ?? '';
+    _textController = TextEditingController(text: _initialText);
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _deleteAndClose(String? transcriptId) async {
+    setState(() => _isSaving = true);
+    if (transcriptId != null && transcriptId.isNotEmpty) {
+      try {
+        await ref
+            .read(apiClientProvider)
+            .delete('/api/transcription/$transcriptId');
+        ref.invalidate(transcriptHistoryProvider);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    ref.read(dictationControllerProvider.notifier).reset();
+    context.go('/home');
+  }
+
+  Future<void> _saveAndInsert(String? transcriptId) async {
+    final text = _textController.text.trim();
+    if (text.isEmpty) {
+      ref.read(dictationControllerProvider.notifier).reset();
+      context.go('/home');
+      return;
+    }
+
+    setState(() => _isSaving = true);
+    if (transcriptId != null &&
+        transcriptId.isNotEmpty &&
+        text != _initialText.trim()) {
+      try {
+        await ref.read(apiClientProvider).patch(
+          '/api/transcription/$transcriptId',
+          data: {'transcriptText': text},
+        );
+        ref.invalidate(transcriptHistoryProvider);
+      } catch (_) {}
+    }
+
+    await ref.read(nativeBridgeProvider).commitText(text);
+    if (!mounted) return;
+    ref.read(dictationControllerProvider.notifier).reset();
+    context.go('/home');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<DictationState>(dictationControllerProvider, (previous, next) {
+      if (previous?.phase == next.phase) return;
+      if (next.phase == DictationPhase.recording) {
+        context.go('/recording');
+      }
+    });
+
+    final state = ref.watch(dictationControllerProvider);
+    final isError = state.phase == DictationPhase.error;
+    final hasTranscript = _textController.text.trim().isNotEmpty;
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
+    final borderColor =
+        isDark ? SvaramTheme.darkBorder : SvaramTheme.borderNeutral;
+    final textPrimary =
+        isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
+    final textSecondary =
+        isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () {
+            ref.read(dictationControllerProvider.notifier).reset();
+            context.go('/home');
+          },
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: (isError ? SvaramTheme.dangerRed : SvaramTheme.successGreen)
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  isError ? 'Error' : 'Ready',
+                  style: TextStyle(
+                    color: isError ? SvaramTheme.dangerRed : SvaramTheme.successGreen,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                isError
+                    ? 'Transcription failed.'
+                    : (hasTranscript ? 'Your text is ready.' : 'No speech detected.'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
+                  color: textPrimary,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: isError
+                      ? Center(
+                          child: Text(
+                            state.errorMessage ?? 'Unable to transcribe audio.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: SvaramTheme.dangerRed),
+                          ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Transcript',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: textSecondary,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _isSaving
+                                      ? null
+                                      : () => _deleteAndClose(state.transcriptId),
+                                  child: const Text(
+                                    'Delete',
+                                    style: TextStyle(color: SvaramTheme.dangerRed),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Expanded(
+                              child: TextField(
+                                controller: _textController,
+                                maxLines: null,
+                                expands: true,
+                                onChanged: (_) => setState(() {}),
+                                decoration: const InputDecoration(
+                                  border: InputBorder.none,
+                                  hintText:
+                                      'No speech was detected in this recording. Speak clearly closer to the mic and try again.',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  height: 1.55,
+                                  color: textPrimary,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              'Charged: ${state.chargedSeconds}s · ${state.detectedLanguage ?? 'auto'}',
+                              style: TextStyle(fontSize: 12, color: textSecondary),
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (!isError) ...[
+                FilledButton(
+                  onPressed: _isSaving
+                      ? null
+                      : () => _saveAndInsert(state.transcriptId),
+                  child: Text(hasTranscript ? 'Save & Done' : 'Done'),
+                ),
+                if (hasTranscript) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () {
+                            Clipboard.setData(
+                                ClipboardData(text: _textController.text));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Copied to clipboard')),
+                            );
+                          },
+                          child: const Text('Copy text'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => ref
+                              .read(permissionControllerProvider.notifier)
+                              .showKeyboardPicker(),
+                          child: const Text('Keyboard'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Text(
+                  state.insertStatus == 'RESTRICTED_FIELD'
+                      ? 'Password and secure fields disable automatic text insertion.'
+                      : 'Use the floating bubble in WhatsApp, Gmail, or browsers with Svaram Keyboard active to auto-insert directly at your cursor.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: textSecondary),
+                ),
+              ] else ...[
+                FilledButton(
+                  onPressed: () {
+                    ref.read(dictationControllerProvider.notifier).reset();
+                    ref.read(dictationControllerProvider.notifier).startDictation();
+                  },
+                  child: const Text('Try recording again'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: () {
+                    ref.read(dictationControllerProvider.notifier).reset();
+                    context.go('/home');
+                  },
+                  child: const Text('Back to Home'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

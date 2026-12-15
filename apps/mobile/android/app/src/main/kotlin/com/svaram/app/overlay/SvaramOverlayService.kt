@@ -1,0 +1,970 @@
+package com.svaram.app.overlay
+
+import android.annotation.SuppressLint
+import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import com.svaram.app.MainActivity
+import com.svaram.app.bridge.NativeSessionStore
+import com.svaram.app.bridge.RecordingEventBus
+import com.svaram.app.ime.SvaramInputMethodService
+import com.svaram.app.permissions.PermissionManager
+import com.svaram.app.service.SvaramRecordingService
+import kotlin.math.hypot
+
+/**
+ * Native Android WindowManager floating microphone bubble and compact overlay controller.
+ * - Strictly owns touch DOWN/MOVE/UP state so dragging never accidentally fires long-press hide.
+ * - Clamps window coordinates to visible screen insets and snaps to left or right edge.
+ * - Displays Idle, Recording/Paused (with timer, Pause, Stop, Cancel), Processing, Success,
+ *   and Fallback/Error overlays across other Android apps.
+ */
+class SvaramOverlayService : Service() {
+
+    private enum class BubbleMode {
+        IDLE,
+        RECORDING,
+        PAUSED,
+        PROCESSING,
+        SUCCESS,
+        FALLBACK_CARD,
+        ERROR_CARD,
+        OPTIONS_MENU,
+    }
+
+    private lateinit var windowManager: WindowManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var rootContainer: FrameLayout? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+
+    private var bubbleMode: BubbleMode = BubbleMode.IDLE
+    private var recordingDurationMs: Long = 0L
+    private var lastTranscriptText: String = ""
+    private var lastInsertStatus: String = ""
+    private var lastErrorMessage: String = ""
+
+    private var timerTextView: TextView? = null
+    private var pauseBtnView: TextView? = null
+    private var statusBadgeDot: View? = null
+
+    private val autoResetRunnable = Runnable {
+        if (bubbleMode == BubbleMode.SUCCESS) {
+            setMode(BubbleMode.IDLE)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_SHOW -> showBubble()
+            ACTION_HIDE -> hideBubbleAndStop()
+            ACTION_SYNC_STATE -> {
+                val phaseName = intent.getStringExtra(EXTRA_PHASE) ?: "IDLE"
+                val durMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L)
+                handleSyncPhase(phaseName, durMs)
+            }
+            ACTION_HANDLE_RESULT -> {
+                val text = intent.getStringExtra(EXTRA_TRANSCRIPT) ?: ""
+                val insertStatus = intent.getStringExtra(EXTRA_INSERT_STATUS) ?: "NO_INPUT_CONNECTION"
+                handleResult(text, insertStatus)
+            }
+            ACTION_HANDLE_ERROR -> {
+                val msg = intent.getStringExtra(EXTRA_ERROR_MESSAGE) ?: "Transcription failed."
+                handleError(msg)
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        clampAndUpdateLayout(snapToEdge = bubbleMode == BubbleMode.IDLE)
+    }
+
+    private fun handleSyncPhase(phaseName: String, durationMs: Long) {
+        if (rootContainer == null) return
+        recordingDurationMs = durationMs
+        when (phaseName) {
+            SvaramRecordingService.Phase.RECORDING.name -> {
+                if (bubbleMode == BubbleMode.RECORDING && timerTextView != null) {
+                    timerTextView?.text = formatDuration(durationMs)
+                } else {
+                    setMode(BubbleMode.RECORDING)
+                }
+            }
+            SvaramRecordingService.Phase.PAUSED.name -> {
+                if (bubbleMode == BubbleMode.PAUSED && timerTextView != null) {
+                    timerTextView?.text = "${formatDuration(durationMs)} · Paused"
+                } else {
+                    setMode(BubbleMode.PAUSED)
+                }
+            }
+            SvaramRecordingService.Phase.PROCESSING.name -> {
+                setMode(BubbleMode.PROCESSING)
+            }
+            SvaramRecordingService.Phase.IDLE.name -> {
+                if (bubbleMode == BubbleMode.RECORDING ||
+                    bubbleMode == BubbleMode.PAUSED ||
+                    bubbleMode == BubbleMode.PROCESSING
+                ) {
+                    setMode(BubbleMode.IDLE)
+                }
+            }
+        }
+    }
+
+    private fun handleResult(transcriptText: String, insertStatus: String) {
+        if (rootContainer == null) return
+        mainHandler.removeCallbacks(autoResetRunnable)
+
+        if (transcriptText.isBlank()) {
+            handleError("No speech was detected. Speak clearly closer to the mic and try again.")
+            return
+        }
+
+        lastTranscriptText = transcriptText
+        lastInsertStatus = insertStatus
+
+        if (insertStatus == SvaramInputMethodService.CommitResult.SUCCESS.name) {
+            performHaptic()
+            setMode(BubbleMode.SUCCESS)
+            mainHandler.postDelayed(autoResetRunnable, 1800L)
+        } else {
+            setMode(BubbleMode.FALLBACK_CARD)
+        }
+    }
+
+    private fun handleError(message: String) {
+        if (rootContainer == null) return
+        mainHandler.removeCallbacks(autoResetRunnable)
+        lastErrorMessage = message
+        setMode(BubbleMode.ERROR_CARD)
+    }
+
+    private fun showBubble() {
+        if (!Settings.canDrawOverlays(this)) {
+            RecordingEventBus.emit("error", mapOf("code" to "OVERLAY_PERMISSION_DENIED"))
+            NativeSessionStore.setFloatingBubbleEnabled(this, false)
+            stopSelf()
+            return
+        }
+
+        NativeSessionStore.setFloatingBubbleEnabled(this, true)
+
+        if (rootContainer != null) {
+            RecordingEventBus.emit("overlay_shown")
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val bounds = getUsableBounds()
+        val defaultX = bounds.maxX - dp(56) - dp(12)
+        val savedX = prefs.getInt(KEY_X, defaultX).coerceIn(bounds.minX, bounds.maxX - dp(56))
+        val savedY = prefs.getInt(KEY_Y, dp(220)).coerceIn(bounds.minY, bounds.maxY - dp(56))
+
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = savedX
+            y = savedY
+        }
+
+        val container = FrameLayout(this)
+        rootContainer = container
+        layoutParams = params
+
+        renderBubbleContent()
+        windowManager.addView(container, params)
+        clampAndUpdateLayout(snapToEdge = true)
+        RecordingEventBus.emit("overlay_shown")
+    }
+
+    private fun setMode(mode: BubbleMode) {
+        bubbleMode = mode
+        renderBubbleContent()
+        clampAndUpdateLayout(snapToEdge = mode == BubbleMode.IDLE)
+    }
+
+    private fun renderBubbleContent() {
+        val container = rootContainer ?: return
+        container.removeAllViews()
+        timerTextView = null
+        pauseBtnView = null
+        statusBadgeDot = null
+
+        val content: View = when (bubbleMode) {
+            BubbleMode.IDLE -> buildIdleBubbleView()
+            BubbleMode.RECORDING, BubbleMode.PAUSED -> buildRecordingPillView(isPaused = bubbleMode == BubbleMode.PAUSED)
+            BubbleMode.PROCESSING -> buildProcessingPillView()
+            BubbleMode.SUCCESS -> buildSuccessPillView()
+            BubbleMode.FALLBACK_CARD -> buildFallbackCardView()
+            BubbleMode.ERROR_CARD -> buildErrorCardView()
+            BubbleMode.OPTIONS_MENU -> buildOptionsMenuView()
+        }
+        container.addView(content)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildIdleBubbleView(): View {
+        val sizePx = dp(56)
+        val wrapper = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#6558E8"))
+                setStroke(dp(2), Color.parseColor("#CCFFFFFF"))
+            }
+            elevation = dp(8).toFloat()
+            contentDescription = "Svaram dictation bubble"
+        }
+
+        val icon = ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_btn_speak_now)
+            setColorFilter(Color.WHITE)
+            val pad = dp(14)
+            setPadding(pad, pad, pad, pad)
+            layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
+        }
+        wrapper.addView(icon)
+
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        var startX = 0
+        var startY = 0
+        var downRawX = 0f
+        var downRawY = 0f
+        var moved = false
+        var longPressed = false
+
+        val longPressRunnable = Runnable {
+            if (!moved && rootContainer != null && bubbleMode == BubbleMode.IDLE) {
+                longPressed = true
+                performHaptic()
+                setMode(BubbleMode.OPTIONS_MENU)
+            }
+        }
+
+        wrapper.setOnTouchListener { v, event ->
+            val params = layoutParams ?: return@setOnTouchListener false
+            val view = rootContainer ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = params.x
+                    startY = params.y
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    moved = false
+                    longPressed = false
+                    v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).start()
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    mainHandler.postDelayed(longPressRunnable, 550L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (!moved && hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
+                        moved = true
+                        mainHandler.removeCallbacks(longPressRunnable)
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                    }
+                    if (moved) {
+                        val bounds = getUsableBounds()
+                        val w = view.width.coerceAtLeast(sizePx)
+                        val h = view.height.coerceAtLeast(sizePx)
+                        params.x = (startX + dx.toInt()).coerceIn(bounds.minX, (bounds.maxX - w).coerceAtLeast(bounds.minX))
+                        params.y = (startY + dy.toInt()).coerceIn(bounds.minY, (bounds.maxY - h).coerceAtLeast(bounds.minY))
+                        windowManager.updateViewLayout(view, params)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                    if (longPressed) {
+                        true
+                    } else if (moved) {
+                        clampAndUpdateLayout(snapToEdge = true)
+                        true
+                    } else {
+                        performHaptic()
+                        SvaramRecordingService.startRecording(
+                            this,
+                            source = SvaramRecordingService.SOURCE_OVERLAY,
+                        )
+                        true
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                    if (moved) {
+                        clampAndUpdateLayout(snapToEdge = true)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        return wrapper
+    }
+
+    private fun buildRecordingPillView(isPaused: Boolean): View {
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.parseColor("#18181B"))
+                setStroke(dp(1), Color.parseColor(if (isPaused) "#F59E0B" else "#E53935"))
+            }
+            elevation = dp(10).toFloat()
+        }
+
+        val dot = View(this).apply {
+            val s = dp(9)
+            layoutParams = LinearLayout.LayoutParams(s, s).apply {
+                marginEnd = dp(8)
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(if (isPaused) "#F59E0B" else "#EF4444"))
+            }
+        }
+        statusBadgeDot = dot
+        pill.addView(dot)
+
+        val timer = TextView(this).apply {
+            text = if (isPaused) "${formatDuration(recordingDurationMs)} · Paused" else formatDuration(recordingDurationMs)
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(0, 0, dp(10), 0)
+        }
+        timerTextView = timer
+        pill.addView(timer)
+
+        val pauseBtn = makePillButton(
+            label = if (isPaused) "Resume" else "Pause",
+            bgHex = "#2E2E36",
+            textColor = Color.WHITE,
+        ) {
+            performHaptic()
+            if (isPaused) {
+                SvaramRecordingService.resumeRecording(this)
+            } else {
+                SvaramRecordingService.pauseRecording(this)
+            }
+        }
+        pauseBtnView = pauseBtn
+        pill.addView(pauseBtn)
+
+        val stopBtn = makePillButton(
+            label = "Stop",
+            bgHex = "#6558E8",
+            textColor = Color.WHITE,
+            marginStart = dp(6),
+        ) {
+            performHaptic()
+            SvaramRecordingService.stopRecording(this)
+        }
+        pill.addView(stopBtn)
+
+        val cancelBtn = makePillButton(
+            label = "✕",
+            bgHex = "#3A2226",
+            textColor = Color.parseColor("#FCA5A5"),
+            marginStart = dp(6),
+        ) {
+            performHaptic()
+            SvaramRecordingService.cancelRecording(this)
+        }
+        pill.addView(cancelBtn)
+
+        return pill
+    }
+
+    private fun buildProcessingPillView(): View {
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(16), dp(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.parseColor("#18181B"))
+                setStroke(dp(1), Color.parseColor("#6558E8"))
+            }
+            elevation = dp(10).toFloat()
+        }
+
+        val spinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            val size = dp(18)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginEnd = dp(10)
+            }
+        }
+        pill.addView(spinner)
+
+        pill.addView(
+            TextView(this).apply {
+                text = "Transcribing…"
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+            },
+        )
+        return pill
+    }
+
+    private fun buildSuccessPillView(): View {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(16), dp(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.parseColor("#113322"))
+                setStroke(dp(1), Color.parseColor("#22C55E"))
+            }
+            elevation = dp(10).toFloat()
+            addView(
+                TextView(this@SvaramOverlayService).apply {
+                    text = "✓ Inserted"
+                    setTextColor(Color.parseColor("#86EFAC"))
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                },
+            )
+        }
+    }
+
+    private fun buildFallbackCardView(): View {
+        val reason = when (lastInsertStatus) {
+            SvaramInputMethodService.CommitResult.RESTRICTED_FIELD.name ->
+                "Protected password fields block auto-insertion."
+            SvaramInputMethodService.CommitResult.NO_INPUT_CONNECTION.name ->
+                "Select Svaram Voice Keyboard for automatic insertion, or copy below:"
+            else ->
+                "Unable to auto-insert into this field. Copy or retry below:"
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(dp(296), LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#18181B"))
+                setStroke(dp(1), Color.parseColor("#6558E8"))
+            }
+            elevation = dp(12).toFloat()
+        }
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                TextView(this@SvaramOverlayService).apply {
+                    text = "Transcribed text ready"
+                    setTextColor(Color.WHITE)
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
+            addView(
+                makePillButton("✕", "#2E2E36", Color.WHITE) {
+                    setMode(BubbleMode.IDLE)
+                },
+            )
+        }
+        card.addView(headerRow)
+
+        card.addView(
+            TextView(this).apply {
+                text = reason
+                setTextColor(Color.parseColor("#A1A1AA"))
+                textSize = 11f
+                setPadding(0, dp(4), 0, dp(8))
+            },
+        )
+
+        card.addView(
+            TextView(this).apply {
+                text = lastTranscriptText
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                maxLines = 4
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.parseColor("#27272A"))
+                }
+            },
+        )
+
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+            addView(
+                makePillButton("Copy", "#6558E8", Color.WHITE) {
+                    copyToClipboard(lastTranscriptText)
+                    setMode(BubbleMode.IDLE)
+                },
+            )
+            addView(
+                makePillButton("Retry", "#2E2E36", Color.WHITE, marginStart = dp(6)) {
+                    val commit = SvaramInputMethodService.commitFromHost(lastTranscriptText)
+                    if (commit == SvaramInputMethodService.CommitResult.SUCCESS) {
+                        setMode(BubbleMode.SUCCESS)
+                        mainHandler.postDelayed(autoResetRunnable, 1500L)
+                    } else {
+                        Toast.makeText(
+                            this@SvaramOverlayService,
+                            "Switch to Svaram Voice Keyboard first.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+            )
+            addView(
+                makePillButton("Keyboard", "#2E2E36", Color.WHITE, marginStart = dp(6)) {
+                    PermissionManager.showInputMethodPicker(this@SvaramOverlayService)
+                },
+            )
+        }
+        card.addView(actionsRow)
+        return card
+    }
+
+    private fun buildErrorCardView(): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(dp(280), LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#18181B"))
+                setStroke(dp(1), Color.parseColor("#EF4444"))
+            }
+            elevation = dp(12).toFloat()
+        }
+
+        card.addView(
+            TextView(this).apply {
+                text = "Dictation issue"
+                setTextColor(Color.parseColor("#FCA5A5"))
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+            },
+        )
+        card.addView(
+            TextView(this).apply {
+                text = lastErrorMessage
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                setPadding(0, dp(6), 0, dp(10))
+            },
+        )
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(
+                makePillButton("Open Svaram", "#6558E8", Color.WHITE) {
+                    setMode(BubbleMode.IDLE)
+                    openSvaramApp()
+                },
+            )
+            addView(
+                makePillButton("Dismiss", "#2E2E36", Color.WHITE, marginStart = dp(8)) {
+                    setMode(BubbleMode.IDLE)
+                },
+            )
+        }
+        card.addView(row)
+        return card
+    }
+
+    private fun buildOptionsMenuView(): View {
+        val snippets = NativeSessionStore.getPinnedSnippets(this)
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(dp(236), LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#18181B"))
+                setStroke(dp(1), Color.parseColor("#3F3F46"))
+            }
+            elevation = dp(12).toFloat()
+        }
+
+        menu.addView(
+            TextView(this).apply {
+                text = "Svaram Assistant"
+                setTextColor(Color.parseColor("#A1A1AA"))
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(6), 0, 0, dp(8))
+            },
+        )
+
+        if (snippets.isNotEmpty()) {
+            snippets.take(3).forEach { snippet ->
+                menu.addView(
+                    makeMenuRow("Insert: ${snippet.title}") {
+                        val commit = SvaramInputMethodService.commitFromHost(snippet.body)
+                        if (commit == SvaramInputMethodService.CommitResult.SUCCESS) {
+                            setMode(BubbleMode.SUCCESS)
+                            mainHandler.postDelayed(autoResetRunnable, 1200L)
+                        } else {
+                            copyToClipboard(snippet.body)
+                            setMode(BubbleMode.IDLE)
+                        }
+                    },
+                )
+            }
+        }
+
+        menu.addView(
+            makeMenuRow("Open Svaram") {
+                setMode(BubbleMode.IDLE)
+                openSvaramApp()
+            },
+        )
+        menu.addView(
+            makeMenuRow("Move to opposite side") {
+                bubbleMode = BubbleMode.IDLE
+                renderBubbleContent()
+                flipBubbleEdge()
+            },
+        )
+        menu.addView(
+            makeMenuRow("Hide bubble", Color.parseColor("#FCA5A5")) {
+                hideBubbleAndStop()
+            },
+        )
+        menu.addView(
+            makeMenuRow("Cancel", Color.parseColor("#A1A1AA")) {
+                setMode(BubbleMode.IDLE)
+            },
+        )
+        return menu
+    }
+
+    private fun makeMenuRow(label: String, textColor: Int = Color.WHITE, onClick: () -> Unit): View {
+        return TextView(this).apply {
+            text = label
+            setTextColor(textColor)
+            textSize = 13f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun makePillButton(
+        label: String,
+        bgHex: String,
+        textColor: Int,
+        marginStart: Int = 0,
+        onClick: () -> Unit,
+    ): TextView {
+        return TextView(this).apply {
+            text = label
+            setTextColor(textColor)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                this.marginStart = marginStart
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor(bgHex))
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun flipBubbleEdge() {
+        val params = layoutParams ?: return
+        val bounds = getUsableBounds()
+        val width = rootContainer?.width?.coerceAtLeast(dp(56)) ?: dp(56)
+        val midX = (bounds.minX + bounds.maxX) / 2
+        params.x = if (params.x + width / 2 < midX) {
+            (bounds.maxX - width).coerceAtLeast(bounds.minX)
+        } else {
+            bounds.minX
+        }
+        clampAndUpdateLayout(snapToEdge = false)
+    }
+
+    private fun clampAndUpdateLayout(snapToEdge: Boolean) {
+        val params = layoutParams ?: return
+        val view = rootContainer ?: return
+        if (!view.isAttachedToWindow) return
+
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val viewW = (if (view.width > 0) view.width else view.measuredWidth).coerceAtLeast(dp(56))
+        val viewH = (if (view.height > 0) view.height else view.measuredHeight).coerceAtLeast(dp(56))
+        val bounds = getUsableBounds()
+
+        val maxX = (bounds.maxX - viewW).coerceAtLeast(bounds.minX)
+        val maxY = (bounds.maxY - viewH).coerceAtLeast(bounds.minY)
+
+        if (snapToEdge) {
+            val center = params.x + viewW / 2
+            val screenCenter = (bounds.minX + bounds.maxX) / 2
+            params.x = if (center >= screenCenter) maxX else bounds.minX
+        } else {
+            params.x = params.x.coerceIn(bounds.minX, maxX)
+        }
+        params.y = params.y.coerceIn(bounds.minY, maxY)
+
+        windowManager.updateViewLayout(view, params)
+        if (bubbleMode == BubbleMode.IDLE) {
+            savePosition(params.x, params.y)
+        }
+    }
+
+    private data class ScreenBounds(
+        val minX: Int,
+        val minY: Int,
+        val maxX: Int,
+        val maxY: Int,
+    )
+
+    private fun getUsableBounds(): ScreenBounds {
+        val margin = dp(10)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val wmBounds = windowManager.currentWindowMetrics.bounds
+            val insets = windowManager.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+                )
+            ScreenBounds(
+                minX = insets.left + margin,
+                minY = insets.top + margin,
+                maxX = wmBounds.width() - insets.right - margin,
+                maxY = wmBounds.height() - insets.bottom - margin,
+            )
+        } else {
+            val metrics = resources.displayMetrics
+            ScreenBounds(
+                minX = margin,
+                minY = dp(28),
+                maxX = metrics.widthPixels - margin,
+                maxY = metrics.heightPixels - dp(48),
+            )
+        }
+    }
+
+    private fun copyToClipboard(text: String) {
+        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cb.setPrimaryClip(ClipData.newPlainText("Svaram Transcript", text))
+        Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openSvaramApp() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        startActivity(intent)
+    }
+
+    private fun performHaptic() {
+        if (!NativeSessionStore.isHapticFeedbackEnabled(this)) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator.vibrate(
+                    VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                v.vibrate(VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+        } catch (_: Exception) {
+            // Optional haptic feedback
+        }
+    }
+
+    private fun savePosition(x: Int, y: Int) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_X, x)
+            .putInt(KEY_Y, y)
+            .apply()
+    }
+
+    private fun hideBubbleAndStop() {
+        mainHandler.removeCallbacksAndMessages(null)
+        NativeSessionStore.setFloatingBubbleEnabled(this, false)
+        removeBubbleView()
+        RecordingEventBus.emit("overlay_hidden")
+        stopSelf()
+    }
+
+    private fun removeBubbleView() {
+        val view: View? = rootContainer
+        if (view != null && view.isAttachedToWindow) {
+            windowManager.removeViewImmediate(view)
+        }
+        rootContainer = null
+        layoutParams = null
+        timerTextView = null
+        pauseBtnView = null
+        statusBadgeDot = null
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        removeBubbleView()
+        super.onDestroy()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun formatDuration(ms: Long): String {
+        val sec = (ms / 1000L).toInt()
+        val m = sec / 60
+        val s = sec % 60
+        return String.format("%02d:%02d", m, s)
+    }
+
+    companion object {
+        const val ACTION_SHOW = "com.svaram.app.overlay.SHOW"
+        const val ACTION_HIDE = "com.svaram.app.overlay.HIDE"
+        const val ACTION_SYNC_STATE = "com.svaram.app.overlay.SYNC_STATE"
+        const val ACTION_HANDLE_RESULT = "com.svaram.app.overlay.HANDLE_RESULT"
+        const val ACTION_HANDLE_ERROR = "com.svaram.app.overlay.HANDLE_ERROR"
+
+        const val EXTRA_PHASE = "phase"
+        const val EXTRA_DURATION_MS = "durationMs"
+        const val EXTRA_TRANSCRIPT = "transcript"
+        const val EXTRA_INSERT_STATUS = "insertStatus"
+        const val EXTRA_LANGUAGE = "language"
+        const val EXTRA_ERROR_CODE = "errorCode"
+        const val EXTRA_ERROR_MESSAGE = "errorMessage"
+
+        private const val PREFS_NAME = "svaram_overlay_prefs"
+        private const val KEY_X = "bubble_x"
+        private const val KEY_Y = "bubble_y"
+
+        fun show(context: Context) {
+            context.startService(
+                Intent(context, SvaramOverlayService::class.java).apply { action = ACTION_SHOW },
+            )
+        }
+
+        fun hide(context: Context) {
+            context.startService(
+                Intent(context, SvaramOverlayService::class.java).apply { action = ACTION_HIDE },
+            )
+        }
+
+        fun syncState(context: Context, phase: String, durationMs: Long) {
+            context.startService(
+                Intent(context, SvaramOverlayService::class.java).apply {
+                    action = ACTION_SYNC_STATE
+                    putExtra(EXTRA_PHASE, phase)
+                    putExtra(EXTRA_DURATION_MS, durationMs)
+                },
+            )
+        }
+
+        fun deliverResult(
+            context: Context,
+            transcript: String,
+            insertStatus: String,
+            language: String?,
+        ) {
+            context.startService(
+                Intent(context, SvaramOverlayService::class.java).apply {
+                    action = ACTION_HANDLE_RESULT
+                    putExtra(EXTRA_TRANSCRIPT, transcript)
+                    putExtra(EXTRA_INSERT_STATUS, insertStatus)
+                    putExtra(EXTRA_LANGUAGE, language)
+                },
+            )
+        }
+
+        fun deliverError(context: Context, errorCode: String, errorMessage: String) {
+            context.startService(
+                Intent(context, SvaramOverlayService::class.java).apply {
+                    action = ACTION_HANDLE_ERROR
+                    putExtra(EXTRA_ERROR_CODE, errorCode)
+                    putExtra(EXTRA_ERROR_MESSAGE, errorMessage)
+                },
+            )
+        }
+    }
+}

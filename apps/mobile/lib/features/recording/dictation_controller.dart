@@ -1,0 +1,373 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../app/providers.dart';
+import '../../core/config/app_config.dart';
+import '../../core/errors/app_exception.dart';
+import '../../core/network/api_client.dart';
+import '../../core/services/deepgram_upload_service.dart';
+import '../../core/services/native_bridge.dart';
+import '../authentication/auth_controller.dart';
+import '../languages/languages_controller.dart';
+import '../usage/usage_controller.dart';
+
+enum DictationPhase {
+  idle,
+  recording,
+  paused,
+  processing,
+  completed,
+  error,
+}
+
+const int kWaveformBarCount = 24;
+
+class DictationState {
+  const DictationState({
+    required this.phase,
+    this.durationMs = 0,
+    this.maxDurationSeconds = 120,
+    this.amplitude = 0.0,
+    this.waveform = const [
+      0.08, 0.10, 0.08, 0.12, 0.08, 0.10, 0.08, 0.12,
+      0.08, 0.10, 0.08, 0.12, 0.08, 0.10, 0.08, 0.12,
+      0.08, 0.10, 0.08, 0.12, 0.08, 0.10, 0.08, 0.12,
+    ],
+    this.transcriptId,
+    this.transcriptText,
+    this.detectedLanguage,
+    this.chargedSeconds = 0,
+    this.insertStatus,
+    this.errorMessage,
+  });
+
+  const DictationState.idle() : this(phase: DictationPhase.idle);
+
+  final DictationPhase phase;
+  final int durationMs;
+  final int maxDurationSeconds;
+  final double amplitude;
+  final List<double> waveform;
+  final String? transcriptId;
+  final String? transcriptText;
+  final String? detectedLanguage;
+  final int chargedSeconds;
+  final String? insertStatus;
+  final String? errorMessage;
+
+  DictationState copyWith({
+    DictationPhase? phase,
+    int? durationMs,
+    int? maxDurationSeconds,
+    double? amplitude,
+    List<double>? waveform,
+    String? transcriptId,
+    String? transcriptText,
+    String? detectedLanguage,
+    int? chargedSeconds,
+    String? insertStatus,
+    String? errorMessage,
+  }) {
+    return DictationState(
+      phase: phase ?? this.phase,
+      durationMs: durationMs ?? this.durationMs,
+      maxDurationSeconds: maxDurationSeconds ?? this.maxDurationSeconds,
+      amplitude: amplitude ?? this.amplitude,
+      waveform: waveform ?? this.waveform,
+      transcriptId: transcriptId ?? this.transcriptId,
+      transcriptText: transcriptText ?? this.transcriptText,
+      detectedLanguage: detectedLanguage ?? this.detectedLanguage,
+      chargedSeconds: chargedSeconds ?? this.chargedSeconds,
+      insertStatus: insertStatus ?? this.insertStatus,
+      errorMessage: errorMessage ?? this.errorMessage,
+    );
+  }
+}
+
+class DictationController extends StateNotifier<DictationState> {
+  DictationController(this._ref)
+      : _bridge = _ref.read(nativeBridgeProvider),
+        _api = _ref.read(apiClientProvider),
+        _upload = _ref.read(deepgramUploadServiceProvider),
+        super(const DictationState.idle()) {
+    _eventSub = _bridge.recordingEvents.listen(_handleNativeEvent);
+  }
+
+  final Ref _ref;
+  final NativeBridge _bridge;
+  final ApiClient _api;
+  final DeepgramUploadService _upload;
+  StreamSubscription<Map<String, dynamic>>? _eventSub;
+
+  void _handleNativeEvent(Map<String, dynamic> event) {
+    final type = event['type'] as String?;
+    switch (type) {
+      case 'started':
+        final maxSec = (event['maxDurationSeconds'] as num?)?.toInt() ?? 120;
+        state = DictationState(
+          phase: DictationPhase.recording,
+          durationMs: 0,
+          maxDurationSeconds: maxSec,
+        );
+        break;
+      case 'paused':
+        final ms = (event['durationMs'] as num?)?.toInt() ?? state.durationMs;
+        if (state.phase == DictationPhase.recording ||
+            state.phase == DictationPhase.paused) {
+          state = state.copyWith(
+            phase: DictationPhase.paused,
+            durationMs: ms,
+            amplitude: 0.0,
+          );
+        }
+        break;
+      case 'resumed':
+        final ms = (event['durationMs'] as num?)?.toInt() ?? state.durationMs;
+        if (state.phase == DictationPhase.paused ||
+            state.phase == DictationPhase.recording) {
+          state = state.copyWith(
+            phase: DictationPhase.recording,
+            durationMs: ms,
+          );
+        }
+        break;
+      case 'duration':
+        final ms = (event['durationMs'] as num?)?.toInt() ?? 0;
+        final isPaused = (event['paused'] as bool?) ?? false;
+        final maxSec = (event['maxDurationSeconds'] as num?)?.toInt();
+        if (state.phase == DictationPhase.recording ||
+            state.phase == DictationPhase.paused) {
+          state = state.copyWith(
+            phase: isPaused ? DictationPhase.paused : DictationPhase.recording,
+            durationMs: ms,
+            maxDurationSeconds: maxSec,
+          );
+        }
+        break;
+      case 'amplitude':
+        if (state.phase == DictationPhase.recording) {
+          final amp =
+              ((event['amplitude'] as num?)?.toDouble() ?? 0.0).clamp(0.05, 1.0);
+          final nextWave = [...state.waveform.skip(1), amp];
+          state = state.copyWith(amplitude: amp, waveform: nextWave);
+        }
+        break;
+      case 'cancelled':
+      case 'idle':
+        state = const DictationState.idle();
+        break;
+      case 'processing':
+        final ms = (event['durationMs'] as num?)?.toInt() ?? state.durationMs;
+        state = DictationState(
+          phase: DictationPhase.processing,
+          durationMs: ms,
+          maxDurationSeconds: state.maxDurationSeconds,
+        );
+        break;
+      case 'stopped':
+        final filePath = event['filePath'] as String?;
+        final durationMs = (event['durationMs'] as num?)?.toInt() ?? 0;
+        if (filePath != null && filePath.isNotEmpty) {
+          _processRecordedAudio(filePath, durationMs);
+        } else {
+          state = const DictationState.idle();
+        }
+        break;
+      case 'native_completed':
+        final text = (event['transcriptText'] as String?) ?? '';
+        final lang = event['detectedLanguage'] as String?;
+        final charged = (event['chargedSeconds'] as num?)?.toInt() ?? 0;
+        final durMs = (event['durationMs'] as num?)?.toInt() ?? 0;
+        final insertStatus = event['insertStatus'] as String?;
+        _ref.invalidate(usageSummaryProvider);
+        _ref.invalidate(transcriptHistoryProvider);
+        state = DictationState(
+          phase: DictationPhase.completed,
+          durationMs: durMs,
+          transcriptText: text,
+          detectedLanguage: lang,
+          chargedSeconds: charged,
+          insertStatus: insertStatus,
+        );
+        break;
+      case 'error':
+        final msg = (event['message'] as String?) ??
+            'Recording failed (${(event['code'] as String?) ?? 'ERROR'}).';
+        state = DictationState(
+          phase: DictationPhase.error,
+          errorMessage: msg,
+        );
+        break;
+    }
+  }
+
+  Future<void> startDictation() async {
+    try {
+      await _syncUsageLimitToNative();
+      await _bridge.startRecording();
+    } catch (e) {
+      state = DictationState(
+        phase: DictationPhase.error,
+        errorMessage: e.toString(),
+      );
+    }
+  }
+
+  Future<void> pauseDictation() async {
+    await _bridge.pauseRecording();
+  }
+
+  Future<void> resumeDictation() async {
+    await _bridge.resumeRecording();
+  }
+
+  Future<void> stopDictation() async {
+    await _bridge.stopRecording();
+  }
+
+  Future<void> cancelDictation() async {
+    await _bridge.cancelRecording();
+    state = const DictationState.idle();
+  }
+
+  Future<void> _syncUsageLimitToNative() async {
+    final usage = _ref.read(usageSummaryProvider).valueOrNull;
+    final maxSec = usage?.planName == 'Pro' ? 300 : 120;
+    final prefs = _ref.read(languagePreferencesProvider);
+    await _bridge.syncNativeState(
+      apiBaseUrl: AppConfig.apiBaseUrl,
+      preferredLanguage: prefs.preferredLanguage,
+      autoPunctuation: prefs.autoPunctuation,
+      maxRecordingSeconds: maxSec,
+      saveHistory: prefs.historyEnabled,
+      hapticFeedback: prefs.hapticFeedback,
+    );
+  }
+
+  Future<void> _processRecordedAudio(String filePath, int durationMs) async {
+    state = DictationState(
+      phase: DictationPhase.processing,
+      durationMs: durationMs,
+      maxDurationSeconds: state.maxDurationSeconds,
+    );
+
+    // Ensure session exists before authorizing
+    var auth = _ref.read(authControllerProvider);
+    final isLocalHost = AppConfig.apiBaseUrl.contains('127.0.0.1') ||
+        AppConfig.apiBaseUrl.contains('localhost');
+    if (auth.status != AuthStatus.authenticated) {
+      if (kDebugMode && isLocalHost) {
+        final ok =
+            await _ref.read(authControllerProvider.notifier).enterTestingSession();
+        if (!ok) {
+          state = const DictationState(
+            phase: DictationPhase.error,
+            errorMessage:
+                'Authentication session unavailable. Sign in or check backend server connectivity.',
+          );
+          return;
+        }
+        auth = _ref.read(authControllerProvider);
+      } else {
+        state = const DictationState(
+          phase: DictationPhase.error,
+          errorMessage: 'Please sign in with Google before transcribing.',
+        );
+        return;
+      }
+    }
+
+    String? jobId;
+    try {
+      final prefs = _ref.read(languagePreferencesProvider);
+      final authData = await _api.post(
+        '/api/transcription/authorize',
+        data: {
+          'language': prefs.preferredLanguage,
+          'estimatedDurationSeconds':
+              ((durationMs + 999) ~/ 1000).clamp(1, 300),
+        },
+      );
+
+      jobId = authData['jobId'] as String;
+      final uploadUrl = authData['uploadUrl'] as String;
+      final accessToken = authData['accessToken'] as String;
+
+      final dgResult = await _upload.uploadAndTranscribe(
+        uploadUrl: uploadUrl,
+        accessToken: accessToken,
+        filePath: filePath,
+      );
+
+      final completeData = await _api.post(
+        '/api/transcription/complete',
+        data: {
+          'jobId': jobId,
+          'status': 'completed',
+          'transcriptText': dgResult.transcript,
+          if (dgResult.detectedLanguage != null)
+            'detectedLanguage': dgResult.detectedLanguage,
+          if (dgResult.confidence != null) 'confidence': dgResult.confidence,
+          'audioDurationSeconds': dgResult.durationSeconds > 0
+              ? dgResult.durationSeconds
+              : durationMs / 1000.0,
+          if (dgResult.requestId.isNotEmpty)
+            'deepgramRequestId': dgResult.requestId,
+        },
+      );
+
+      final insertResult = dgResult.transcript.isNotEmpty
+          ? await _bridge.commitText(dgResult.transcript)
+          : 'EMPTY_TEXT';
+
+      final transcriptMap = completeData['transcript'] as Map<String, dynamic>?;
+
+      _ref.invalidate(usageSummaryProvider);
+      _ref.invalidate(transcriptHistoryProvider);
+
+      state = DictationState(
+        phase: DictationPhase.completed,
+        durationMs: durationMs,
+        transcriptId: transcriptMap?['id'] as String?,
+        transcriptText: dgResult.transcript,
+        detectedLanguage: dgResult.detectedLanguage,
+        chargedSeconds: (completeData['chargedSeconds'] as num?)?.toInt() ?? 0,
+        insertStatus: insertResult,
+      );
+    } on AppException catch (e) {
+      if (jobId != null) {
+        await _api
+            .post('/api/transcription/complete', data: {
+              'jobId': jobId,
+              'status': 'failed',
+              'errorCode': e.code,
+            })
+            .catchError((_) => <String, dynamic>{});
+      }
+      state = DictationState(
+        phase: DictationPhase.error,
+        errorMessage: e.message,
+      );
+    } catch (e) {
+      state = DictationState(
+        phase: DictationPhase.error,
+        errorMessage: 'Transcription failed: $e',
+      );
+    }
+  }
+
+  void reset() {
+    state = const DictationState.idle();
+  }
+
+  @override
+  void dispose() {
+    _eventSub?.cancel();
+    super.dispose();
+  }
+}
+
+final dictationControllerProvider =
+    StateNotifierProvider<DictationController, DictationState>((ref) {
+  return DictationController(ref);
+});

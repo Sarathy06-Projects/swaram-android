@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import { calculateChargeableSeconds } from "@/lib/services/usage.service";
+import { completeTranscriptionJob } from "@/lib/services/transcription.service";
+import { ForbiddenError } from "@/lib/errors/api-error";
+import {
+  authorizeTranscriptionSchema,
+  completeTranscriptionSchema,
+} from "@/lib/validation/schemas";
+
+describe("usage calculation and transcription completion", () => {
+  it("rounds up fractional seconds and clamps to maxAuthorizedSeconds", () => {
+    expect(calculateChargeableSeconds(0, 120)).toBe(0);
+    expect(calculateChargeableSeconds(-5, 120)).toBe(0);
+    expect(calculateChargeableSeconds(12.2, 120)).toBe(13);
+    expect(calculateChargeableSeconds(150, 120)).toBe(120);
+  });
+
+  it("prevents completing another user's transcription job", async () => {
+    const fakeTxDb = {
+      transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          select: () => ({
+            from: () => ({
+              where: () => ({
+                limit: async () => [
+                  {
+                    id: "job-1",
+                    userId: "owner-user",
+                    status: "authorized",
+                    maxAuthorizedSeconds: 120,
+                  },
+                ],
+              }),
+            }),
+          }),
+        }),
+    } as never;
+
+    await expect(
+      completeTranscriptionJob(fakeTxDb, "attacker-user", {
+        jobId: "job-1",
+        status: "completed",
+        transcriptText: "hello",
+        audioDurationSeconds: 5,
+      }),
+    ).rejects.toThrow(ForbiddenError);
+  });
+
+  it("returns existing result idempotently on duplicate completion without re-charging", async () => {
+    let updateCalled = false;
+    const fakeTxDb = {
+      transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          select: () => ({
+            from: () => ({
+              where: () => ({
+                limit: async () => [
+                  {
+                    id: "job-1",
+                    userId: "user-1",
+                    status: "completed",
+                    audioDurationSeconds: 14,
+                    maxAuthorizedSeconds: 120,
+                  },
+                ],
+              }),
+            }),
+          }),
+          update: () => {
+            updateCalled = true;
+            return {};
+          },
+        }),
+    } as never;
+
+    const result = await completeTranscriptionJob(fakeTxDb, "user-1", {
+      jobId: "job-1",
+      status: "completed",
+      transcriptText: "hello",
+      audioDurationSeconds: 14,
+    });
+
+    expect(updateCalled).toBe(false);
+    expect(result.alreadyProcessed).toBe(true);
+    expect(result.chargedSeconds).toBe(14);
+  });
+
+  it("charges 0 seconds when a transcription job fails", async () => {
+    let updatedValues: Record<string, unknown> | null = null;
+    const fakeTxDb = {
+      transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          select: () => ({
+            from: () => ({
+              where: () => ({
+                limit: async () => [
+                  {
+                    id: "job-2",
+                    userId: "user-1",
+                    status: "authorized",
+                    maxAuthorizedSeconds: 120,
+                  },
+                ],
+              }),
+            }),
+          }),
+          update: () => ({
+            set: (vals: Record<string, unknown>) => {
+              updatedValues = vals;
+              return { where: async () => [] };
+            },
+          }),
+        }),
+    } as never;
+
+    const result = await completeTranscriptionJob(fakeTxDb, "user-1", {
+      jobId: "job-2",
+      status: "failed",
+      errorCode: "DEEPGRAM_TIMEOUT",
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.chargedSeconds).toBe(0);
+    expect(updatedValues).toMatchObject({
+      status: "failed",
+      errorCode: "DEEPGRAM_TIMEOUT",
+    });
+  });
+
+  it("skips storing transcript row when historyEnabled is false while still billing usage", async () => {
+    let insertedTranscripts = false;
+    let selectCall = 0;
+    const fakeTxDb = {
+      transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          select: () => ({
+            from: () => ({
+              where: () => ({
+                limit: async () => {
+                  selectCall++;
+                  if (selectCall === 1) {
+                    return [
+                      {
+                        id: "job-3",
+                        userId: "user-1",
+                        status: "authorized",
+                        maxAuthorizedSeconds: 120,
+                      },
+                    ];
+                  }
+                  return [{ historyEnabled: false }];
+                },
+              }),
+            }),
+          }),
+          update: () => ({
+            set: () => ({
+              where: () => ({
+                returning: async () => [{ id: "period-1" }],
+              }),
+            }),
+          }),
+          insert: (table: unknown) => ({
+            values: () => {
+              if (String(table).includes("transcripts")) {
+                insertedTranscripts = true;
+              }
+              return {
+                onConflictDoNothing: () => ({
+                  returning: async () => [],
+                }),
+              };
+            },
+          }),
+        }),
+    } as never;
+
+    const result = await completeTranscriptionJob(fakeTxDb, "user-1", {
+      jobId: "job-3",
+      status: "completed",
+      transcriptText: "Ephemeral private transcript",
+      audioDurationSeconds: 5,
+      deepgramRequestId: "dg-req-3",
+    });
+
+    expect(insertedTranscripts).toBe(false);
+    expect(result.chargedSeconds).toBe(5);
+    expect(result.transcript?.text).toBe("Ephemeral private transcript");
+  });
+
+  it("validates request schemas strictly", () => {
+    expect(() =>
+      authorizeTranscriptionSchema.parse({ language: "invalid language!!" }),
+    ).toThrow();
+    expect(() =>
+      completeTranscriptionSchema.parse({ jobId: "not-a-uuid", status: "completed" }),
+    ).toThrow();
+  });
+});

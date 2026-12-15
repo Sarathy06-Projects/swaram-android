@@ -1,0 +1,130 @@
+import 'package:flutter/services.dart';
+import '../permissions/permission_state.dart';
+
+class NativeBridge {
+  NativeBridge({
+    MethodChannel? methodChannel,
+    EventChannel? eventChannel,
+  })  : _method = methodChannel ?? const MethodChannel('com.svaram.app/native'),
+        _events = eventChannel ?? const EventChannel('com.svaram.app/recording_events');
+
+  final MethodChannel _method;
+  final EventChannel _events;
+
+  Stream<Map<String, dynamic>> get recordingEvents {
+    return _events.receiveBroadcastStream().map((event) {
+      if (event is Map) {
+        return event.map((key, value) => MapEntry(key.toString(), value));
+      }
+      return <String, dynamic>{};
+    });
+  }
+
+  Future<PermissionSnapshot> getPermissions() async {
+    final map = await _method.invokeMethod<Map<Object?, Object?>>('getPermissions');
+    if (map == null) return const PermissionSnapshot.empty();
+    return PermissionSnapshot.fromMap(map);
+  }
+
+  Future<PermissionSnapshot> requestMicrophonePermission() async {
+    final result = await _method.invokeMethod<dynamic>('requestMicrophonePermission');
+    if (result is Map<Object?, Object?>) {
+      return PermissionSnapshot.fromMap(result);
+    }
+    return getPermissions();
+  }
+
+  Future<void> openAppSettings() async {
+    await _method.invokeMethod('openAppSettings');
+  }
+
+  Future<void> openOverlaySettings() async {
+    await _method.invokeMethod('openOverlaySettings');
+  }
+
+  Future<void> openKeyboardSettings() async {
+    await _method.invokeMethod('openKeyboardSettings');
+  }
+
+  Future<void> showInputMethodPicker() async {
+    await _method.invokeMethod('showInputMethodPicker');
+  }
+
+  Future<void> showOverlayBubble() async {
+    await _method.invokeMethod('showOverlayBubble');
+  }
+
+  Future<void> hideOverlayBubble() async {
+    await _method.invokeMethod('hideOverlayBubble');
+  }
+
+  Future<bool> isOverlayActive() async {
+    final active = await _method.invokeMethod<bool>('isOverlayActive');
+    return active ?? false;
+  }
+
+  Future<void> startRecording() async {
+    await _method.invokeMethod('startRecording');
+  }
+
+  Future<void> pauseRecording() async {
+    await _method.invokeMethod('pauseRecording');
+  }
+
+  Future<void> resumeRecording() async {
+    await _method.invokeMethod('resumeRecording');
+  }
+
+  Future<void> stopRecording() async {
+    await _method.invokeMethod('stopRecording');
+  }
+
+  Future<void> cancelRecording() async {
+    await _method.invokeMethod('cancelRecording');
+  }
+
+  Future<String> commitText(String text) async {
+    final result = await _method.invokeMethod<String>('commitText', {'text': text});
+    return result ?? 'NO_INPUT_CONNECTION';
+  }
+
+  Future<void> syncNativeState({
+    String? apiBaseUrl,
+    String? sessionToken,
+    String? preferredLanguage,
+    bool? autoPunctuation,
+    int? maxRecordingSeconds,
+    bool? saveHistory,
+    bool? hapticFeedback,
+  }) async {
+    try {
+      await _method.invokeMethod('syncNativeState', {
+        if (apiBaseUrl != null) 'apiBaseUrl': apiBaseUrl,
+        if (sessionToken != null) 'sessionToken': sessionToken,
+        if (preferredLanguage != null) 'preferredLanguage': preferredLanguage,
+        if (autoPunctuation != null) 'autoPunctuation': autoPunctuation,
+        if (maxRecordingSeconds != null) 'maxRecordingSeconds': maxRecordingSeconds,
+        if (saveHistory != null) 'saveHistory': saveHistory,
+        if (hapticFeedback != null) 'hapticFeedback': hapticFeedback,
+      });
+    } on MissingPluginException {
+      // No-op in headless unit tests
+    }
+  }
+
+  Future<void> clearNativeSession() async {
+    try {
+      await _method.invokeMethod('clearNativeSession');
+    } on MissingPluginException {
+      // No-op in headless unit tests
+    }
+  }
+
+  Future<void> syncSnippets(List<Map<String, String>> snippets) async {
+    try {
+      await _method.invokeMethod('syncSnippets', {'snippets': snippets});
+    } on MissingPluginException {
+      // No-op in headless unit tests
+    }
+  }
+}

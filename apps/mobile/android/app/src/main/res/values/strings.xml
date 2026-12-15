@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Svaram</string>
+    <string name="ime_name">Svaram Voice Keyboard</string>
+    <string name="ime_dictate">Tap to Dictate</string>
+    <string name="ime_recording">Recording… Tap to Stop</string>
+    <string name="ime_restricted_field">Dictation disabled in password or secure fields</string>
+    <string name="recording_channel_name">Voice Dictation</string>
+    <string name="recording_notification_title">Svaram is recording</string>
+    <string name="recording_notification_text">Tap the floating bubble or Stop to finish dictation.</string>
+</resources>

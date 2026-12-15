@@ -1,0 +1,454 @@
+import 'dart:async';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:svaram/core/errors/app_exception.dart';
+import 'package:svaram/core/network/api_client.dart';
+import 'package:svaram/core/permissions/permission_state.dart';
+import 'package:svaram/core/services/native_bridge.dart';
+import 'package:svaram/core/storage/secure_session_storage.dart';
+import 'package:svaram/features/authentication/auth_controller.dart';
+import 'package:svaram/features/authentication/sign_in_screen.dart';
+import 'package:svaram/features/home/home_screen.dart';
+import 'package:svaram/features/permissions/permissions_screen.dart';
+import 'package:svaram/features/recording/dictation_controller.dart';
+import 'package:svaram/features/snippets/snippets_screen.dart';
+import 'package:svaram/features/usage/usage_controller.dart';
+import 'package:svaram/app/providers.dart';
+
+class _FakeNativeBridge extends NativeBridge {
+  _FakeNativeBridge(this.snapshot);
+
+  PermissionSnapshot snapshot;
+  final StreamController<Map<String, dynamic>> _eventsController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  String? syncedSessionToken;
+
+  @override
+  Stream<Map<String, dynamic>> get recordingEvents => _eventsController.stream;
+
+  void emitEvent(Map<String, dynamic> event) {
+    _eventsController.add(event);
+  }
+
+  @override
+  Future<PermissionSnapshot> getPermissions() async => snapshot;
+
+  @override
+  Future<PermissionSnapshot> requestMicrophonePermission() async => snapshot;
+
+  @override
+  Future<void> syncNativeState({
+    String? apiBaseUrl,
+    String? sessionToken,
+    String? preferredLanguage,
+    bool? autoPunctuation,
+    int? maxRecordingSeconds,
+    bool? saveHistory,
+    bool? hapticFeedback,
+  }) async {
+    if (sessionToken != null) {
+      syncedSessionToken = sessionToken;
+    }
+  }
+}
+
+class _FakeGoogleAuth extends Fake implements GoogleSignInAuthentication {
+  @override
+  String? get idToken => null;
+
+  @override
+  String? get accessToken => 'fake-android-oauth-access-token';
+}
+
+class _FakeGoogleAccount extends Fake implements GoogleSignInAccount {
+  @override
+  String get email => 'sarathy@example.com';
+
+  @override
+  String? get displayName => 'Sarathy';
+
+  @override
+  Future<GoogleSignInAuthentication> get authentication async => _FakeGoogleAuth();
+}
+
+class _FakeGoogleSignIn extends Fake implements GoogleSignIn {
+  @override
+  Future<GoogleSignInAccount?> signIn() async => _FakeGoogleAccount();
+
+  @override
+  Future<GoogleSignInAccount?> signOut() async => null;
+}
+
+class _InMemorySessionStorage extends SecureSessionStorage {
+  StoredSession? stored;
+
+  @override
+  Future<void> saveSession(StoredSession session) async {
+    stored = session;
+  }
+
+  @override
+  Future<StoredSession?> readSession() async => stored;
+
+  @override
+  Future<void> clearSession() async {
+    stored = null;
+  }
+}
+
+class _FakeApiClient extends ApiClient {
+  _FakeApiClient(super.storage, {this.shouldFail = false});
+
+  final bool shouldFail;
+
+  @override
+  Future<Map<String, dynamic>> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    return <String, dynamic>{};
+  }
+
+  @override
+  Future<Map<String, dynamic>> post(
+    String path, {
+    Map<String, dynamic>? data,
+  }) async {
+    if (shouldFail) {
+      throw Exception('Offline');
+    }
+    if (path == '/api/auth/google' || path == '/api/auth/dev-session') {
+      return {
+        'sessionToken': 'verified-jwt-token',
+        'expiresAt': '2027-01-01T00:00:00Z',
+        'user': {
+          'id': 'user-google-1',
+          'email': 'sarathy@example.com',
+          'displayName': 'Sarathy',
+          'avatarUrl': null,
+        },
+        'preferences': {
+          'preferredLanguage': 'multi',
+          'autoPunctuation': true,
+          'historyEnabled': true,
+          'hapticFeedback': true,
+        },
+      };
+    }
+    return <String, dynamic>{};
+  }
+}
+
+void main() {
+  group('PermissionSnapshot', () {
+    test('parses granular wire states and calculates completion count', () {
+      final partial = PermissionSnapshot.fromMap({
+        'microphoneStatus': 'permanently_denied',
+        'overlayStatus': 'granted',
+        'keyboardStatus': 'enabled_not_selected',
+        'notifications': true,
+      });
+
+      expect(partial.microphoneStatus, MicrophonePermissionStatus.permanentlyDenied);
+      expect(partial.overlayStatus, OverlayPermissionStatus.granted);
+      expect(partial.keyboardStatus, KeyboardActivationStatus.enabledNotSelected);
+      expect(partial.completedCount, 1);
+      expect(partial.allCompleted, isFalse);
+
+      final complete = PermissionSnapshot.fromMap({
+        'microphoneStatus': 'granted',
+        'overlayStatus': 'granted',
+        'keyboardStatus': 'selected',
+        'notifications': true,
+      });
+
+      expect(complete.completedCount, 3);
+      expect(complete.allCompleted, isTrue);
+      expect(complete.isReadyForDictation, isTrue);
+    });
+  });
+
+  group('PermissionsScreen widget behavior', () {
+    testWidgets('shows permanently denied and keyboard selection states accurately',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(
+        const PermissionSnapshot(
+          microphoneStatus: MicrophonePermissionStatus.permanentlyDenied,
+          overlayStatus: OverlayPermissionStatus.notGranted,
+          keyboardStatus: KeyboardActivationStatus.enabledNotSelected,
+          notifications: true,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+          ],
+          child: const MaterialApp(home: PermissionsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Setup progress: 0 of 3 completed.'), findsOneWidget);
+      expect(find.text('Open Settings'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Select Keyboard'), 200);
+      expect(find.text('Select Keyboard'), findsOneWidget);
+      expect(find.text('Continue for now'), findsOneWidget);
+    });
+
+    testWidgets('shows completion banner and navigates to blank home page',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(
+        const PermissionSnapshot(
+          microphoneStatus: MicrophonePermissionStatus.granted,
+          overlayStatus: OverlayPermissionStatus.granted,
+          keyboardStatus: KeyboardActivationStatus.selected,
+          notifications: true,
+        ),
+      );
+
+      final router = GoRouter(
+        initialLocation: '/permissions',
+        routes: [
+          GoRoute(
+            path: '/permissions',
+            builder: (_, __) => const PermissionsScreen(),
+          ),
+          GoRoute(
+            path: '/home',
+            builder: (_, __) => const HomeScreen(),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Setup progress: 3 of 3 completed.'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text("You're all set. Svaram is ready."),
+        200,
+      );
+      expect(find.text("You're all set. Svaram is ready."), findsOneWidget);
+
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('Your voice, everywhere.'), findsOneWidget);
+    });
+  });
+
+  group('SnippetsScreen', () {
+    testWidgets('renders default pinned snippets and filters by category',
+        (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(home: SnippetsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved snippets'), findsOneWidget);
+      expect(find.text('Meeting link'), findsOneWidget);
+      await tester.tap(find.text('Personal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Home delivery address'), findsOneWidget);
+      expect(find.text('Meeting link'), findsNothing);
+    });
+  });
+
+  group('SignInScreen Google OAuth flow', () {
+    testWidgets('authenticates via Google OAuth and navigates to permissions',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final storage = _InMemorySessionStorage();
+      final apiClient = _FakeApiClient(storage);
+      final router = GoRouter(
+        initialLocation: '/sign-in',
+        routes: [
+          GoRoute(path: '/sign-in', builder: (_, __) => const SignInScreen()),
+          GoRoute(
+            path: '/permissions',
+            builder: (_, __) => const PermissionsScreen(),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(apiClient),
+            googleSignInProvider.overrideWithValue(_FakeGoogleSignIn()),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PermissionsScreen), findsOneWidget);
+      expect(storage.stored?.token, 'verified-jwt-token');
+      expect(fakeBridge.syncedSessionToken, 'verified-jwt-token');
+    });
+  });
+
+  group('UsageSummaryModel', () {
+    test('computes progress ratio safely', () {
+      final model = UsageSummaryModel.fromJson({
+        'planName': 'Free',
+        'productId': 'svaram_free',
+        'subscriptionStatus': 'free',
+        'monthlyAllowanceMinutes': 15,
+        'allocatedSeconds': 900,
+        'consumedSeconds': 450,
+        'remainingSeconds': 450,
+        'usedMinutes': 7,
+        'remainingMinutes': 7,
+        'periodStart': '2026-12-01T00:00:00Z',
+        'periodEnd': '2027-01-01T00:00:00Z',
+      });
+
+      expect(model.progressRatio, closeTo(0.5, 0.001));
+      expect(model.remainingMinutes, 7);
+    });
+  });
+
+  group('AuthState & StoredSession', () {
+    test('round-trips StoredSession JSON', () {
+      const session = StoredSession(
+        token: 'jwt-token',
+        expiresAt: '2026-12-30T00:00:00Z',
+        userId: 'u-1',
+        email: 'asha@example.com',
+        displayName: 'Asha',
+      );
+      final restored = StoredSession.fromJson(session.toJson());
+      expect(restored.userId, 'u-1');
+      expect(restored.email, 'asha@example.com');
+
+      const auth = AuthState.authenticated(session);
+      expect(auth.isAuthenticated, isTrue);
+      expect(const AuthState.testing().isAuthenticated, isTrue);
+    });
+
+    test('enterTestingSession falls back to AuthStatus.testing when offline',
+        () async {
+      final storage = _InMemorySessionStorage();
+      final container = ProviderContainer(
+        overrides: [
+          sessionStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(
+            _FakeApiClient(storage, shouldFail: true),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(authControllerProvider.notifier).enterTestingSession();
+      final state = container.read(authControllerProvider);
+      expect(state.status, AuthStatus.testing);
+      expect(state.isAuthenticated, isTrue);
+      expect(storage.stored, isNull);
+    });
+  });
+
+  group('AppException', () {
+    test('maps API error payloads cleanly', () {
+      final dioError = DioException(
+        requestOptions: RequestOptions(path: '/api/usage'),
+        response: Response(
+          requestOptions: RequestOptions(path: '/api/usage'),
+          statusCode: 402,
+          data: {
+            'error': {
+              'code': 'INSUFFICIENT_USAGE',
+              'message': 'Monthly transcription allowance exhausted',
+            },
+          },
+        ),
+        type: DioExceptionType.badResponse,
+      );
+
+      final parsed = AppException.fromDio(dioError);
+      expect(parsed.code, 'INSUFFICIENT_USAGE');
+      expect(parsed.statusCode, 402);
+    });
+
+    test('maps Deepgram err_msg payloads cleanly', () {
+      final dioError = DioException(
+        requestOptions: RequestOptions(path: 'https://api.deepgram.com/v1/listen'),
+        response: Response(
+          requestOptions: RequestOptions(path: 'https://api.deepgram.com/v1/listen'),
+          statusCode: 400,
+          data: {
+            'err_code': 'BAD_REQUEST',
+            'err_msg': 'corrupt or unsupported audio data',
+          },
+        ),
+        type: DioExceptionType.badResponse,
+      );
+
+      final parsed = AppException.fromDio(dioError);
+      expect(parsed.code, 'BAD_REQUEST');
+      expect(parsed.message, 'corrupt or unsupported audio data');
+    });
+  });
+
+  group('DictationState & amplitude stability', () {
+    test('copyWith updates duration while preserving phase', () {
+      const initial = DictationState(phase: DictationPhase.recording, durationMs: 0);
+      final updated = initial.copyWith(durationMs: 2500);
+      expect(updated.phase, DictationPhase.recording);
+      expect(updated.durationMs, 2500);
+    });
+
+    test('native amplitude and pause/resume events transition without flickering phases',
+        () async {
+      final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final container = ProviderContainer(
+        overrides: [
+          nativeBridgeProvider.overrideWithValue(fakeBridge),
+          apiClientProvider.overrideWithValue(_FakeApiClient(_InMemorySessionStorage())),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(dictationControllerProvider);
+      fakeBridge.emitEvent({'type': 'started', 'maxDurationSeconds': 120});
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(dictationControllerProvider).phase, DictationPhase.recording);
+
+      fakeBridge.emitEvent({'type': 'amplitude', 'amplitude': 0.85});
+      fakeBridge.emitEvent({'type': 'duration', 'durationMs': 1500, 'paused': false});
+      await Future<void>.delayed(Duration.zero);
+      final afterAmp = container.read(dictationControllerProvider);
+      expect(afterAmp.phase, DictationPhase.recording);
+      expect(afterAmp.waveform.last, 0.85);
+      expect(afterAmp.durationMs, 1500);
+
+      fakeBridge.emitEvent({'type': 'paused', 'durationMs': 1500});
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(dictationControllerProvider).phase, DictationPhase.paused);
+
+      fakeBridge.emitEvent({'type': 'cancelled'});
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(dictationControllerProvider).phase, DictationPhase.idle);
+    });
+  });
+}

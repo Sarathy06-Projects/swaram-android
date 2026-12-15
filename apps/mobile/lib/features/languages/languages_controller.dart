@@ -31,6 +31,9 @@ class LanguagePreferencesState {
     this.preferredLanguageHints = const [],
     this.autoPunctuation = true,
     this.autoCapitalization = true,
+    this.codeSwitchEnglish = true,
+    this.indianEnglishAccent = false,
+    this.customKeyterms = const [],
     this.historyEnabled = true,
     this.hapticFeedback = true,
     this.floatingEnabled = false,
@@ -50,6 +53,9 @@ class LanguagePreferencesState {
   final List<String> preferredLanguageHints;
   final bool autoPunctuation;
   final bool autoCapitalization;
+  final bool codeSwitchEnglish;
+  final bool indianEnglishAccent;
+  final List<String> customKeyterms;
   final bool historyEnabled;
   final bool hapticFeedback;
   final bool floatingEnabled;
@@ -91,6 +97,9 @@ class LanguagePreferencesState {
             Map<String, String>.from(perLanguageWritingPreferences),
         preferredLanguageHints: List<String>.from(preferredLanguageHints),
         autoCapitalization: autoCapitalization,
+        codeSwitchEnglish: codeSwitchEnglish,
+        indianEnglishAccent: indianEnglishAccent,
+        customKeyterms: List<String>.from(customKeyterms),
       );
 
   Map<String, dynamic> toPayload({bool includeSettingsToggles = true}) => {
@@ -99,6 +108,9 @@ class LanguagePreferencesState {
         'writingStyle': writingStyle,
         'perLanguageWritingPreferences': perLanguageWritingPreferences,
         'preferredLanguageHints': preferredLanguageHints,
+        'codeSwitchEnglish': codeSwitchEnglish,
+        'indianEnglishAccent': indianEnglishAccent,
+        'customKeyterms': customKeyterms,
         if (settingsUpdatedAt != null)
           'settingsUpdatedAt': settingsUpdatedAt!.toUtc().toIso8601String(),
         if (includeSettingsToggles) ...{
@@ -121,6 +133,9 @@ class LanguagePreferencesState {
     List<String>? preferredLanguageHints,
     bool? autoPunctuation,
     bool? autoCapitalization,
+    bool? codeSwitchEnglish,
+    bool? indianEnglishAccent,
+    List<String>? customKeyterms,
     bool? historyEnabled,
     bool? hapticFeedback,
     bool? floatingEnabled,
@@ -144,6 +159,9 @@ class LanguagePreferencesState {
           preferredLanguageHints ?? this.preferredLanguageHints,
       autoPunctuation: autoPunctuation ?? this.autoPunctuation,
       autoCapitalization: autoCapitalization ?? this.autoCapitalization,
+      codeSwitchEnglish: codeSwitchEnglish ?? this.codeSwitchEnglish,
+      indianEnglishAccent: indianEnglishAccent ?? this.indianEnglishAccent,
+      customKeyterms: customKeyterms ?? this.customKeyterms,
       historyEnabled: historyEnabled ?? this.historyEnabled,
       hapticFeedback: hapticFeedback ?? this.hapticFeedback,
       floatingEnabled: floatingEnabled ?? this.floatingEnabled,
@@ -457,6 +475,55 @@ class LanguagePreferencesController
     await _pushToServer({'floatingEnabled': enabled, ..._timestampPatch()});
   }
 
+  Future<void> setCodeSwitchEnglish(bool enabled) async {
+    state = state.copyWith(
+      codeSwitchEnglish: enabled,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      syncStatus: SpeechSyncStatus.saved,
+      syncMessage: enabled
+          ? 'Bilingual English code-switching enabled for Indic languages'
+          : 'Pure single-language focus enabled',
+    );
+    await _persistLocally();
+  }
+
+  Future<void> setIndianEnglishAccent(bool enabled) async {
+    state = state.copyWith(
+      indianEnglishAccent: enabled,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      syncStatus: SpeechSyncStatus.saved,
+      syncMessage: enabled
+          ? 'Indian English (en-IN) tuning enabled'
+          : 'Standard English tuning restored',
+    );
+    await _persistLocally();
+  }
+
+  Future<void> addCustomKeyterm(String rawTerm) async {
+    final cleaned = sanitizeCustomKeyterms([...state.customKeyterms, rawTerm]);
+    if (cleaned.length == state.customKeyterms.length) return;
+    state = state.copyWith(
+      customKeyterms: cleaned,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      syncStatus: SpeechSyncStatus.saved,
+      syncMessage: 'Custom vocabulary updated',
+    );
+    await _persistLocally();
+  }
+
+  Future<void> removeCustomKeyterm(String term) async {
+    final next = state.customKeyterms
+        .where((e) => e.toLowerCase() != term.toLowerCase())
+        .toList(growable: false);
+    state = state.copyWith(
+      customKeyterms: next,
+      settingsUpdatedAt: DateTime.now().toUtc(),
+      syncStatus: SpeechSyncStatus.saved,
+      syncMessage: 'Custom vocabulary updated',
+    );
+    await _persistLocally();
+  }
+
   Future<void> retryCloudSync() async {
     state = state.copyWith(
       syncStatus: SpeechSyncStatus.saving,
@@ -523,6 +590,15 @@ class LanguagePreferencesController
           (raw['autoPunctuation'] as bool?) ?? state.autoPunctuation,
       autoCapitalization:
           (raw['autoCapitalization'] as bool?) ?? state.autoCapitalization,
+      codeSwitchEnglish:
+          (raw['codeSwitchEnglish'] as bool?) ?? state.codeSwitchEnglish,
+      indianEnglishAccent:
+          (raw['indianEnglishAccent'] as bool?) ?? state.indianEnglishAccent,
+      customKeyterms: raw['customKeyterms'] is List
+          ? sanitizeCustomKeyterms(
+              (raw['customKeyterms'] as List).map((e) => e.toString()).toList(),
+            )
+          : state.customKeyterms,
       historyEnabled: (raw['historyEnabled'] as bool?) ?? state.historyEnabled,
       hapticFeedback: (raw['hapticFeedback'] as bool?) ?? state.hapticFeedback,
       floatingEnabled:

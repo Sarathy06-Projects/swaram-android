@@ -295,6 +295,10 @@ class DictationController extends StateNotifier<DictationState> {
         'writingStyle': snapshot.writingStyle,
         if ((querySpec['languageHints'] as List).isNotEmpty)
           'preferredLanguageHints': querySpec['languageHints'],
+        'codeSwitchEnglish': snapshot.codeSwitchEnglish,
+        'indianEnglishAccent': snapshot.indianEnglishAccent,
+        if (snapshot.customKeyterms.isNotEmpty)
+          'customKeyterms': snapshot.customKeyterms,
         'estimatedDurationSeconds': estimatedDurationSeconds.clamp(1, 300),
       },
     );

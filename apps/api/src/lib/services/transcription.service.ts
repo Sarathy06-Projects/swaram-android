@@ -76,6 +76,9 @@ export async function authorizeTranscriptionJob(
     preferredLanguage?: string | null;
     preferredLanguageHints?: string[];
     writingStyle?: WritingStyle;
+    codeSwitchEnglish?: boolean;
+    indianEnglishAccent?: boolean;
+    customKeyterms?: string[];
     estimatedDurationSeconds?: number;
   },
 ) {
@@ -134,6 +137,9 @@ export async function authorizeTranscriptionJob(
     language: rawLang,
     preferredLanguageHints: preferredHints,
     autoPunctuation,
+    codeSwitchEnglish: input.codeSwitchEnglish,
+    indianEnglishAccent: input.indianEnglishAccent,
+    customKeyterms: input.customKeyterms,
   });
 
   const [job] = await db
@@ -159,8 +165,11 @@ export async function authorizeTranscriptionJob(
     model: uploadConfig.model,
     recognitionMode: uploadConfig.recognitionMode,
     language: uploadConfig.language,
+    deepgramLanguage: uploadConfig.deepgramLanguage,
     languageHints: uploadConfig.languageHints,
     excludedHints: uploadConfig.excludedHints,
+    codeSwitchActive: uploadConfig.codeSwitchActive,
+    keytermsCount: uploadConfig.keyterms.length,
     writingStyle:
       input.writingStyle ??
       (prefs?.writingStyle === "romanized" ? "romanized" : "native"),

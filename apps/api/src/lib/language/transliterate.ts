@@ -237,15 +237,43 @@ function shouldTransliterateTable(
   return perLang === undefined || perLang === "romanized";
 }
 
+const DEVANAGARI_BILABIALS = new Set([0x092a, 0x092b, 0x092c, 0x092d, 0x092e]);
+
+function tamilContextConsonant(
+  cp: number,
+  defaultCons: string,
+  prevViramaBaseCp: number,
+  nextAfterViramaCp: number,
+): string {
+  if (nextAfterViramaCp !== -1) {
+    if (cp === 0x0b9a && nextAfterViramaCp === 0x0b9a) return "ch";
+    if (cp === 0x0b99 && nextAfterViramaCp === 0x0b95) return "n";
+    if (cp === 0x0bb1 && nextAfterViramaCp === 0x0bb1) return "t";
+    return defaultCons;
+  }
+
+  if (prevViramaBaseCp === 0x0b9a && cp === 0x0b9a) return "ch";
+  if (prevViramaBaseCp === 0x0b9e && cp === 0x0b9a) return "j";
+  if (prevViramaBaseCp === 0x0b99 && cp === 0x0b95) return "g";
+  if (prevViramaBaseCp === 0x0bb1 && cp === 0x0bb1) return "r";
+  if (prevViramaBaseCp === 0x0ba9 && cp === 0x0bb1) return "dr";
+  if ((prevViramaBaseCp === 0x0ba3 || prevViramaBaseCp === 0x0ba9) && cp === 0x0b9f) return "d";
+  if (prevViramaBaseCp === 0x0bae && cp === 0x0baa) return "b";
+  if (prevViramaBaseCp === 0x0ba8 && cp === 0x0ba4) return "dh";
+  return defaultCons;
+}
+
 function transliterateSpan(chars: string[], table: ScriptTable): string {
   const out: string[] = [];
   let i = 0;
+  let prevViramaBaseCp = -1;
 
   while (i < chars.length) {
     const cp = chars[i]!.codePointAt(0)!;
     const extra = table.extras[cp];
     if (extra !== undefined) {
       out.push(extra);
+      prevViramaBaseCp = -1;
       i++;
       continue;
     }
@@ -253,22 +281,48 @@ function transliterateSpan(chars: string[], table: ScriptTable): string {
     const vowel = table.independentVowels[cp];
     if (vowel !== undefined) {
       out.push(vowel);
+      prevViramaBaseCp = -1;
       i++;
       continue;
     }
 
     if (cp === table.anusvara) {
-      out.push("m");
+      const nextCp = i + 1 < chars.length ? chars[i + 1]!.codePointAt(0)! : -1;
+      if (table.code === "hi") {
+        out.push(DEVANAGARI_BILABIALS.has(nextCp) ? "m" : "n");
+      } else {
+        out.push("m");
+      }
+      prevViramaBaseCp = -1;
       i++;
       continue;
     }
     if (cp === table.chandrabindu) {
       out.push("n");
+      prevViramaBaseCp = -1;
       i++;
       continue;
     }
     if (cp === table.visarga) {
+      const nextCp = i + 1 < chars.length ? chars[i + 1]!.codePointAt(0)! : -1;
+      if (table.code === "ta" && cp === 0x0b83 && nextCp === 0x0baa) {
+        out.push("f");
+        const afterCons = i + 2 < chars.length ? chars[i + 2]!.codePointAt(0)! : -1;
+        const matra = table.matras[afterCons];
+        if (afterCons === table.virama) {
+          i += 3;
+        } else if (matra !== undefined) {
+          out.push(matra);
+          i += 3;
+        } else {
+          out.push("a");
+          i += 2;
+        }
+        prevViramaBaseCp = -1;
+        continue;
+      }
       out.push("h");
+      prevViramaBaseCp = -1;
       i++;
       continue;
     }
@@ -277,6 +331,7 @@ function transliterateSpan(chars: string[], table: ScriptTable): string {
     if (cons !== undefined) {
       if (CHILLU_CONSONANTS.has(cp)) {
         out.push(cons);
+        prevViramaBaseCp = -1;
         i++;
         continue;
       }
@@ -289,15 +344,27 @@ function transliterateSpan(chars: string[], table: ScriptTable): string {
 
       const nextCp = i + 1 < chars.length ? chars[i + 1]!.codePointAt(0)! : -1;
       if (nextCp === table.virama) {
+        const afterCons = i + 2 < chars.length ? chars[i + 2]!.codePointAt(0)! : -1;
+        const effective =
+          table.code === "ta"
+            ? tamilContextConsonant(cp, cons, prevViramaBaseCp, afterCons)
+            : cons;
         // Explicit virama: skip inherent 'a'
-        out.push(cons);
+        out.push(effective);
+        prevViramaBaseCp = cp;
         i += 2;
         continue;
       }
 
+      const effective =
+        table.code === "ta"
+          ? tamilContextConsonant(cp, cons, prevViramaBaseCp, -1)
+          : cons;
+      prevViramaBaseCp = -1;
+
       const matra = table.matras[nextCp];
       if (matra !== undefined) {
-        out.push(cons + matra);
+        out.push(effective + matra);
         i += 2;
         continue;
       }
@@ -305,9 +372,9 @@ function transliterateSpan(chars: string[], table: ScriptTable): string {
       // Word-final Devanagari consonant schwa drop for natural Hindi romanization
       const atEndOfWord = i + 1 >= chars.length;
       if (table.code === "hi" && atEndOfWord && out.length > 0) {
-        out.push(cons);
+        out.push(effective);
       } else {
-        out.push(`${cons}a`);
+        out.push(`${effective}a`);
       }
       i++;
       continue;
@@ -318,6 +385,7 @@ function transliterateSpan(chars: string[], table: ScriptTable): string {
       continue;
     }
 
+    prevViramaBaseCp = -1;
     const matraOnly = table.matras[cp];
     if (matraOnly !== undefined) {
       out.push(matraOnly);
@@ -350,13 +418,18 @@ export function formatOutputScript(options: {
   perLanguageWritingPreferences?: Record<string, WritingStyle>;
   autoCapitalization?: boolean;
 }): string {
-  const normalized = options.text.replace(/\s+/g, " ").trim();
+  const normalized = options.text
+    .replace(/\s+/g, " ")
+    .replace(/ +([.,!?;:])/g, "$1")
+    .trim();
   if (!normalized) return "";
 
   const mode = options.recognitionMode ?? (options.targetLanguage ? "fixed" : "auto");
   const style = options.writingStyle ?? "native";
   if (style === "native") {
-    return normalized;
+    return options.autoCapitalization === false
+      ? normalized
+      : capitalizeSentenceStarts(normalized);
   }
 
   const codepoints = Array.from(normalized);

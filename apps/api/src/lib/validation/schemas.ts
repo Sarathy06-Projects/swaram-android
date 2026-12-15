@@ -41,6 +41,9 @@ export const authorizeTranscriptionSchema = z.object({
   preferredLanguage: z.union([languageCodeSchema, z.null()]).optional(),
   preferredLanguageHints: z.array(languageCodeSchema).max(6).optional(),
   writingStyle: writingStyleSchema.optional(),
+  codeSwitchEnglish: z.boolean().optional(),
+  indianEnglishAccent: z.boolean().optional(),
+  customKeyterms: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
   estimatedDurationSeconds: z.number().int().min(1).max(600).optional(),
 });
 

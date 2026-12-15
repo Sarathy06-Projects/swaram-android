@@ -1,6 +1,7 @@
 import { UpstreamError } from "@/lib/errors/api-error";
 import {
   resolveFixedLanguageOrThrow,
+  sanitizeCustomKeyterms,
   sanitizeMultilingualHints,
   type RecognitionMode,
 } from "@/lib/language/capabilities";
@@ -20,9 +21,13 @@ export interface DeepgramPrerecordedConfig {
   model: string;
   recognitionMode: RecognitionMode;
   language: string;
+  deepgramLanguage: string;
   languageHints: string[];
   excludedHints: string[];
+  codeSwitchActive: boolean;
+  keyterms: string[];
   smartFormat: boolean;
+  numerals: boolean;
   punctuate: boolean;
 }
 
@@ -104,6 +109,9 @@ export function buildDeepgramUploadConfig(options: {
   language?: string | null;
   preferredLanguageHints?: string[] | null;
   autoPunctuation: boolean;
+  codeSwitchEnglish?: boolean;
+  indianEnglishAccent?: boolean;
+  customKeyterms?: string[] | null;
 }): DeepgramPrerecordedConfig {
   const rawLang = options.language?.trim() || null;
   const inferredMode: RecognitionMode =
@@ -112,9 +120,22 @@ export function buildDeepgramUploadConfig(options: {
 
   const params = new URLSearchParams({
     model: "nova-3",
-    smart_format: "true",
-    punctuate: options.autoPunctuation ? "true" : "false",
   });
+
+  if (options.autoPunctuation) {
+    params.set("smart_format", "true");
+    params.set("numerals", "true");
+  } else {
+    params.set("punctuate", "false");
+  }
+
+  const keyterms = sanitizeCustomKeyterms(options.customKeyterms);
+  for (const term of keyterms) {
+    params.append("keyterm", term);
+  }
+  if (keyterms.length > 0) {
+    params.set("redact_usage", "true");
+  }
 
   if (inferredMode === "auto") {
     params.set("language", "multi");
@@ -122,7 +143,10 @@ export function buildDeepgramUploadConfig(options: {
       options.preferredLanguageHints,
     );
     for (const hint of validHints) {
-      params.append("language_hint", hint);
+      params.append(
+        "language_hint",
+        hint === "en" && options.indianEnglishAccent ? "en-IN" : hint,
+      );
     }
 
     return {
@@ -130,24 +154,59 @@ export function buildDeepgramUploadConfig(options: {
       model: "nova-3",
       recognitionMode: "auto",
       language: "multi",
+      deepgramLanguage: "multi",
       languageHints: validHints,
       excludedHints,
-      smartFormat: true,
+      codeSwitchActive: true,
+      keyterms,
+      smartFormat: options.autoPunctuation,
+      numerals: options.autoPunctuation,
       punctuate: options.autoPunctuation,
     };
   }
 
   const capability = resolveFixedLanguageOrThrow(rawLang);
-  params.set("language", capability.code);
+  const enableCodeSwitch =
+    options.codeSwitchEnglish !== false && capability.supportsEnglishCodeSwitching;
+
+  if (enableCodeSwitch) {
+    const enHint = options.indianEnglishAccent ? "en-IN" : "en";
+    params.set("language", "multi");
+    params.append("language_hint", capability.code);
+    params.append("language_hint", enHint);
+
+    return {
+      uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
+      model: "nova-3",
+      recognitionMode: "fixed",
+      language: capability.code,
+      deepgramLanguage: "multi",
+      languageHints: [capability.code, enHint],
+      excludedHints: [],
+      codeSwitchActive: true,
+      keyterms,
+      smartFormat: options.autoPunctuation,
+      numerals: options.autoPunctuation,
+      punctuate: options.autoPunctuation,
+    };
+  }
+
+  const resolvedMonoLang =
+    capability.code === "en" && options.indianEnglishAccent ? "en-IN" : capability.code;
+  params.set("language", resolvedMonoLang);
 
   return {
     uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
     model: "nova-3",
     recognitionMode: "fixed",
     language: capability.code,
+    deepgramLanguage: resolvedMonoLang,
     languageHints: [],
     excludedHints: [],
-    smartFormat: true,
+    codeSwitchActive: false,
+    keyterms,
+    smartFormat: options.autoPunctuation,
+    numerals: options.autoPunctuation,
     punctuate: options.autoPunctuation,
   };
 }

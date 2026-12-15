@@ -70,6 +70,11 @@ object NativeTranscriptionClient {
                 put("preferredLanguageHints", JSONArray(sessionConfig.preferredLanguageHints))
             }
             put("writingStyle", sessionConfig.writingStyle)
+            put("codeSwitchEnglish", sessionConfig.codeSwitchEnglish)
+            put("indianEnglishAccent", sessionConfig.indianEnglishAccent)
+            if (sessionConfig.customKeyterms.isNotEmpty()) {
+                put("customKeyterms", JSONArray(sessionConfig.customKeyterms))
+            }
             put("estimatedDurationSeconds", estimatedSec.coerceIn(1, 300))
         }
 

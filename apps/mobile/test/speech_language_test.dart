@@ -324,6 +324,36 @@ void main() {
       expect(hiOut, contains('meeting'));
       expect(RegExp(r'[\u0900-\u097F]').hasMatch(hiOut), isFalse);
     });
+
+    test('applies Hindi anusvara and Tamil post-nasal/cluster voicing accuracy rules', () {
+      final hiOut = OutputScriptFormatter.format(
+        'मैं घर में हूँ और यह संभव है',
+        const SpeechLanguageSnapshot(
+          recognitionMode: 'fixed',
+          preferredLanguage: 'hi',
+          writingStyle: 'romanized',
+          perLanguageWritingPreferences: {'hi': 'romanized'},
+        ),
+      );
+      expect(hiOut.toLowerCase(), contains('main'));
+      expect(hiOut.toLowerCase(), contains('men'));
+      expect(hiOut.toLowerCase(), contains('sambhav'));
+
+      final taOut = OutputScriptFormatter.format(
+        'இந்த பச்சை தங்கம் ரொம்ப நன்றி',
+        const SpeechLanguageSnapshot(
+          recognitionMode: 'fixed',
+          preferredLanguage: 'ta',
+          writingStyle: 'romanized',
+          perLanguageWritingPreferences: {'ta': 'romanized'},
+        ),
+      );
+      expect(taOut.toLowerCase(), contains('indha'));
+      expect(taOut.toLowerCase(), contains('pachchai'));
+      expect(taOut.toLowerCase(), contains('thangam'));
+      expect(taOut.toLowerCase(), contains('romba'));
+      expect(taOut.toLowerCase(), contains('nandri'));
+    });
   });
 
   group('LanguagePreferencesController state, persistence & offline recovery', () {
@@ -472,6 +502,47 @@ void main() {
       expect(st.syncStatus, SpeechSyncStatus.unsupportedLanguage);
       expect(st.syncMessage, contains('Malayalam'));
     });
+
+    test('persists codeSwitchEnglish, indianEnglishAccent, and deduplicated customKeyterms across restart', () async {
+      final bridge = _MemoryNativeBridge();
+      final storage = _MemorySessionStorage();
+      final api = _ConfigurableApiClient(storage);
+
+      ProviderContainer makeContainer() => ProviderContainer(
+            overrides: [
+              nativeBridgeProvider.overrideWithValue(bridge),
+              apiClientProvider.overrideWithValue(api),
+              sessionStorageProvider.overrideWithValue(storage),
+              languagePreferencesProvider.overrideWith(
+                (ref) => LanguagePreferencesController(
+                  ref,
+                  api,
+                  bridge,
+                  autoInitialize: false,
+                ),
+              ),
+            ],
+          );
+
+      final c1 = makeContainer();
+      addTearDown(c1.dispose);
+      final ctrl1 = c1.read(languagePreferencesProvider.notifier);
+      await ctrl1.setCodeSwitchEnglish(false);
+      await ctrl1.setIndianEnglishAccent(true);
+      await ctrl1.addCustomKeyterm('  Svaram  ');
+      await ctrl1.addCustomKeyterm('svaram');
+      await ctrl1.addCustomKeyterm('Indiranagar');
+
+      expect(c1.read(languagePreferencesProvider).customKeyterms, ['Svaram', 'Indiranagar']);
+
+      final c2 = makeContainer();
+      addTearDown(c2.dispose);
+      await c2.read(languagePreferencesProvider.notifier).initialize();
+      final restored = c2.read(languagePreferencesProvider);
+      expect(restored.codeSwitchEnglish, isFalse);
+      expect(restored.indianEnglishAccent, isTrue);
+      expect(restored.customKeyterms, ['Svaram', 'Indiranagar']);
+    });
   });
 
   group('Active session stability', () {
@@ -588,9 +659,12 @@ void main() {
       );
       expect(find.text('Automatic detection'), findsOneWidget);
 
+      final outerScroll = find.byType(Scrollable).first;
+
       await tester.scrollUntilVisible(
         find.byKey(const Key('mode_fixed_card')),
         200,
+        scrollable: outerScroll,
       );
       await tester.tap(find.byKey(const Key('mode_fixed_card')));
       await tester.pumpAndSettle();
@@ -603,12 +677,20 @@ void main() {
       expect(find.text('हिन्दी'), findsAtLeastNWidgets(1));
 
       // Tamil shows Native vs Tanglish cards
-      await tester.scrollUntilVisible(find.byKey(const Key('writing_romanized_ta')), 250);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('writing_romanized_ta')),
+        250,
+        scrollable: outerScroll,
+      );
       expect(find.text('How should Svaram write your speech?'), findsOneWidget);
       expect(find.text('Romanized (Tanglish)'), findsOneWidget);
 
       // Switching to English hides Indian writing preference section
-      await tester.scrollUntilVisible(find.byKey(const Key('lang_card_en')), -250);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('lang_card_en')),
+        -250,
+        scrollable: outerScroll,
+      );
       await tester.ensureVisible(find.byKey(const Key('lang_card_en')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('lang_card_en')));
@@ -616,20 +698,45 @@ void main() {
       expect(find.text('How should Svaram write your speech?'), findsNothing);
 
       // Switching to Telugu shows Romanized Telugu
-      await tester.scrollUntilVisible(find.byKey(const Key('lang_card_te')), 200);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('lang_card_te')),
+        200,
+        scrollable: outerScroll,
+      );
       await tester.ensureVisible(find.byKey(const Key('lang_card_te')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('lang_card_te')));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.byKey(const Key('writing_romanized_te')), 250);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('writing_romanized_te')),
+        250,
+        scrollable: outerScroll,
+      );
       expect(find.text('Romanized Telugu'), findsOneWidget);
 
       // Simulate active recording banner
       bridge.emit({'type': 'started', 'maxDurationSeconds': 120});
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Recording session active'), -300);
+      await tester.scrollUntilVisible(
+        find.text('Recording session active'),
+        -300,
+        scrollable: outerScroll,
+      );
       await tester.ensureVisible(find.text('Recording session active'));
       expect(find.text('Recording session active'), findsOneWidget);
+
+      // Verify Accuracy & vocabulary section renders custom keyterm & Indian English tuning
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('keyterm_input_field')),
+        300,
+        scrollable: outerScroll,
+      );
+      expect(find.text('Accuracy & vocabulary'), findsOneWidget);
+      expect(find.byKey(const Key('switch_indian_english_accent')), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('keyterm_input_field')), 'Svaram');
+      await tester.tap(find.byKey(const Key('keyterm_add_button')));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(InputChip, 'Svaram'), findsOneWidget);
     });
   });
 

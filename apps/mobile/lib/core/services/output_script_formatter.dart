@@ -16,6 +16,9 @@ class SpeechLanguageSnapshot {
     },
     this.preferredLanguageHints = const [],
     this.autoCapitalization = true,
+    this.codeSwitchEnglish = true,
+    this.indianEnglishAccent = false,
+    this.customKeyterms = const [],
   });
 
   final String recognitionMode;
@@ -24,6 +27,9 @@ class SpeechLanguageSnapshot {
   final Map<String, String> perLanguageWritingPreferences;
   final List<String> preferredLanguageHints;
   final bool autoCapitalization;
+  final bool codeSwitchEnglish;
+  final bool indianEnglishAccent;
+  final List<String> customKeyterms;
 
   String effectiveWritingStyleFor(String? languageCode) {
     if (languageCode == 'en') return 'native';
@@ -281,15 +287,24 @@ class OutputScriptFormatter {
     return perLang == null || perLang == 'romanized';
   }
 
+  static const _devanagariBilabials = {0x092A, 0x092B, 0x092C, 0x092D, 0x092E};
+
   static String format(String text, SpeechLanguageSnapshot config) {
-    final normalized = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final normalized = text
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAll(RegExp(r' +([.,!?;:])'), r'$1')
+        .trim();
     if (normalized.isEmpty) return '';
     if (config.recognitionMode == 'auto' && config.writingStyle == 'native') {
-      return normalized;
+      return config.autoCapitalization
+          ? _capitalizeSentences(normalized)
+          : normalized;
     }
     if (config.recognitionMode == 'fixed' &&
         findSpeechLanguage(config.preferredLanguage)?.code == 'en') {
-      return normalized;
+      return config.autoCapitalization
+          ? _capitalizeSentences(normalized)
+          : normalized;
     }
 
     final runes = normalized.runes.toList(growable: false);
@@ -322,14 +337,43 @@ class OutputScriptFormatter {
     return config.autoCapitalization ? _capitalizeSentences(cleaned) : cleaned;
   }
 
+  static String _tamilContextConsonant(
+    int cp,
+    String defaultCons,
+    int prevViramaBaseCp,
+    int nextAfterViramaCp,
+  ) {
+    if (nextAfterViramaCp != -1) {
+      if (cp == 0x0B9A && nextAfterViramaCp == 0x0B9A) return 'ch';
+      if (cp == 0x0B99 && nextAfterViramaCp == 0x0B95) return 'n';
+      if (cp == 0x0BB1 && nextAfterViramaCp == 0x0BB1) return 't';
+      return defaultCons;
+    }
+
+    if (prevViramaBaseCp == 0x0B9A && cp == 0x0B9A) return 'ch';
+    if (prevViramaBaseCp == 0x0B9E && cp == 0x0B9A) return 'j';
+    if (prevViramaBaseCp == 0x0B99 && cp == 0x0B95) return 'g';
+    if (prevViramaBaseCp == 0x0BB1 && cp == 0x0BB1) return 'r';
+    if (prevViramaBaseCp == 0x0BA9 && cp == 0x0BB1) return 'dr';
+    if ((prevViramaBaseCp == 0x0BA3 || prevViramaBaseCp == 0x0BA9) &&
+        cp == 0x0B9F) {
+      return 'd';
+    }
+    if (prevViramaBaseCp == 0x0BAE && cp == 0x0BAA) return 'b';
+    if (prevViramaBaseCp == 0x0BA8 && cp == 0x0BA4) return 'dh';
+    return defaultCons;
+  }
+
   static String _transliterateSpan(List<int> cps, _ScriptTable table) {
     final out = StringBuffer();
     var i = 0;
+    var prevViramaBaseCp = -1;
     while (i < cps.length) {
       final cp = cps[i];
       final extra = table.extras[cp];
       if (extra != null) {
         out.write(extra);
+        prevViramaBaseCp = -1;
         i++;
         continue;
       }
@@ -337,22 +381,48 @@ class OutputScriptFormatter {
       final vowel = table.independentVowels[cp];
       if (vowel != null) {
         out.write(vowel);
+        prevViramaBaseCp = -1;
         i++;
         continue;
       }
 
       if (cp == table.anusvara) {
-        out.write('m');
+        final nextCp = i + 1 < cps.length ? cps[i + 1] : -1;
+        if (table.code == 'hi') {
+          out.write(_devanagariBilabials.contains(nextCp) ? 'm' : 'n');
+        } else {
+          out.write('m');
+        }
+        prevViramaBaseCp = -1;
         i++;
         continue;
       }
       if (cp == table.chandrabindu) {
         out.write('n');
+        prevViramaBaseCp = -1;
         i++;
         continue;
       }
       if (cp == table.visarga) {
+        final nextCp = i + 1 < cps.length ? cps[i + 1] : -1;
+        if (table.code == 'ta' && cp == 0x0B83 && nextCp == 0x0BAA) {
+          out.write('f');
+          final afterCons = i + 2 < cps.length ? cps[i + 2] : -1;
+          final matra = table.matras[afterCons];
+          if (afterCons == table.virama) {
+            i += 3;
+          } else if (matra != null) {
+            out.write(matra);
+            i += 3;
+          } else {
+            out.write('a');
+            i += 2;
+          }
+          prevViramaBaseCp = -1;
+          continue;
+        }
         out.write('h');
+        prevViramaBaseCp = -1;
         i++;
         continue;
       }
@@ -361,6 +431,7 @@ class OutputScriptFormatter {
       if (cons != null) {
         if (_chilluConsonants.contains(cp)) {
           out.write(cons);
+          prevViramaBaseCp = -1;
           i++;
           continue;
         }
@@ -374,14 +445,24 @@ class OutputScriptFormatter {
 
         final nextCp = i + 1 < cps.length ? cps[i + 1] : -1;
         if (nextCp == table.virama) {
-          out.write(cons);
+          final afterCons = i + 2 < cps.length ? cps[i + 2] : -1;
+          final effective = table.code == 'ta'
+              ? _tamilContextConsonant(cp, cons, prevViramaBaseCp, afterCons)
+              : cons;
+          out.write(effective);
+          prevViramaBaseCp = cp;
           i += 2;
           continue;
         }
 
+        final effective = table.code == 'ta'
+            ? _tamilContextConsonant(cp, cons, prevViramaBaseCp, -1)
+            : cons;
+        prevViramaBaseCp = -1;
+
         final matra = table.matras[nextCp];
         if (matra != null) {
-          out.write(cons);
+          out.write(effective);
           out.write(matra);
           i += 2;
           continue;
@@ -389,9 +470,9 @@ class OutputScriptFormatter {
 
         final atEnd = i + 1 >= cps.length;
         if (table.code == 'hi' && atEnd && out.isNotEmpty) {
-          out.write(cons);
+          out.write(effective);
         } else {
-          out.write(cons);
+          out.write(effective);
           out.write('a');
         }
         i++;
@@ -406,6 +487,7 @@ class OutputScriptFormatter {
         continue;
       }
 
+      prevViramaBaseCp = -1;
       final matraOnly = table.matras[cp];
       if (matraOnly != null) {
         out.write(matraOnly);

@@ -39,6 +39,9 @@ object NativeSessionStore {
     private const val KEY_SETTINGS_UPDATED_AT = "settings_updated_at"
     private const val KEY_AUTO_PUNCTUATION = "auto_punctuation"
     private const val KEY_AUTO_CAPITALIZATION = "auto_capitalization"
+    private const val KEY_CODE_SWITCH_ENGLISH = "code_switch_english"
+    private const val KEY_INDIAN_ENGLISH_ACCENT = "indian_english_accent"
+    private const val KEY_CUSTOM_KEYTERMS_JSON = "custom_keyterms_json"
     private const val KEY_MAX_RECORDING_SEC = "max_recording_sec"
     private const val KEY_SAVE_HISTORY = "save_history"
     private const val KEY_HAPTIC_FEEDBACK = "haptic_feedback"
@@ -173,6 +176,17 @@ object NativeSessionStore {
         (payload["floatingEnabled"] as? Boolean)?.let {
             editor.putBoolean(KEY_FLOATING_ENABLED, it)
         }
+        (payload["codeSwitchEnglish"] as? Boolean)?.let {
+            editor.putBoolean(KEY_CODE_SWITCH_ENGLISH, it)
+        }
+        (payload["indianEnglishAccent"] as? Boolean)?.let {
+            editor.putBoolean(KEY_INDIAN_ENGLISH_ACCENT, it)
+        }
+        val rawKeyterms = payload["customKeyterms"] as? List<*>
+        if (rawKeyterms != null) {
+            val cleaned = rawKeyterms.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            editor.putString(KEY_CUSTOM_KEYTERMS_JSON, JSONArray(cleaned.take(50)).toString())
+        }
         editor.apply()
     }
 
@@ -191,6 +205,9 @@ object NativeSessionStore {
             "historyEnabled" to p.getBoolean(KEY_SAVE_HISTORY, true),
             "hapticFeedback" to p.getBoolean(KEY_HAPTIC_FEEDBACK, true),
             "floatingEnabled" to p.getBoolean(KEY_FLOATING_ENABLED, false),
+            "codeSwitchEnglish" to snap.codeSwitchEnglish,
+            "indianEnglishAccent" to snap.indianEnglishAccent,
+            "customKeyterms" to snap.customKeyterms,
         )
     }
 
@@ -242,6 +259,20 @@ object NativeSessionStore {
             }
         }
 
+        val keyterms = mutableListOf<String>()
+        val rawKeyterms = p.getString(KEY_CUSTOM_KEYTERMS_JSON, null)
+        if (!rawKeyterms.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(rawKeyterms)
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty() && v !in keyterms) keyterms.add(v)
+                }
+            } catch (_: Exception) {
+                // Keep defaults
+            }
+        }
+
         return SpeechConfigSnapshot(
             recognitionMode = mode,
             preferredLanguage = preferredLanguage,
@@ -249,6 +280,9 @@ object NativeSessionStore {
             perLanguageWritingPreferences = perLang,
             preferredLanguageHints = hints,
             autoCapitalization = p.getBoolean(KEY_AUTO_CAPITALIZATION, true),
+            codeSwitchEnglish = p.getBoolean(KEY_CODE_SWITCH_ENGLISH, true),
+            indianEnglishAccent = p.getBoolean(KEY_INDIAN_ENGLISH_ACCENT, false),
+            customKeyterms = keyterms,
         )
     }
 

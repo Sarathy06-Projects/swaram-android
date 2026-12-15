@@ -14,6 +14,8 @@ export interface LanguageCapability {
   supportsNova3Multilingual: boolean;
   supportsNova3MultilingualHint: boolean;
   supportsNova3Monolingual: boolean;
+  supportsEnglishCodeSwitching: boolean;
+  supportsWritingStyle?: boolean;
   supportsRomanized: boolean;
   compatibilityNote?: string;
 }
@@ -28,6 +30,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
     supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: false,
     supportsRomanized: false,
   },
   ta: {
@@ -39,6 +42,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
     supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: true,
     supportsRomanized: true,
   },
   te: {
@@ -50,6 +54,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
     supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: true,
     supportsRomanized: true,
   },
   kn: {
@@ -61,6 +66,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
     supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: true,
     supportsRomanized: true,
   },
   ml: {
@@ -72,6 +78,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     supportsNova3Multilingual: false,
     supportsNova3MultilingualHint: false,
     supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: false,
     supportsRomanized: true,
     compatibilityNote:
       "Malayalam uses Nova-3 single-language recognition and cannot be passed as a Nova-3 multilingual hint.",
@@ -85,6 +92,7 @@ export const LANGUAGE_CAPABILITIES: Record<SupportedLanguageCode, LanguageCapabi
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
     supportsNova3Monolingual: true,
+    supportsEnglishCodeSwitching: true,
     supportsRomanized: true,
   },
 };
@@ -168,4 +176,22 @@ export function sanitizeMultilingualHints(hints?: string[] | null): {
     }
   }
   return { validHints, excludedHints };
+}
+
+export function sanitizeCustomKeyterms(terms?: string[] | null): string[] {
+  if (!terms || terms.length === 0) return [];
+  const cleaned: string[] = [];
+  const seen = new Set<string>();
+
+  for (const raw of terms) {
+    const trimmed = raw.replace(/\s+/g, " ").trim();
+    if (!trimmed || trimmed.length > 64) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      cleaned.push(trimmed);
+      if (cleaned.length >= 50) break;
+    }
+  }
+  return cleaned;
 }

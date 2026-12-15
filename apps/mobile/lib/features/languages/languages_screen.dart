@@ -236,6 +236,56 @@ class LanguagesScreen extends ConsumerWidget {
               ],
             ),
           ),
+          const SizedBox(height: 22),
+          const _SectionHeader(title: 'Accuracy & vocabulary'),
+          const SizedBox(height: 10),
+          Material(
+            color: surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: borderColor),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                if (prefs.isFixedMode &&
+                    (selectedCap?.supportsEnglishCodeSwitching ?? false)) ...[
+                  SwitchListTile(
+                    key: const Key('switch_code_switch_english'),
+                    title: Text(
+                      'Mixed English with ${selectedCap?.englishName ?? ''}',
+                    ),
+                    subtitle: const Text(
+                      'Keep English words intact inside native speech. Turn off for pure single-language focus.',
+                    ),
+                    value: prefs.codeSwitchEnglish,
+                    activeThumbColor: SvaramTheme.primaryPurple,
+                    onChanged: controller.setCodeSwitchEnglish,
+                  ),
+                  Divider(height: 1, color: borderColor),
+                ],
+                SwitchListTile(
+                  key: const Key('switch_indian_english_accent'),
+                  title: const Text('Indian English tuning (en-IN)'),
+                  subtitle: const Text(
+                    'Improve accuracy for Indian accents, rupee/lakh figures, and local names.',
+                  ),
+                  value: prefs.indianEnglishAccent,
+                  activeThumbColor: SvaramTheme.primaryPurple,
+                  onChanged: controller.setIndianEnglishAccent,
+                ),
+                Divider(height: 1, color: borderColor),
+                _CustomKeytermsCard(
+                  keyterms: prefs.customKeyterms,
+                  textPrimary: textPrimary,
+                  textSecondary: textSecondary,
+                  borderColor: borderColor,
+                  onAdd: controller.addCustomKeyterm,
+                  onRemove: controller.removeCustomKeyterm,
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 16),
           Row(
             children: [
@@ -1029,6 +1079,146 @@ class _SelectionRadioCircle extends StatelessWidget {
       child: selected
           ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
           : null,
+    );
+  }
+}
+
+class _CustomKeytermsCard extends StatefulWidget {
+  const _CustomKeytermsCard({
+    required this.keyterms,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.borderColor,
+    required this.onAdd,
+    required this.onRemove,
+  });
+
+  final List<String> keyterms;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color borderColor;
+  final ValueChanged<String> onAdd;
+  final ValueChanged<String> onRemove;
+
+  @override
+  State<_CustomKeytermsCard> createState() => _CustomKeytermsCardState();
+}
+
+class _CustomKeytermsCardState extends State<_CustomKeytermsCard> {
+  final TextEditingController _inputController = TextEditingController();
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _inputController.text.trim();
+    if (text.isEmpty) return;
+    widget.onAdd(text);
+    _inputController.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Custom vocabulary',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: widget.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                '${widget.keyterms.length}/50',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: widget.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Add names, brands, or jargon to boost Deepgram Nova-3 recognition across all languages.',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.35,
+              color: widget.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('keyterm_input_field'),
+                  controller: _inputController,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    hintText: 'e.g. Sarathy, Svaram, Bengaluru',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 11,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: widget.borderColor),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: widget.borderColor),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                key: const Key('keyterm_add_button'),
+                onPressed: widget.keyterms.length >= 50 ? null : _submit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: SvaramTheme.primaryPurple,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text('Add'),
+              ),
+            ],
+          ),
+          if (widget.keyterms.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final term in widget.keyterms)
+                  InputChip(
+                    label: Text(term),
+                    deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                    onDeleted: () => widget.onRemove(term),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

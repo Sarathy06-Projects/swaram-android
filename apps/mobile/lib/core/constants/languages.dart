@@ -9,6 +9,7 @@ class LanguageCapability {
     required this.supportsWritingStyle,
     required this.supportsNova3Fixed,
     required this.supportsNova3MultilingualHint,
+    this.supportsEnglishCodeSwitching = false,
     this.romanizedLabel,
     this.nativeExample,
     this.romanizedExample,
@@ -24,6 +25,7 @@ class LanguageCapability {
   final bool supportsWritingStyle;
   final bool supportsNova3Fixed;
   final bool supportsNova3MultilingualHint;
+  final bool supportsEnglishCodeSwitching;
   final String? romanizedLabel;
   final String? nativeExample;
   final String? romanizedExample;
@@ -52,6 +54,7 @@ const List<LanguageCapability> kSpeechLanguages = [
     supportsWritingStyle: true,
     supportsNova3Fixed: true,
     supportsNova3MultilingualHint: true,
+    supportsEnglishCodeSwitching: true,
     romanizedLabel: 'Romanized (Tanglish)',
     nativeExample: 'நான் வீட்டிற்கு செல்கிறேன்.',
     romanizedExample: 'Naan veetukku selgiren.',
@@ -66,6 +69,7 @@ const List<LanguageCapability> kSpeechLanguages = [
     supportsWritingStyle: true,
     supportsNova3Fixed: true,
     supportsNova3MultilingualHint: true,
+    supportsEnglishCodeSwitching: true,
     romanizedLabel: 'Romanized Telugu',
     nativeExample: 'నేను ఇంటికి వెళ్తున్నాను.',
     romanizedExample: 'Nenu intiki velthunnanu.',
@@ -80,6 +84,7 @@ const List<LanguageCapability> kSpeechLanguages = [
     supportsWritingStyle: true,
     supportsNova3Fixed: true,
     supportsNova3MultilingualHint: true,
+    supportsEnglishCodeSwitching: true,
     romanizedLabel: 'Romanized Kannada',
     nativeExample: 'ನಾನು ಮನೆಗೆ ಹೋಗುತ್ತಿದ್ದೇನೆ.',
     romanizedExample: 'Naanu manege hoguttiddene.',
@@ -94,6 +99,7 @@ const List<LanguageCapability> kSpeechLanguages = [
     supportsWritingStyle: true,
     supportsNova3Fixed: true,
     supportsNova3MultilingualHint: false,
+    supportsEnglishCodeSwitching: false,
     romanizedLabel: 'Romanized Malayalam',
     nativeExample: 'ഞാൻ വീട്ടിലേക്ക് പോകുന്നു.',
     romanizedExample: 'Njaan veettilekku pokunnu.',
@@ -110,6 +116,7 @@ const List<LanguageCapability> kSpeechLanguages = [
     supportsWritingStyle: true,
     supportsNova3Fixed: true,
     supportsNova3MultilingualHint: true,
+    supportsEnglishCodeSwitching: true,
     romanizedLabel: 'Romanized Hindi',
     nativeExample: 'मैं घर जा रहा हूँ।',
     romanizedExample: 'Main ghar jaa raha hoon.',
@@ -220,6 +227,21 @@ MultilingualHintSanitizationResult sanitizeMultilingualHints(
     acceptedHints: accepted,
     excludedHints: excluded,
   );
+}
+
+List<String> sanitizeCustomKeyterms(List<String> rawTerms) {
+  final cleaned = <String>[];
+  final seen = <String>{};
+  for (final raw in rawTerms) {
+    final trimmed = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (trimmed.isEmpty || trimmed.length > 64) continue;
+    final key = trimmed.toLowerCase();
+    if (seen.add(key)) {
+      cleaned.add(trimmed);
+      if (cleaned.length >= 50) break;
+    }
+  }
+  return cleaned;
 }
 
 String formatLanguageDisplayName(String? rawCode) {

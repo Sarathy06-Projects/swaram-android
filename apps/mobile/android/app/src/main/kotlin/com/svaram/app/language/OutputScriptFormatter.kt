@@ -17,6 +17,9 @@ data class SpeechConfigSnapshot(
     ),
     val preferredLanguageHints: List<String> = emptyList(),
     val autoCapitalization: Boolean = true,
+    val codeSwitchEnglish: Boolean = true,
+    val indianEnglishAccent: Boolean = false,
+    val customKeyterms: List<String> = emptyList(),
 )
 
 /**
@@ -251,14 +254,19 @@ object OutputScriptFormatter {
         return perLang == null || perLang == "romanized"
     }
 
+    private val devanagariBilabials = setOf(0x092A, 0x092B, 0x092C, 0x092D, 0x092E)
+
     fun format(text: String, config: SpeechConfigSnapshot): String {
-        val normalized = text.replace(Regex("\\s+"), " ").trim()
+        val normalized = text
+            .replace(Regex("\\s+"), " ")
+            .replace(Regex(" +([.,!?;:])"), "$1")
+            .trim()
         if (normalized.isEmpty()) return ""
         if (config.recognitionMode == "auto" && config.writingStyle == "native") {
-            return normalized
+            return if (config.autoCapitalization) capitalizeSentenceStarts(normalized) else normalized
         }
         if (config.recognitionMode == "fixed" && config.preferredLanguage == "en") {
-            return normalized
+            return if (config.autoCapitalization) capitalizeSentenceStarts(normalized) else normalized
         }
 
         val sb = StringBuilder()
@@ -290,14 +298,45 @@ object OutputScriptFormatter {
         return if (config.autoCapitalization) capitalizeSentenceStarts(cleaned) else cleaned
     }
 
+    private fun tamilContextConsonant(
+        cp: Int,
+        defaultCons: String,
+        prevViramaBaseCp: Int,
+        nextAfterViramaCp: Int,
+    ): String {
+        // Virama consonant before another consonant
+        if (nextAfterViramaCp != -1) {
+            return when {
+                cp == 0x0B9A && nextAfterViramaCp == 0x0B9A -> "ch"
+                cp == 0x0B99 && nextAfterViramaCp == 0x0B95 -> "n"
+                cp == 0x0BB1 && nextAfterViramaCp == 0x0BB1 -> "t"
+                else -> defaultCons
+            }
+        }
+        // Post-nasal / geminate voicing rules in Tamil
+        return when {
+            prevViramaBaseCp == 0x0B9A && cp == 0x0B9A -> "ch"
+            prevViramaBaseCp == 0x0B9E && cp == 0x0B9A -> "j"
+            prevViramaBaseCp == 0x0B99 && cp == 0x0B95 -> "g"
+            prevViramaBaseCp == 0x0BB1 && cp == 0x0BB1 -> "r"
+            prevViramaBaseCp == 0x0BA9 && cp == 0x0BB1 -> "dr"
+            (prevViramaBaseCp == 0x0BA3 || prevViramaBaseCp == 0x0BA9) && cp == 0x0B9F -> "d"
+            prevViramaBaseCp == 0x0BAE && cp == 0x0BAA -> "b"
+            prevViramaBaseCp == 0x0BA8 && cp == 0x0BA4 -> "dh"
+            else -> defaultCons
+        }
+    }
+
     private fun transliterateSpan(cps: List<Int>, table: ScriptTable): String {
         val out = StringBuilder()
         var i = 0
+        var prevViramaBaseCp = -1
         while (i < cps.size) {
             val cp = cps[i]
             val extra = table.extras[cp]
             if (extra != null) {
                 out.append(extra)
+                prevViramaBaseCp = -1
                 i++
                 continue
             }
@@ -305,22 +344,49 @@ object OutputScriptFormatter {
             val vowel = table.independentVowels[cp]
             if (vowel != null) {
                 out.append(vowel)
+                prevViramaBaseCp = -1
                 i++
                 continue
             }
 
             if (cp == table.anusvara) {
-                out.append("m")
+                val nextCp = if (i + 1 < cps.size) cps[i + 1] else -1
+                if (table.code == "hi") {
+                    out.append(if (nextCp in devanagariBilabials) "m" else "n")
+                } else {
+                    out.append("m")
+                }
+                prevViramaBaseCp = -1
                 i++
                 continue
             }
             if (cp == table.chandrabindu) {
                 out.append("n")
+                prevViramaBaseCp = -1
                 i++
                 continue
             }
             if (cp == table.visarga) {
+                val nextCp = if (i + 1 < cps.size) cps[i + 1] else -1
+                if (table.code == "ta" && cp == 0x0B83 && nextCp == 0x0BAA) {
+                    // Aytham + ப (ஃப) approximates loanword 'f'
+                    out.append("f")
+                    val afterCons = if (i + 2 < cps.size) cps[i + 2] else -1
+                    val matra = table.matras[afterCons]
+                    if (afterCons == table.virama) {
+                        i += 3
+                    } else if (matra != null) {
+                        out.append(matra)
+                        i += 3
+                    } else {
+                        out.append('a')
+                        i += 2
+                    }
+                    prevViramaBaseCp = -1
+                    continue
+                }
                 out.append("h")
+                prevViramaBaseCp = -1
                 i++
                 continue
             }
@@ -329,6 +395,7 @@ object OutputScriptFormatter {
             if (cons != null) {
                 if (cp in chilluConsonants) {
                     out.append(cons)
+                    prevViramaBaseCp = -1
                     i++
                     continue
                 }
@@ -340,23 +407,37 @@ object OutputScriptFormatter {
 
                 val nextCp = if (i + 1 < cps.size) cps[i + 1] else -1
                 if (nextCp == table.virama) {
-                    out.append(cons)
+                    val afterCons = if (i + 2 < cps.size) cps[i + 2] else -1
+                    val effective = if (table.code == "ta") {
+                        tamilContextConsonant(cp, cons, prevViramaBaseCp, afterCons)
+                    } else {
+                        cons
+                    }
+                    out.append(effective)
+                    prevViramaBaseCp = cp
                     i += 2
                     continue
                 }
 
+                val effective = if (table.code == "ta") {
+                    tamilContextConsonant(cp, cons, prevViramaBaseCp, -1)
+                } else {
+                    cons
+                }
+                prevViramaBaseCp = -1
+
                 val matra = table.matras[nextCp]
                 if (matra != null) {
-                    out.append(cons).append(matra)
+                    out.append(effective).append(matra)
                     i += 2
                     continue
                 }
 
                 val atEnd = i + 1 >= cps.size
                 if (table.code == "hi" && atEnd && out.isNotEmpty()) {
-                    out.append(cons)
+                    out.append(effective)
                 } else {
-                    out.append(cons).append('a')
+                    out.append(effective).append('a')
                 }
                 i++
                 continue
@@ -367,6 +448,7 @@ object OutputScriptFormatter {
                 continue
             }
 
+            prevViramaBaseCp = -1
             val matraOnly = table.matras[cp]
             if (matraOnly != null) {
                 out.append(matraOnly)

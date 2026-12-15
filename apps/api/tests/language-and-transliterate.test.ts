@@ -68,6 +68,44 @@ describe("language capability registry and Deepgram parameter builder", () => {
       authorizeTranscriptionSchema.parse({ language: "invalid code!!" }),
     ).toThrow();
   });
+
+  it("enables bilingual code-switching, Indian English accent, keyterms, and numerals cleanly", () => {
+    const bilingualTa = buildDeepgramUploadConfig({
+      recognitionMode: "fixed",
+      language: "ta",
+      autoPunctuation: true,
+      codeSwitchEnglish: true,
+      indianEnglishAccent: true,
+      customKeyterms: ["Svaram", "Ananya Krishnan", "Svaram"],
+    });
+    const taUrl = new URL(bilingualTa.uploadUrl);
+    expect(taUrl.searchParams.get("language")).toBe("multi");
+    expect(taUrl.searchParams.getAll("language_hint")).toEqual(["ta", "en-IN"]);
+    expect(taUrl.searchParams.get("smart_format")).toBe("true");
+    expect(taUrl.searchParams.get("numerals")).toBe("true");
+    expect(taUrl.searchParams.getAll("keyterm")).toEqual(["Svaram", "Ananya Krishnan"]);
+    expect(taUrl.searchParams.get("redact_usage")).toBe("true");
+    expect(bilingualTa.language).toBe("ta");
+
+    const monoTa = buildDeepgramUploadConfig({
+      recognitionMode: "fixed",
+      language: "ta",
+      autoPunctuation: false,
+      codeSwitchEnglish: false,
+    });
+    const monoUrl = new URL(monoTa.uploadUrl);
+    expect(monoUrl.searchParams.get("language")).toBe("ta");
+    expect(monoUrl.searchParams.get("smart_format")).toBeNull();
+    expect(monoUrl.searchParams.get("punctuate")).toBe("false");
+
+    const enIn = buildDeepgramUploadConfig({
+      recognitionMode: "fixed",
+      language: "en",
+      autoPunctuation: true,
+      indianEnglishAccent: true,
+    });
+    expect(new URL(enIn.uploadUrl).searchParams.get("language")).toBe("en-IN");
+  });
 });
 
 describe("deterministic Indic native and romanized transliteration", () => {
@@ -121,5 +159,29 @@ describe("deterministic Indic native and romanized transliteration", () => {
       // Removes all non-ASCII Indic glyphs
       expect(result).not.toMatch(/[\u0900-\u0D7F]/);
     }
+  });
+
+  it("applies accurate Hindi anusvara and Tamil post-nasal/cluster voicing rules", () => {
+    const hiOut = formatOutputScript({
+      text: "मैं घर में हूँ और यह संभव है",
+      recognitionMode: "fixed",
+      targetLanguage: "hi",
+      writingStyle: "romanized",
+    });
+    expect(hiOut.toLowerCase()).toContain("main");
+    expect(hiOut.toLowerCase()).toContain("men");
+    expect(hiOut.toLowerCase()).toContain("sambhav");
+
+    const taOut = formatOutputScript({
+      text: "இந்த பச்சை தங்கம் ரொம்ப நன்றி",
+      recognitionMode: "fixed",
+      targetLanguage: "ta",
+      writingStyle: "romanized",
+    });
+    expect(taOut.toLowerCase()).toContain("indha");
+    expect(taOut.toLowerCase()).toContain("pachchai");
+    expect(taOut.toLowerCase()).toContain("thangam");
+    expect(taOut.toLowerCase()).toContain("romba");
+    expect(taOut.toLowerCase()).toContain("nandri");
   });
 });

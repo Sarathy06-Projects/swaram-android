@@ -38,7 +38,6 @@ import android.widget.Toast
 import com.svaram.app.MainActivity
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.RecordingEventBus
-import com.svaram.app.ime.SvaramInputMethodService
 import com.svaram.app.permissions.PermissionManager
 import com.svaram.app.service.SvaramRecordingService
 import kotlin.math.hypot
@@ -219,14 +218,8 @@ class SvaramOverlayService : Service() {
 
         lastTranscriptText = transcriptText
         lastInsertStatus = insertStatus
-
-        if (insertStatus == SvaramInputMethodService.CommitResult.SUCCESS.name) {
-            performHaptic()
-            setMode(BubbleMode.SUCCESS)
-            mainHandler.postDelayed(autoResetRunnable, 1800L)
-        } else {
-            setMode(BubbleMode.FALLBACK_CARD)
-        }
+        performHaptic()
+        setMode(BubbleMode.FALLBACK_CARD)
     }
 
     private fun handleError(message: String) {
@@ -727,14 +720,7 @@ class SvaramOverlayService : Service() {
     }
 
     private fun buildFallbackCardView(): View {
-        val reason = when (lastInsertStatus) {
-            SvaramInputMethodService.CommitResult.RESTRICTED_FIELD.name ->
-                "Protected password fields block auto-insertion."
-            SvaramInputMethodService.CommitResult.NO_INPUT_CONNECTION.name ->
-                "Select Swaram Voice Keyboard for automatic insertion, or copy below:"
-            else ->
-                "Unable to auto-insert into this field. Copy or retry below:"
-        }
+        val reason = "Copied to clipboard — paste anywhere you need."
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -754,7 +740,7 @@ class SvaramOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             addView(
                 TextView(this@SvaramOverlayService).apply {
-                    text = "Transcribed text ready"
+                    text = "Transcribed & copied"
                     setTextColor(Color.WHITE)
                     textSize = 13f
                     typeface = Typeface.DEFAULT_BOLD
@@ -798,29 +784,9 @@ class SvaramOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
             addView(
-                makePillButton("Copy", "#4697CF", Color.WHITE) {
+                makePillButton("Copy again", "#4697CF", Color.WHITE) {
                     copyToClipboard(lastTranscriptText)
                     setMode(BubbleMode.IDLE)
-                },
-            )
-            addView(
-                makePillButton("Retry", "#2E2E36", Color.WHITE, marginStart = dp(6)) {
-                    val commit = SvaramInputMethodService.commitFromHost(lastTranscriptText)
-                    if (commit == SvaramInputMethodService.CommitResult.SUCCESS) {
-                        setMode(BubbleMode.SUCCESS)
-                        mainHandler.postDelayed(autoResetRunnable, 1500L)
-                    } else {
-                        Toast.makeText(
-                            this@SvaramOverlayService,
-                            "Switch to Swaram Voice Keyboard first.",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                },
-            )
-            addView(
-                makePillButton("Keyboard", "#2E2E36", Color.WHITE, marginStart = dp(6)) {
-                    PermissionManager.showInputMethodPicker(this@SvaramOverlayService)
                 },
             )
         }
@@ -928,15 +894,9 @@ class SvaramOverlayService : Service() {
             }
             snippets.forEach { snippet ->
                 notesContainer.addView(
-                    makeMenuRow("Insert: ${snippet.title}") {
-                        val commit = SvaramInputMethodService.commitFromHost(snippet.body)
-                        if (commit == SvaramInputMethodService.CommitResult.SUCCESS) {
-                            setMode(BubbleMode.SUCCESS)
-                            mainHandler.postDelayed(autoResetRunnable, 1200L)
-                        } else {
-                            copyToClipboard(snippet.body)
-                            setMode(BubbleMode.IDLE)
-                        }
+                    makeMenuRow("Copy: ${snippet.title}") {
+                        copyToClipboard(snippet.body)
+                        setMode(BubbleMode.IDLE)
                     },
                 )
             }

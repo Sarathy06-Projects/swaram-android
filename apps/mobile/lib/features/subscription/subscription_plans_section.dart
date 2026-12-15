@@ -144,7 +144,11 @@ class SubscriptionPlansSection extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
               const _PlanBullet(
-                text: '180 minutes/month',
+                text: '180 Minutes/month',
+                isProHighlight: true,
+              ),
+              const _PlanBullet(
+                text: '50+ language support',
                 isProHighlight: true,
               ),
               const _PlanBullet(
@@ -152,7 +156,7 @@ class SubscriptionPlansSection extends ConsumerWidget {
                 isProHighlight: true,
               ),
               const _PlanBullet(
-                text: 'Advanced preferences',
+                text: 'No restriction for continuous recording',
                 isProHighlight: true,
               ),
               const _PlanBullet(
@@ -161,6 +165,10 @@ class SubscriptionPlansSection extends ConsumerWidget {
               ),
               const _PlanBullet(
                 text: 'Priority support',
+                isProHighlight: true,
+              ),
+              const _PlanBullet(
+                text: 'No ads',
                 isProHighlight: true,
                 bottomMargin: 0,
               ),
@@ -266,11 +274,7 @@ class SubscriptionPlansSection extends ConsumerWidget {
                 textColor: textSecondary,
               ),
               _PlanBullet(
-                text: 'Multilingual transcription',
-                textColor: textSecondary,
-              ),
-              _PlanBullet(
-                text: 'Floating assistant',
+                text: 'Limited languages',
                 textColor: textSecondary,
               ),
               _PlanBullet(

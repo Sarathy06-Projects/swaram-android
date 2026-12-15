@@ -9,8 +9,6 @@ enum PermissionActionType {
   microphone,
   notifications,
   overlay,
-  keyboardEnable,
-  keyboardSelect,
 }
 
 class PermissionControllerState {
@@ -177,36 +175,6 @@ class PermissionController extends StateNotifier<PermissionControllerState> {
       state = state.copyWith(
         errorMessage: e.message ?? 'Overlay settings are unavailable on this device.',
       );
-    } finally {
-      state = state.copyWith(clearAction: true);
-    }
-  }
-
-  Future<void> openKeyboardSettings() async {
-    if (state.isBusy) return;
-    state = state.copyWith(
-      activeAction: PermissionActionType.keyboardEnable,
-      clearError: true,
-    );
-    try {
-      await _bridge.openKeyboardSettings();
-    } on PlatformException catch (e) {
-      state = state.copyWith(errorMessage: e.message);
-    } finally {
-      state = state.copyWith(clearAction: true);
-    }
-  }
-
-  Future<void> showKeyboardPicker() async {
-    if (state.isBusy) return;
-    state = state.copyWith(
-      activeAction: PermissionActionType.keyboardSelect,
-      clearError: true,
-    );
-    try {
-      await _bridge.showInputMethodPicker();
-    } on PlatformException catch (e) {
-      state = state.copyWith(errorMessage: e.message);
     } finally {
       state = state.copyWith(clearAction: true);
     }

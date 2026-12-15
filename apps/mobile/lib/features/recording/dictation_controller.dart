@@ -317,7 +317,7 @@ class DictationController extends StateNotifier<DictationState> {
         'indianEnglishAccent': snapshot.indianEnglishAccent,
         if (snapshot.customKeyterms.isNotEmpty)
           'customKeyterms': snapshot.customKeyterms,
-        'estimatedDurationSeconds': estimatedDurationSeconds.clamp(1, 300),
+        'estimatedDurationSeconds': estimatedDurationSeconds.clamp(1, 10800),
       },
     );
   }
@@ -360,7 +360,7 @@ class DictationController extends StateNotifier<DictationState> {
 
   Future<void> _syncUsageLimitToNative() async {
     final usage = _ref.read(usageSummaryProvider).valueOrNull;
-    final maxSec = usage?.planName == 'Pro' ? 300 : 120;
+    final maxSec = usage?.planName == 'Pro' ? 10800 : 120;
     final prefs = _ref.read(languagePreferencesProvider);
     await _bridge.saveSpeechPreferences(prefs.toPayload());
     await _bridge.syncNativeState(
@@ -420,7 +420,7 @@ class DictationController extends StateNotifier<DictationState> {
         phase: DictationPhase.processing,
         processingStep: DictationProcessingStep.authorizing,
       );
-      final estimatedSec = ((durationMs + 999) ~/ 1000).clamp(1, 300);
+      final estimatedSec = ((durationMs + 999) ~/ 1000).clamp(1, 10800);
       late final Map<String, dynamic> authData;
       if (pendingPreAuth != null) {
         try {
@@ -472,9 +472,8 @@ class DictationController extends StateNotifier<DictationState> {
         sessionSnapshot,
       );
 
-      final insertResult = formattedText.isNotEmpty
-          ? await _bridge.commitText(formattedText)
-          : 'EMPTY_TEXT';
+      final insertResult =
+          formattedText.isNotEmpty ? 'COPIED' : 'EMPTY_TEXT';
 
       // Show result & insert text immediately; settle usage/history ledger concurrently.
       if (!mounted) return;

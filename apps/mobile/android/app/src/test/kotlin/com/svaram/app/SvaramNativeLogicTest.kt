@@ -1,10 +1,7 @@
 package com.svaram.app
 
-import android.text.InputType
-import android.view.inputmethod.EditorInfo
 import com.svaram.app.audio.WavAudioRecorder
 import com.svaram.app.bridge.NativeSessionStore
-import com.svaram.app.ime.SvaramInputMethodService
 import com.svaram.app.language.OutputScriptFormatter
 import com.svaram.app.language.SpeechConfigSnapshot
 import com.svaram.app.notifications.SwaramNotificationManager
@@ -17,36 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SvaramNativeLogicTest {
-
-    @Test
-    fun detectsRestrictedPasswordFields() {
-        val passwordInfo = EditorInfo().apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        assertTrue(SvaramInputMethodService.isRestrictedInputField(passwordInfo))
-
-        val normalInfo = EditorInfo().apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
-        }
-        assertFalse(SvaramInputMethodService.isRestrictedInputField(normalInfo))
-    }
-
-    @Test
-    fun detectsDefaultInputMethodByPackagePrefix() {
-        assertTrue(
-            PermissionManager.isDefaultInputMethod(
-                "com.svaram.app/.ime.SvaramInputMethodService",
-                "com.svaram.app",
-            ),
-        )
-        assertFalse(
-            PermissionManager.isDefaultInputMethod(
-                "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME",
-                "com.svaram.app",
-            ),
-        )
-        assertFalse(PermissionManager.isDefaultInputMethod(null, "com.svaram.app"))
-    }
 
     @Test
     fun computesNormalizedRmsForSilenceAndSignal() {

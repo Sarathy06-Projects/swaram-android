@@ -68,8 +68,8 @@ export async function pruneFreeTierTranscripts(
   return idsToDelete.length;
 }
 
-const FREE_MAX_RECORDING_SECONDS = 120; // PRD Section 8: Free max 2 minutes per recording
-const PRO_MAX_RECORDING_SECONDS = 300; // PRD Section 8: Paid max 5 minutes per recording
+const FREE_MAX_RECORDING_SECONDS = 120; // Free tier max 2 minutes per recording
+const PRO_MAX_RECORDING_SECONDS = 10_800; // Pro tier: continuous recording up to full 180-min allowance
 
 export async function authorizeTranscriptionJob(
   db: DatabaseClient,
@@ -93,7 +93,7 @@ export async function authorizeTranscriptionJob(
       .from(userPreferences)
       .where(eq(userPreferences.userId, userId))
       .limit(1),
-    grantDeepgramTemporaryToken(360),
+    grantDeepgramTemporaryToken(1800),
   ]);
   const remainingSeconds = Math.max(0, period.allocatedSeconds - period.consumedSeconds);
 

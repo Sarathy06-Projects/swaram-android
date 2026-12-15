@@ -49,8 +49,6 @@ class _FakeNativeBridge extends NativeBridge {
   int requestNotificationCalls = 0;
   int requestMicCalls = 0;
   int openOverlaySettingsCalls = 0;
-  int openKeyboardSettingsCalls = 0;
-  int showInputMethodPickerCalls = 0;
   int startRecordingCalls = 0;
   int sendTestNotificationCalls = 0;
 
@@ -69,7 +67,6 @@ class _FakeNativeBridge extends NativeBridge {
     snapshot = PermissionSnapshot(
       microphoneStatus: snapshot.microphoneStatus,
       overlayStatus: snapshot.overlayStatus,
-      keyboardStatus: snapshot.keyboardStatus,
       notifications: true,
       notificationStatus: NotificationPermissionStatus.granted,
     );
@@ -89,16 +86,6 @@ class _FakeNativeBridge extends NativeBridge {
   @override
   Future<void> openOverlaySettings() async {
     openOverlaySettingsCalls++;
-  }
-
-  @override
-  Future<void> openKeyboardSettings() async {
-    openKeyboardSettingsCalls++;
-  }
-
-  @override
-  Future<void> showInputMethodPicker() async {
-    showInputMethodPickerCalls++;
   }
 
   @override
@@ -287,41 +274,37 @@ class _FakeApiClient extends ApiClient {
 
 void main() {
   group('PermissionSnapshot', () {
-    test('parses granular wire states and calculates completion count', () {
+    test('parses granular wire states and calculates completion count without keyboard', () {
       final partial = PermissionSnapshot.fromMap({
         'microphoneStatus': 'permanently_denied',
         'overlayStatus': 'granted',
-        'keyboardStatus': 'enabled_not_selected',
         'notifications': true,
       });
 
       expect(partial.microphoneStatus, MicrophonePermissionStatus.permanentlyDenied);
       expect(partial.overlayStatus, OverlayPermissionStatus.granted);
-      expect(partial.keyboardStatus, KeyboardActivationStatus.enabledNotSelected);
       expect(partial.completedCount, 1);
       expect(partial.allCompleted, isFalse);
 
       final complete = PermissionSnapshot.fromMap({
         'microphoneStatus': 'granted',
         'overlayStatus': 'granted',
-        'keyboardStatus': 'selected',
         'notifications': true,
       });
 
-      expect(complete.completedCount, 3);
+      expect(complete.completedCount, 2);
       expect(complete.allCompleted, isTrue);
       expect(complete.isReadyForDictation, isTrue);
     });
   });
 
   group('PermissionsScreen widget behavior', () {
-    testWidgets('shows permanently denied and keyboard selection states accurately',
+    testWidgets('shows permanently denied state accurately without keyboard card',
         (tester) async {
       final fakeBridge = _FakeNativeBridge(
         const PermissionSnapshot(
           microphoneStatus: MicrophonePermissionStatus.permanentlyDenied,
           overlayStatus: OverlayPermissionStatus.notGranted,
-          keyboardStatus: KeyboardActivationStatus.enabledNotSelected,
           notifications: true,
         ),
       );
@@ -336,10 +319,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Setup progress: 0 of 3 completed.'), findsOneWidget);
+      expect(find.text('Setup progress: 0 of 2 completed.'), findsOneWidget);
       expect(find.text('Open Settings'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Select Keyboard'), 200);
-      expect(find.text('Select Keyboard'), findsOneWidget);
+      expect(find.text('Keyboard activation'), findsNothing);
+      expect(find.text('Select Keyboard'), findsNothing);
       expect(find.text('Continue for now'), findsOneWidget);
     });
 
@@ -349,7 +332,6 @@ void main() {
         const PermissionSnapshot(
           microphoneStatus: MicrophonePermissionStatus.granted,
           overlayStatus: OverlayPermissionStatus.granted,
-          keyboardStatus: KeyboardActivationStatus.selected,
           notifications: true,
         ),
       );
@@ -378,7 +360,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Setup progress: 3 of 3 completed.'), findsOneWidget);
+      expect(find.text('Setup progress: 2 of 2 completed.'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text("You're all set. Swaram is ready."),
         200,
@@ -739,9 +721,21 @@ void main() {
       expect(headline.maxLines, 1);
       expect(headline.softWrap, isFalse);
       expect(find.text('PRO'), findsOneWidget);
+      expect(find.text('180 Minutes/month'), findsOneWidget);
+      expect(find.text('50+ language support'), findsOneWidget);
+      expect(find.text('Full multilingual transcription'), findsOneWidget);
+      expect(find.text('No restriction for continuous recording'), findsOneWidget);
+      expect(find.text('Full transcription history'), findsOneWidget);
+      expect(find.text('Priority support'), findsOneWidget);
+      expect(find.text('No ads'), findsOneWidget);
+      expect(find.text('Advanced preferences'), findsNothing);
       expect(find.text('Upgrade to Pro'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Restore purchases'), 200);
       expect(find.text('FREE'), findsOneWidget);
+      expect(find.text('15 minutes/month'), findsOneWidget);
+      expect(find.text('Limited languages'), findsOneWidget);
+      expect(find.text('Basic history'), findsOneWidget);
+      expect(find.text('Floating assistant'), findsNothing);
       expect(find.text('Restore purchases'), findsOneWidget);
     });
   });
@@ -752,7 +746,6 @@ void main() {
       final bridge = _FakeNativeBridge(const PermissionSnapshot(
         microphoneStatus: MicrophonePermissionStatus.granted,
         overlayStatus: OverlayPermissionStatus.granted,
-        keyboardStatus: KeyboardActivationStatus.selected,
         notifications: true,
       ));
       final api = _FakeApiClient(storage);
@@ -840,7 +833,6 @@ void main() {
         const PermissionSnapshot(
           microphoneStatus: MicrophonePermissionStatus.denied,
           overlayStatus: OverlayPermissionStatus.notGranted,
-          keyboardStatus: KeyboardActivationStatus.disabled,
           notifications: true,
         ),
       );
@@ -883,7 +875,6 @@ void main() {
         const PermissionSnapshot(
           microphoneStatus: MicrophonePermissionStatus.granted,
           overlayStatus: OverlayPermissionStatus.granted,
-          keyboardStatus: KeyboardActivationStatus.selected,
           notifications: false,
         ),
       );
@@ -946,7 +937,7 @@ void main() {
                   sourceKey: 'welcome',
                   category: 'setup',
                   title: 'Set up voice everywhere',
-                  body: 'Enable mic and keyboard.',
+                  body: 'Enable mic and floating bubble.',
                   isRead: false,
                   createdAt: DateTime(2026, 12, 15, 10, 0),
                   isLocalOnly: true,

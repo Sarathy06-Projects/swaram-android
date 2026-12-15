@@ -140,7 +140,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
-    final maxDurationText = usage.planName == 'Pro' ? '5 min (Pro)' : '2 min (Free)';
+    final maxDurationText = usage.planName == 'Pro' ? 'Unlimited (Pro)' : '2 min (Free)';
 
     return SvaramAmbientScaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -285,36 +285,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 onChanged: ref
                     .read(languagePreferencesProvider.notifier)
                     .setHapticFeedback,
-              ),
-              Divider(height: 1, color: borderColor),
-              ListTile(
-                title: const Text('Swaram keyboard status'),
-                trailing: Text(
-                  perms.keyboardSelected
-                      ? 'Active'
-                      : (perms.keyboardEnabled ? 'Enabled' : 'Setup needed'),
-                  style: TextStyle(
-                    color: perms.keyboardSelected
-                        ? SvaramTheme.successGreen
-                        : (perms.keyboardEnabled
-                            ? SvaramTheme.infoBlue
-                            : SvaramTheme.warningOrange),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                onTap: () async {
-                  if (!perms.keyboardEnabled) {
-                    await ref
-                        .read(permissionControllerProvider.notifier)
-                        .openKeyboardSettings();
-                  } else if (!perms.keyboardSelected) {
-                    await ref
-                        .read(permissionControllerProvider.notifier)
-                        .showKeyboardPicker();
-                  } else {
-                    context.push('/permissions');
-                  }
-                },
               ),
               Divider(height: 1, color: borderColor),
               ListTile(

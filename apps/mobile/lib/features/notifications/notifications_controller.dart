@@ -180,7 +180,7 @@ class NotificationsController extends StateNotifier<NotificationsState> {
             category: 'setup',
             title: 'Set up voice everywhere',
             body:
-                'Verify microphone, floating bubble, and Swaram Keyboard so dictation works inside any app.',
+                'Verify microphone and floating bubble so dictation works inside any app.',
             actionRoute: '/permissions',
             isRead: _localReadKeys.contains('local_welcome_setup'),
             createdAt: DateTime.now(),
@@ -195,7 +195,7 @@ class NotificationsController extends StateNotifier<NotificationsState> {
     // Live device capability alert whenever required Android permissions are still pending.
     if (!perms.allCompleted &&
         !_localDismissedKeys.contains('local_device_permissions')) {
-      final remaining = 3 - perms.completedCount;
+      final remaining = 2 - perms.completedCount;
       combined.add(
         AppNotificationItem(
           id: 'local_device_permissions',
@@ -203,7 +203,7 @@ class NotificationsController extends StateNotifier<NotificationsState> {
           category: 'setup',
           title: '$remaining device ${remaining == 1 ? 'permission' : 'permissions'} needed',
           body:
-              'Complete Microphone, Floating window, or Keyboard setup to dictate across Android apps.',
+              'Complete Microphone or Floating window setup to dictate across Android apps.',
           actionRoute: '/permissions',
           isRead: _localReadKeys.contains('local_device_permissions'),
           createdAt: DateTime.now(),

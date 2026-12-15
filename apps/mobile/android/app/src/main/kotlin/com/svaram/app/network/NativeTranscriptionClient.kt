@@ -34,8 +34,8 @@ data class NativeTranscriptionOutcome(
 )
 
 /**
- * Executes Svaram's backend-authorized Deepgram Nova-3 prerecorded pipeline directly
- * from native Android services (floating bubble / Svaram Keyboard):
+ * Executes Swaram's backend-authorized Deepgram Nova-3 prerecorded pipeline directly
+ * from native Android services (floating bubble):
  * - Supports pre-authorizing while recording is active so post-stop latency approaches 0ms
  *   for backend authorization and warms TLS sockets.
  * - Invokes [onTranscriptReady] immediately after Deepgram returns & transliteration formats,
@@ -75,7 +75,7 @@ object NativeTranscriptionClient {
             if (sessionConfig.customKeyterms.isNotEmpty()) {
                 put("customKeyterms", JSONArray(sessionConfig.customKeyterms))
             }
-            put("estimatedDurationSeconds", estimatedSec.coerceIn(1, 300))
+            put("estimatedDurationSeconds", estimatedSec.coerceIn(1, 10_800))
         }
 
         val authRes = postJson(
@@ -140,10 +140,10 @@ object NativeTranscriptionClient {
                 )
             }
 
-            val estimatedSec = ((durationMs + 999L) / 1000L).toInt().coerceIn(1, 300)
+            val estimatedSec = ((durationMs + 999L) / 1000L).toInt().coerceIn(1, 10_800)
 
             // 1. Reuse in-flight pre-authorization when available (typically 0ms wait after Stop)
-            val grant = try {
+            var grant = try {
                 preAuthFuture?.get(22_000, TimeUnit.MILLISECONDS)
             } catch (_: Exception) {
                 null
@@ -161,13 +161,29 @@ object NativeTranscriptionClient {
             val wavBytes = file.readBytes()
             file.delete()
 
-            val dgRes = postBinaryWithRetry(
+            var dgRes = postBinaryWithRetry(
                 url = grant.uploadUrl,
                 bearerToken = grant.accessToken,
                 contentType = "audio/wav",
                 bytes = wavBytes,
-                timeoutMs = 60_000,
+                timeoutMs = 120_000,
             )
+
+            // If a long continuous recording outlived the pre-authorized short-lived JWT, refresh once automatically.
+            if (!dgRes.ok && dgRes.errorCode == "HTTP_401") {
+                abandonAuthorizedJob(grant, "TOKEN_EXPIRED_RETRY")
+                val refreshed = preAuthorize(context, sessionConfig, estimatedSec)
+                if (refreshed.ok) {
+                    grant = refreshed
+                    dgRes = postBinaryWithRetry(
+                        url = grant.uploadUrl,
+                        bearerToken = grant.accessToken,
+                        contentType = "audio/wav",
+                        bytes = wavBytes,
+                        timeoutMs = 120_000,
+                    )
+                }
+            }
 
             if (!dgRes.ok || dgRes.json == null) {
                 reportFailure(

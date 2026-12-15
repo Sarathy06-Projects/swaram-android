@@ -22,7 +22,7 @@ data class NativeSnippet(
  * Private native configuration and KeyStore-encrypted session token store.
  * Single persistent local store on Android so Speech & Language settings survive
  * app restarts, device reboots, logouts/logins, and updates, and are directly
- * read by SvaramOverlayService and SvaramInputMethodService.
+ * read by SvaramOverlayService and SvaramRecordingService.
  * Never stores permanent Deepgram API keys.
  */
 object NativeSessionStore {
@@ -110,7 +110,7 @@ object NativeSessionStore {
             editor.putBoolean(KEY_AUTO_CAPITALIZATION, autoCapitalization)
         }
         if (maxRecordingSeconds != null && maxRecordingSeconds > 0) {
-            editor.putInt(KEY_MAX_RECORDING_SEC, maxRecordingSeconds.coerceIn(10, 300))
+            editor.putInt(KEY_MAX_RECORDING_SEC, maxRecordingSeconds.coerceIn(10, 10_800))
         }
         if (saveHistory != null) {
             editor.putBoolean(KEY_SAVE_HISTORY, saveHistory)
@@ -353,7 +353,7 @@ object NativeSessionStore {
         prefs(context).getBoolean(KEY_AUTO_PUNCTUATION, true)
 
     fun getMaxRecordingSeconds(context: Context): Int =
-        prefs(context).getInt(KEY_MAX_RECORDING_SEC, 120).coerceIn(10, 300)
+        prefs(context).getInt(KEY_MAX_RECORDING_SEC, 120).coerceIn(10, 10_800)
 
     fun isHapticFeedbackEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_HAPTIC_FEEDBACK, true)

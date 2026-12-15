@@ -63,7 +63,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                       ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: LinearProgressIndicator(
-                          value: completedCount / 3,
+                          value: completedCount / 2,
                           minHeight: 5,
                           backgroundColor: isDark
                               ? SvaramTheme.darkBorder
@@ -76,7 +76,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Setup progress: $completedCount of 3 completed.',
+                            'Setup progress: $completedCount of 2 completed.',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
@@ -146,17 +146,6 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                             permState.activeAction == PermissionActionType.overlay,
                         isBusy: permState.isBusy,
                         onEnable: controller.openOverlaySettings,
-                      ),
-                      const SizedBox(height: 14),
-                      _KeyboardPermissionCard(
-                        status: snapshot.keyboardStatus,
-                        isLoadingEnable: permState.activeAction ==
-                            PermissionActionType.keyboardEnable,
-                        isLoadingSelect: permState.activeAction ==
-                            PermissionActionType.keyboardSelect,
-                        isBusy: permState.isBusy,
-                        onOpenKeyboardSettings: controller.openKeyboardSettings,
-                        onSelectKeyboard: controller.showKeyboardPicker,
                       ),
                       const SizedBox(height: 14),
                       _NotificationPermissionCard(
@@ -307,68 +296,6 @@ class _OverlayPermissionCard extends StatelessWidget {
               isLoading: isLoading,
               onPressed: (isBusy || isUnavailable) ? null : onEnable,
             ),
-    );
-  }
-}
-
-class _KeyboardPermissionCard extends StatelessWidget {
-  const _KeyboardPermissionCard({
-    required this.status,
-    required this.isLoadingEnable,
-    required this.isLoadingSelect,
-    required this.isBusy,
-    required this.onOpenKeyboardSettings,
-    required this.onSelectKeyboard,
-  });
-
-  final KeyboardActivationStatus status;
-  final bool isLoadingEnable;
-  final bool isLoadingSelect;
-  final bool isBusy;
-  final VoidCallback onOpenKeyboardSettings;
-  final VoidCallback onSelectKeyboard;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget bottom;
-    switch (status) {
-      case KeyboardActivationStatus.selected:
-        bottom = const _EnabledActiveRow();
-        break;
-      case KeyboardActivationStatus.enabledNotSelected:
-        bottom = _ActionStatusRow(
-          statusText: 'Enabled · Not active',
-          buttonLabel: 'Select Keyboard',
-          isLoading: isLoadingSelect,
-          onPressed: isBusy ? null : onSelectKeyboard,
-        );
-        break;
-      case KeyboardActivationStatus.disabled:
-        bottom = _ActionStatusRow(
-          statusText: 'Not enabled',
-          buttonLabel: 'Enable',
-          isLoading: isLoadingEnable,
-          onPressed: isBusy ? null : onOpenKeyboardSettings,
-        );
-        break;
-      case KeyboardActivationStatus.notInstalled:
-        bottom = _ActionStatusRow(
-          statusText: 'Not installed',
-          buttonLabel: 'Open Settings',
-          isLoading: isLoadingEnable,
-          onPressed: isBusy ? null : onOpenKeyboardSettings,
-        );
-        break;
-    }
-
-    return _PermissionCardShell(
-      icon: Icons.keyboard_rounded,
-      iconColor: SvaramTheme.infoBlue,
-      iconBgLight: const Color(0xFFEAF2FF),
-      title: 'Keyboard activation',
-      description:
-          'Allows Swaram to insert transcribed text into the active text field.',
-      bottomRow: bottom,
     );
   }
 }

@@ -44,7 +44,7 @@ export const authorizeTranscriptionSchema = z.object({
   codeSwitchEnglish: z.boolean().optional(),
   indianEnglishAccent: z.boolean().optional(),
   customKeyterms: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
-  estimatedDurationSeconds: z.number().int().min(1).max(600).optional(),
+  estimatedDurationSeconds: z.number().int().min(1).max(10800).optional(),
 });
 
 export const completeTranscriptionSchema = z.object({

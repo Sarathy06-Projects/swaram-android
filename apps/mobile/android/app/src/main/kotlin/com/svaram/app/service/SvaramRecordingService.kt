@@ -7,6 +7,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,7 +26,6 @@ import com.svaram.app.R
 import com.svaram.app.audio.WavAudioRecorder
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.RecordingEventBus
-import com.svaram.app.ime.SvaramInputMethodService
 import com.svaram.app.language.SpeechConfigSnapshot
 import com.svaram.app.network.NativeAuthGrant
 import com.svaram.app.network.NativeTranscriptionClient
@@ -38,7 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Foreground service with FOREGROUND_SERVICE_TYPE_MICROPHONE for explicit, user-initiated dictation.
  * Supports start, pause, resume, stop, cancel, AudioFocus interruption handling, max duration cap,
- * and native Deepgram upload when initiated from the Floating Bubble or Svaram Keyboard.
+ * and native Deepgram upload when initiated from the Floating Bubble.
  */
 class SvaramRecordingService : Service() {
 
@@ -377,7 +378,7 @@ class SvaramRecordingService : Service() {
             return
         }
 
-        // Background / Overlay / Svaram Keyboard pipeline runs completely natively
+        // Background / Overlay pipeline runs completely natively
         isTranscribingNative = true
         updateNotification(isPaused = false, statusText = "Transcribing your speech...")
         RecordingEventBus.emit("processing", mapOf("durationMs" to result.durationMs))
@@ -401,16 +402,17 @@ class SvaramRecordingService : Service() {
                 onTranscriptReady = { text, detectedLang, _ ->
                     if (deliveredEarly.compareAndSet(false, true)) {
                         mainHandler.post {
-                            val commitResult = if (text.isNotEmpty()) {
-                                SvaramInputMethodService.commitFromHost(text)
+                            val status = if (text.isNotEmpty()) {
+                                copyTranscriptToClipboard(text)
+                                "COPIED"
                             } else {
-                                SvaramInputMethodService.CommitResult.EMPTY_TEXT
+                                "EMPTY_TEXT"
                             }
                             if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext)) {
                                 SvaramOverlayService.deliverResult(
                                     applicationContext,
                                     text,
-                                    commitResult.name,
+                                    status,
                                     detectedLang,
                                 )
                             }
@@ -423,25 +425,26 @@ class SvaramRecordingService : Service() {
                 isTranscribingNative = false
                 if (outcome.ok) {
                     val text = outcome.transcriptText
-                    val commitResult = if (!deliveredEarly.get()) {
-                        val cr = if (text.isNotEmpty()) {
-                            SvaramInputMethodService.commitFromHost(text)
+                    val deliveryStatus = if (!deliveredEarly.get()) {
+                        val st = if (text.isNotEmpty()) {
+                            copyTranscriptToClipboard(text)
+                            "COPIED"
                         } else {
-                            SvaramInputMethodService.CommitResult.EMPTY_TEXT
+                            "EMPTY_TEXT"
                         }
                         if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext)) {
                             SvaramOverlayService.deliverResult(
                                 applicationContext,
                                 text,
-                                cr.name,
+                                st,
                                 outcome.detectedLanguage,
                             )
                         }
-                        cr
+                        st
                     } else if (text.isNotEmpty()) {
-                        SvaramInputMethodService.CommitResult.SUCCESS
+                        "COPIED"
                     } else {
-                        SvaramInputMethodService.CommitResult.EMPTY_TEXT
+                        "EMPTY_TEXT"
                     }
 
                     RecordingEventBus.emit(
@@ -453,7 +456,7 @@ class SvaramRecordingService : Service() {
                             "detectedLanguages" to outcome.detectedLanguages,
                             "chargedSeconds" to outcome.chargedSeconds,
                             "durationMs" to result.durationMs,
-                            "insertStatus" to commitResult.name,
+                            "insertStatus" to deliveryStatus,
                         ),
                     )
                     notifyListeners(
@@ -464,7 +467,7 @@ class SvaramRecordingService : Service() {
                             transcriptText = text,
                             detectedLanguage = outcome.detectedLanguage,
                             chargedSeconds = outcome.chargedSeconds,
-                            insertStatus = commitResult.name,
+                            insertStatus = deliveryStatus,
                         ),
                     )
                 } else if (!deliveredEarly.get()) {
@@ -496,6 +499,15 @@ class SvaramRecordingService : Service() {
         )
         if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext)) {
             SvaramOverlayService.deliverError(applicationContext, code, message)
+        }
+    }
+
+    private fun copyTranscriptToClipboard(text: String) {
+        try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Swaram", text))
+        } catch (_: Exception) {
+            // Clipboard access can be restricted on headless surfaces
         }
     }
 
@@ -611,7 +623,6 @@ class SvaramRecordingService : Service() {
 
         const val SOURCE_APP = "app"
         const val SOURCE_OVERLAY = "overlay"
-        const val SOURCE_IME = "ime"
 
         private const val CHANNEL_ID = "svaram_recording_channel"
         private const val NOTIFICATION_ID = 4201

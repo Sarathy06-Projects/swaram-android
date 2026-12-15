@@ -24,7 +24,6 @@ class _MemoryNativeBridge extends NativeBridge {
 
   Map<String, dynamic>? savedSpeechPrefs;
   final List<Map<String, dynamic>> savedCalls = [];
-  final List<String> committedTexts = [];
 
   @override
   Stream<Map<String, dynamic>> get recordingEvents => _events.stream;
@@ -58,12 +57,6 @@ class _MemoryNativeBridge extends NativeBridge {
   @override
   Future<void> startRecording() async {
     emit({'type': 'started', 'maxDurationSeconds': 120});
-  }
-
-  @override
-  Future<String> commitText(String text) async {
-    committedTexts.add(text);
-    return 'SUCCESS';
   }
 }
 
@@ -661,9 +654,9 @@ void main() {
       // Verify authorize sent locked Tamil session and formatted Tamil text as Romanized
       expect(api.authorizeBodies.last['language'], 'ta');
       expect(api.authorizeBodies.last['writingStyle'], 'romanized');
-      final committed = bridge.committedTexts.last;
-      expect(committed, contains('meeting'));
-      expect(RegExp(r'[\u0B80-\u0BFF]').hasMatch(committed), isFalse);
+      final formatted = container.read(dictationControllerProvider).transcriptText ?? '';
+      expect(formatted, contains('meeting'));
+      expect(RegExp(r'[\u0B80-\u0BFF]').hasMatch(formatted), isFalse);
 
       // Preference state updated cleanly for the next session
       expect(container.read(languagePreferencesProvider).preferredLanguage, 'hi');

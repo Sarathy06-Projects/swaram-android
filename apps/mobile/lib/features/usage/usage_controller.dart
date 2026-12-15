@@ -133,7 +133,7 @@ final usageSummaryProvider = FutureProvider<UsageSummaryModel>((ref) async {
     final data = await api.get('/api/usage');
     final model = UsageSummaryModel.fromJson(data);
     await bridge.syncNativeState(
-      maxRecordingSeconds: model.planName == 'Pro' ? 300 : 120,
+      maxRecordingSeconds: model.planName == 'Pro' ? 10800 : 120,
     );
     return model;
   } catch (_) {

@@ -196,6 +196,13 @@ describe("usage calculation and transcription completion", () => {
   });
 
   it("validates request schemas strictly", () => {
+    expect(
+      authorizeTranscriptionSchema.parse({ estimatedDurationSeconds: 1800 })
+        .estimatedDurationSeconds,
+    ).toBe(1800);
+    expect(() =>
+      authorizeTranscriptionSchema.parse({ estimatedDurationSeconds: 20000 }),
+    ).toThrow();
     expect(() =>
       authorizeTranscriptionSchema.parse({ language: "invalid language!!" }),
     ).toThrow();

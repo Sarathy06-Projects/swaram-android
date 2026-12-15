@@ -90,7 +90,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           illustration: _EverywhereIllustration(),
                           title: 'Ready wherever\nyou type.',
                           subtitle:
-                              'Tap the floating mic bubble or switch to the Swaram keyboard to dictate into any field.',
+                              'Tap the floating mic bubble to dictate into any field across your Android apps.',
                         ),
                       ],
                     ),

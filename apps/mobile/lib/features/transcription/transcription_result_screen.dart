@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../app/providers.dart';
 import '../../core/constants/languages.dart';
 import '../../core/theme/svaram_theme.dart';
-import '../permissions/permission_controller.dart';
 import '../recording/dictation_controller.dart';
 import '../usage/usage_controller.dart';
 
@@ -72,7 +71,7 @@ class _TranscriptionResultScreenState
       } catch (_) {}
     }
 
-    await ref.read(nativeBridgeProvider).commitText(text);
+    await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     ref.read(dictationControllerProvider.notifier).reset();
     context.go('/home');
@@ -236,37 +235,21 @@ class _TranscriptionResultScreenState
                 ),
                 if (hasTranscript) ...[
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            Clipboard.setData(
-                                ClipboardData(text: _textController.text));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Copied to clipboard')),
-                            );
-                          },
-                          child: const Text('Copy text'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => ref
-                              .read(permissionControllerProvider.notifier)
-                              .showKeyboardPicker(),
-                          child: const Text('Keyboard'),
-                        ),
-                      ),
-                    ],
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Clipboard.setData(
+                          ClipboardData(text: _textController.text));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Copied to clipboard')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: const Text('Copy text'),
                   ),
                 ],
                 const SizedBox(height: 8),
                 Text(
-                  state.insertStatus == 'RESTRICTED_FIELD'
-                      ? 'Password and secure fields disable automatic text insertion.'
-                      : 'Use the floating bubble in WhatsApp, Gmail, or browsers with Swaram Keyboard active to auto-insert directly at your cursor.',
+                  'Use the floating bubble in WhatsApp, Gmail, or browsers to dictate and copy text straight into your field.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: textSecondary),
                 ),

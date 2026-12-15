@@ -8,13 +8,12 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.view.inputmethod.InputMethodManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 /**
  * Centralized native Android permission inspector and settings launcher.
- * Derives real OS states for Microphone, Notifications, and Keyboard (IME).
+ * Derives real OS states for Microphone, Notifications, and Overlay.
  */
 object PermissionManager {
     const val REQUEST_MIC_AND_NOTIFICATIONS = 1001
@@ -33,13 +32,6 @@ object PermissionManager {
         GRANTED("granted"),
         DENIED("denied"),
         PERMANENTLY_DENIED("permanently_denied"),
-    }
-
-    enum class KeyboardStatus(val wireValue: String) {
-        NOT_INSTALLED("not_installed"),
-        DISABLED("disabled"),
-        ENABLED_NOT_SELECTED("enabled_not_selected"),
-        SELECTED("selected"),
     }
 
     fun hasMicrophonePermission(context: Context): Boolean {
@@ -78,34 +70,6 @@ object PermissionManager {
         }
     }
 
-    fun getKeyboardStatus(context: Context): KeyboardStatus {
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        val isInstalled = imm.inputMethodList.any { it.packageName == context.packageName }
-        if (!isInstalled) {
-            return KeyboardStatus.NOT_INSTALLED
-        }
-
-        val isEnabled = imm.enabledInputMethodList.any { it.packageName == context.packageName }
-        if (!isEnabled) {
-            return KeyboardStatus.DISABLED
-        }
-
-        val defaultIme = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.DEFAULT_INPUT_METHOD,
-        )
-        return if (isDefaultInputMethod(defaultIme, context.packageName)) {
-            KeyboardStatus.SELECTED
-        } else {
-            KeyboardStatus.ENABLED_NOT_SELECTED
-        }
-    }
-
-    fun isDefaultInputMethod(defaultImeId: String?, packageName: String): Boolean {
-        if (defaultImeId.isNullOrBlank()) return false
-        return defaultImeId.startsWith("$packageName/")
-    }
-
     fun getNotificationStatus(activity: Activity?): NotificationStatus {
         if (activity == null) {
             return if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -141,19 +105,14 @@ object PermissionManager {
         val micStatus = getMicrophoneStatus(activity)
         val notificationStatus = getNotificationStatus(activity)
         val overlayStatus = OverlayPermissionManager.getOverlayStatus(activity)
-        val keyboardStatus = getKeyboardStatus(activity)
 
         return mapOf(
             "microphoneStatus" to micStatus.wireValue,
             "notificationStatus" to notificationStatus.wireValue,
             "overlayStatus" to overlayStatus.wireValue,
-            "keyboardStatus" to keyboardStatus.wireValue,
             "microphone" to (micStatus == MicrophoneStatus.GRANTED),
             "notifications" to (notificationStatus == NotificationStatus.GRANTED),
             "overlay" to (overlayStatus == OverlayPermissionManager.OverlayStatus.GRANTED),
-            "keyboardEnabled" to (keyboardStatus == KeyboardStatus.ENABLED_NOT_SELECTED ||
-                keyboardStatus == KeyboardStatus.SELECTED),
-            "keyboardSelected" to (keyboardStatus == KeyboardStatus.SELECTED),
         )
     }
 
@@ -213,17 +172,5 @@ object PermissionManager {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-    }
-
-    fun openKeyboardSettings(context: Context) {
-        val intent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }
-
-    fun showInputMethodPicker(context: Context) {
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showInputMethodPicker()
     }
 }

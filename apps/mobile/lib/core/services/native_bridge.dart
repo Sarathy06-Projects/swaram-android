@@ -101,14 +101,6 @@ class NativeBridge {
     await _method.invokeMethod('openOverlaySettings');
   }
 
-  Future<void> openKeyboardSettings() async {
-    await _method.invokeMethod('openKeyboardSettings');
-  }
-
-  Future<void> showInputMethodPicker() async {
-    await _method.invokeMethod('showInputMethodPicker');
-  }
-
   Future<void> showOverlayBubble() async {
     await _method.invokeMethod('showOverlayBubble');
   }
@@ -140,11 +132,6 @@ class NativeBridge {
 
   Future<void> cancelRecording() async {
     await _method.invokeMethod('cancelRecording');
-  }
-
-  Future<String> commitText(String text) async {
-    final result = await _method.invokeMethod<String>('commitText', {'text': text});
-    return result ?? 'NO_INPUT_CONNECTION';
   }
 
   Future<void> syncNativeState({

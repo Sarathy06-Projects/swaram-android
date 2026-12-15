@@ -7,7 +7,6 @@ import android.provider.Settings
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.NativeSnippet
 import com.svaram.app.bridge.RecordingEventBus
-import com.svaram.app.ime.SvaramInputMethodService
 import com.svaram.app.notifications.SwaramNotificationManager
 import com.svaram.app.overlay.SvaramOverlayService
 import com.svaram.app.permissions.OverlayPermissionManager
@@ -177,14 +176,6 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                 }
-                "openKeyboardSettings" -> {
-                    PermissionManager.openKeyboardSettings(this)
-                    result.success(true)
-                }
-                "showInputMethodPicker" -> {
-                    PermissionManager.showInputMethodPicker(this)
-                    result.success(true)
-                }
                 "showOverlayBubble" -> {
                     if (!OverlayPermissionManager.hasOverlayPermission(this)) {
                         result.error(
@@ -244,11 +235,6 @@ class MainActivity : FlutterActivity() {
                 "cancelRecording" -> {
                     SvaramRecordingService.cancelRecording(this)
                     result.success(true)
-                }
-                "commitText" -> {
-                    val text = call.argument<String>("text") ?: ""
-                    val commitResult = SvaramInputMethodService.commitFromHost(text)
-                    result.success(commitResult.name)
                 }
                 "syncNativeState" -> {
                     val apiBaseUrl = call.argument<String>("apiBaseUrl")
@@ -374,7 +360,7 @@ class MainActivity : FlutterActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            // Refreshes immediately after system dialogs such as InputMethodPicker close.
+            // Refreshes immediately after system permission dialogs close.
             RecordingEventBus.emit("permissions_changed", PermissionManager.getPermissionSnapshot(this))
         }
     }

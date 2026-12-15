@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:svaram/core/errors/app_exception.dart';
 import 'package:svaram/core/network/api_client.dart';
 import 'package:svaram/core/permissions/permission_state.dart';
@@ -16,7 +17,9 @@ import 'package:svaram/features/home/home_screen.dart';
 import 'package:svaram/features/permissions/permissions_screen.dart';
 import 'package:svaram/features/recording/dictation_controller.dart';
 import 'package:svaram/features/snippets/snippets_screen.dart';
+import 'package:svaram/features/subscription/billing_controller.dart';
 import 'package:svaram/features/usage/usage_controller.dart';
+import 'package:svaram/features/usage/usage_screen.dart';
 import 'package:svaram/app/providers.dart';
 
 class _FakeNativeBridge extends NativeBridge {
@@ -104,6 +107,15 @@ class _InMemorySessionStorage extends SecureSessionStorage {
   Future<void> clearSession() async {
     stored = null;
   }
+}
+
+class _FakeInAppPurchase extends Fake implements InAppPurchase {
+  @override
+  Stream<List<PurchaseDetails>> get purchaseStream =>
+      const Stream<List<PurchaseDetails>>.empty();
+
+  @override
+  Future<bool> isAvailable() async => false;
 }
 
 class _FakeApiClient extends ApiClient {
@@ -332,6 +344,36 @@ void main() {
 
       expect(model.progressRatio, closeTo(0.5, 0.001));
       expect(model.remainingMinutes, 7);
+    });
+
+    testWidgets('UsageScreen shows balance card and plans without usage history',
+        (tester) async {
+      final storage = _InMemorySessionStorage();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+            billingControllerProvider.overrideWith(
+              (ref) => BillingController(ref, iap: _FakeInAppPurchase()),
+            ),
+            usageSummaryProvider.overrideWith(
+              (ref) async => const UsageSummaryModel.freeDefaults(),
+            ),
+          ],
+          child: const MaterialApp(home: UsageScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Remaining balance'), findsOneWidget);
+      expect(find.text('Usage history'), findsNothing);
+      expect(find.text('No dictation minutes charged yet this cycle.'), findsNothing);
+      expect(find.text('Svaram Pro'), findsOneWidget);
+      expect(find.text('Upgrade to Pro'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Restore purchases'), 200);
+      expect(find.text('Free'), findsOneWidget);
+      expect(find.text('Restore purchases'), findsOneWidget);
     });
   });
 

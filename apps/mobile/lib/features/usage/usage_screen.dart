@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
+import '../subscription/subscription_plans_section.dart';
 import 'usage_controller.dart';
 
 class UsageScreen extends ConsumerWidget {
@@ -11,7 +11,6 @@ class UsageScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final usageAsync = ref.watch(usageSummaryProvider);
-    final historyAsync = ref.watch(transcriptHistoryProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
@@ -23,7 +22,6 @@ class UsageScreen extends ConsumerWidget {
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
     final usage = usageAsync.valueOrNull ?? const UsageSummaryModel.freeDefaults();
-    final history = historyAsync.valueOrNull ?? const <TranscriptItem>[];
     final remainingPct = (usage.remainingRatio * 100).round();
 
     return Scaffold(
@@ -104,8 +102,8 @@ class UsageScreen extends ConsumerWidget {
                             child: CircularProgressIndicator(
                               value: usage.remainingRatio,
                               strokeWidth: 7,
-                              backgroundColor:
-                                  SvaramTheme.primaryPurple.withValues(alpha: 0.15),
+                              backgroundColor: SvaramTheme.primaryPurple
+                                  .withValues(alpha: 0.15),
                               color: SvaramTheme.primaryPurple,
                             ),
                           ),
@@ -151,110 +149,8 @@ class UsageScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: cardColor,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: borderColor),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Svaram ${usage.planName}',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        usage.planName == 'Pro'
-                            ? '\$19.99/mo · 180 min/month'
-                            : '15 min/month · Upgrade for 180 min',
-                        style: TextStyle(fontSize: 12, color: textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => context.push('/subscription'),
-                  child: const Text('Manage plan'),
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: 22),
-          Text(
-            'Usage history',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: textPrimary,
-            ),
-          ),
-          const SizedBox(height: 10),
-          if (history.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: borderColor),
-              ),
-              child: Text(
-                'No dictation minutes charged yet this cycle.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: textSecondary),
-              ),
-            )
-          else
-            ...history.take(5).map(
-                  (item) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: cardColor,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: borderColor),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.graphic_eq_rounded,
-                            color: SvaramTheme.primaryPurple,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              item.transcriptText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 13, color: textPrimary),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '${item.audioDurationSeconds}s',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+          const SubscriptionPlansSection(),
         ],
       ),
       bottomNavigationBar: const SvaramBottomNav(currentTab: SvaramNavTab.usage),

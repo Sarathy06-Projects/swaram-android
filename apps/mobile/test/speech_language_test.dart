@@ -102,8 +102,8 @@ class _ConfigurableApiClient extends ApiClient {
       return {
         'preferences': serverPrefs ??
             {
-              'recognitionMode': 'auto',
-              'preferredLanguage': null,
+              'recognitionMode': 'fixed',
+              'preferredLanguage': 'en',
               'writingStyle': 'native',
               'perLanguageWritingPreferences': defaultPerLanguageWritingPreferences(),
               'preferredLanguageHints': <String>['en'],
@@ -471,6 +471,10 @@ void main() {
       final ctrl1 = c1.read(languagePreferencesProvider.notifier);
       await ctrl1.initialize();
 
+      expect(c1.read(languagePreferencesProvider).recognitionMode, 'fixed');
+      expect(c1.read(languagePreferencesProvider).preferredLanguage, 'en');
+
+      await ctrl1.selectAutoMode();
       expect(c1.read(languagePreferencesProvider).recognitionMode, 'auto');
       expect(c1.read(languagePreferencesProvider).preferredLanguage, isNull);
 
@@ -735,6 +739,10 @@ void main() {
 
       expect(find.text('Languages'), findsOneWidget);
       expect(find.text('Multilingual mode'), findsOneWidget);
+      // By default Multilingual mode is disabled and English is selected
+      expect(find.text('Single-language mode: Transcribing English only.'), findsOneWidget);
+      final initialSwitch = tester.widget<Switch>(find.byKey(const Key('switch_multilingual_mode')));
+      expect(initialSwitch.value, isFalse);
       expect(
         find.text(
           'For higher accuracy, select only the languages you speak to avoid collisions.',
@@ -751,6 +759,11 @@ void main() {
       expect(find.text('Native'), findsNWidgets(5));
 
       final outerScroll = find.byType(Scrollable).first;
+
+      // Enable Multilingual mode when the user wants multi-language dictation
+      await tester.tap(find.byKey(const Key('switch_multilingual_mode')));
+      await tester.pumpAndSettle();
+      expect(api.patchBodies.last['recognitionMode'], 'auto');
 
       // Multi-select Tamil alongside default English in Multilingual mode
       await tester.tap(find.byKey(const Key('lang_row_ta')));

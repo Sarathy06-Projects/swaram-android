@@ -4,8 +4,8 @@ import '../constants/languages.dart';
 /// so mid-session setting updates apply cleanly to subsequent recordings.
 class SpeechLanguageSnapshot {
   const SpeechLanguageSnapshot({
-    this.recognitionMode = 'auto',
-    this.preferredLanguage,
+    this.recognitionMode = 'fixed',
+    this.preferredLanguage = 'en',
     this.writingStyle = 'native',
     this.perLanguageWritingPreferences = const {
       'ta': 'native',
@@ -14,7 +14,7 @@ class SpeechLanguageSnapshot {
       'ml': 'native',
       'hi': 'native',
     },
-    this.preferredLanguageHints = const [],
+    this.preferredLanguageHints = const ['en'],
     this.autoCapitalization = true,
     this.codeSwitchEnglish = true,
     this.indianEnglishAccent = false,

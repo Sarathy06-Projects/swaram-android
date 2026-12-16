@@ -46,9 +46,10 @@ export async function POST() {
       .insert(userPreferences)
       .values({
         userId: user.id,
-        preferredLanguage: "multi",
+        recognitionMode: "fixed",
+        preferredLanguage: "en",
         preferredLanguageHints: ["en"],
-        transcriptionLanguageMode: "multilingual",
+        transcriptionLanguageMode: "specific",
         autoPunctuation: true,
         autoCapitalization: true,
       })

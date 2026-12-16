@@ -29,11 +29,13 @@ export interface SerializedPreferences {
 
 export function serializePreferences(row: UserPreference): SerializedPreferences {
   const mode: RecognitionMode =
-    row.recognitionMode === "fixed" ? "fixed" : "auto";
+    row.recognitionMode === "auto" ? "auto" : "fixed";
   const preferredLanguage =
-    mode === "auto" || row.preferredLanguage === "multi"
+    mode === "auto"
       ? null
-      : row.preferredLanguage;
+      : (row.preferredLanguage === "multi" || !row.preferredLanguage
+          ? "en"
+          : row.preferredLanguage);
   const writingStyle: WritingStyle =
     row.writingStyle === "romanized" ? "romanized" : "native";
 

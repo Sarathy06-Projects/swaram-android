@@ -229,7 +229,10 @@ class SvaramNativeLogicTest {
 
     @Test
     fun defaultsToEnglishAndFormatsOverlayBadgesForAllNova3Languages() {
-        assertEquals(listOf("en"), SpeechConfigSnapshot().preferredLanguageHints)
+        val defaultSnap = SpeechConfigSnapshot()
+        assertEquals("fixed", defaultSnap.recognitionMode)
+        assertEquals("en", defaultSnap.preferredLanguage)
+        assertEquals(listOf("en"), defaultSnap.preferredLanguageHints)
         assertEquals("EN", NativeSessionStore.compactOverlayBadgeFor("fixed", "en"))
         assertEquals("HK", NativeSessionStore.compactOverlayBadgeFor("fixed", "zh-HK"))
         assertEquals("TW", NativeSessionStore.compactOverlayBadgeFor("fixed", "zh-TW"))

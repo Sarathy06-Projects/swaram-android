@@ -22,9 +22,9 @@ enum SpeechSyncStatus {
 
 class LanguagePreferencesState {
   LanguagePreferencesState({
-    this.recognitionMode = 'auto',
-    this.preferredLanguage,
-    this.lastFixedLanguage = 'en',
+    this.recognitionMode = 'fixed',
+    this.preferredLanguage = kDefaultFixedLanguage,
+    this.lastFixedLanguage = kDefaultFixedLanguage,
     this.writingStyle = 'native',
     this.autoWritingStyle = 'native',
     Map<String, String>? perLanguageWritingPreferences,
@@ -633,7 +633,7 @@ class LanguagePreferencesController
     final rawLang = raw['preferredLanguage'] as String?;
     final cap = findSpeechLanguage(rawLang);
     final resolvedMode =
-        rawMode == 'fixed' || (rawMode == null && cap != null) ? 'fixed' : 'auto';
+        rawMode == 'auto' ? 'auto' : 'fixed';
 
     final resolvedPreferred =
         resolvedMode == 'fixed' ? (cap?.code ?? state.lastFixedLanguage) : null;

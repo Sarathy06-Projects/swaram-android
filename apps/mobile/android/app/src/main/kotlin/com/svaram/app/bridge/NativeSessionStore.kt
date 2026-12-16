@@ -134,7 +134,7 @@ object NativeSessionStore {
     }
 
     fun saveSpeechPreferencesMap(context: Context, payload: Map<String, Any?>) {
-        val mode = (payload["recognitionMode"] as? String) ?: "auto"
+        val mode = (payload["recognitionMode"] as? String) ?: "fixed"
         val rawLang = payload["preferredLanguage"] as? String
         val style = (payload["writingStyle"] as? String) ?: "native"
 
@@ -149,10 +149,11 @@ object NativeSessionStore {
             .putString(KEY_RECOGNITION_MODE, mode)
             .putString(KEY_WRITING_STYLE, style)
 
-        if (mode == "auto" || rawLang.isNullOrBlank() || rawLang == "multi") {
+        if (mode == "auto") {
             editor.remove(KEY_PREFERRED_LANGUAGE)
         } else {
-            editor.putString(KEY_PREFERRED_LANGUAGE, rawLang)
+            val fixedLang = rawLang?.takeIf { it.isNotBlank() && it != "multi" } ?: "en"
+            editor.putString(KEY_PREFERRED_LANGUAGE, fixedLang)
         }
         if (perLang != null) {
             editor.putString(KEY_PER_LANG_WRITING_JSON, JSONObject(perLang).toString())
@@ -218,12 +219,15 @@ object NativeSessionStore {
         val rawLang = p.getString(KEY_PREFERRED_LANGUAGE, null)
         val storedMode = p.getString(KEY_RECOGNITION_MODE, null)
         val mode = when {
-            storedMode == "fixed" && !rawLang.isNullOrBlank() && rawLang != "multi" -> "fixed"
             storedMode == "auto" -> "auto"
-            !rawLang.isNullOrBlank() && rawLang != "multi" -> "fixed"
-            else -> "auto"
+            rawLang == "multi" && storedMode == null -> "auto"
+            else -> "fixed"
         }
-        val preferredLanguage = if (mode == "fixed") rawLang else null
+        val preferredLanguage = if (mode == "fixed") {
+            rawLang?.takeIf { it.isNotBlank() && it != "multi" } ?: "en"
+        } else {
+            null
+        }
         val writingStyle = p.getString(KEY_WRITING_STYLE, "native") ?: "native"
 
         val perLang = mutableMapOf(

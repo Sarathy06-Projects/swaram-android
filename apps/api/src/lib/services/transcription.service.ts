@@ -124,13 +124,16 @@ export async function authorizeTranscriptionJob(
 
   const recognitionMode: RecognitionMode =
     input.recognitionMode ??
-    (rawLang === "multi" || rawLang === null
+    (rawLang === "multi"
       ? "auto"
-      : prefs?.recognitionMode === "fixed"
-        ? "fixed"
-        : rawLang
-          ? "fixed"
-          : "auto");
+      : prefs?.recognitionMode === "auto" && rawLang == null
+        ? "auto"
+        : "fixed");
+
+  const effectiveLang =
+    recognitionMode === "fixed"
+      ? (rawLang && rawLang !== "multi" ? rawLang : "en")
+      : rawLang;
 
   const preferredHints =
     input.preferredLanguageHints ??
@@ -140,7 +143,7 @@ export async function authorizeTranscriptionJob(
 
   const uploadConfig = buildDeepgramUploadConfig({
     recognitionMode,
-    language: rawLang,
+    language: effectiveLang,
     preferredLanguageHints: preferredHints,
     autoPunctuation,
     codeSwitchEnglish: input.codeSwitchEnglish,

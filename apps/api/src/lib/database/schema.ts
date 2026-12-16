@@ -37,8 +37,8 @@ export const userPreferences = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    recognitionMode: text("recognition_mode").notNull().default("auto"),
-    preferredLanguage: text("preferred_language").notNull().default("multi"),
+    recognitionMode: text("recognition_mode").notNull().default("fixed"),
+    preferredLanguage: text("preferred_language").notNull().default("en"),
     writingStyle: text("writing_style").notNull().default("native"),
     perLanguageWritingPreferences: jsonb("per_language_writing_preferences")
       .$type<Record<string, "native" | "romanized">>()
@@ -53,7 +53,7 @@ export const userPreferences = pgTable(
       .notNull(),
     transcriptionLanguageMode: text("transcription_language_mode")
       .notNull()
-      .default("multilingual"),
+      .default("specific"),
     autoPunctuation: boolean("auto_punctuation").notNull().default(true),
     autoCapitalization: boolean("auto_capitalization").notNull().default(true),
     historyEnabled: boolean("history_enabled").notNull().default(true),

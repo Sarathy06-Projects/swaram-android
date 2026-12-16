@@ -245,7 +245,7 @@ class AuthController extends StateNotifier<AuthState> {
     await _bridge.syncNativeState(
       apiBaseUrl: AppConfig.apiBaseUrl,
       sessionToken: session.token,
-      preferredLanguage: (prefs?['preferredLanguage'] as String?) ?? 'multi',
+      preferredLanguage: (prefs?['preferredLanguage'] as String?) ?? 'en',
       autoPunctuation: prefs?['autoPunctuation'] as bool?,
       saveHistory: prefs?['historyEnabled'] as bool?,
       hapticFeedback: prefs?['hapticFeedback'] as bool?,

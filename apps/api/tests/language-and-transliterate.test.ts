@@ -8,6 +8,7 @@ import {
   sanitizeMultilingualHints,
 } from "@/lib/language/capabilities";
 import { formatOutputScript } from "@/lib/language/transliterate";
+import { serializePreferences } from "@/lib/services/preferences.service";
 import { authorizeTranscriptionSchema } from "@/lib/validation/schemas";
 
 describe("language capability registry and Deepgram parameter builder", () => {
@@ -268,5 +269,38 @@ describe("deterministic Indic native and romanized transliteration", () => {
     });
     expect(new URL(urAuto.uploadUrl).searchParams.get("language")).toBe("ur");
     expect(new URL(urAuto.uploadUrl).searchParams.getAll("language_hint")).toEqual([]);
+  });
+
+  it("serializes default preferences with multilingual disabled and English selected", () => {
+    const now = new Date("2026-12-16T00:00:00Z");
+    const serialized = serializePreferences({
+      id: "pref-1",
+      userId: "user-1",
+      recognitionMode: "fixed",
+      preferredLanguage: "en",
+      writingStyle: "native",
+      perLanguageWritingPreferences: {
+        ta: "native",
+        te: "native",
+        kn: "native",
+        ml: "native",
+        hi: "native",
+      },
+      preferredLanguageHints: ["en"],
+      settingsUpdatedAt: now,
+      transcriptionLanguageMode: "specific",
+      autoPunctuation: true,
+      autoCapitalization: true,
+      historyEnabled: true,
+      hapticFeedback: true,
+      floatingEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    expect(serialized.recognitionMode).toBe("fixed");
+    expect(serialized.preferredLanguage).toBe("en");
+    expect(serialized.transcriptionLanguageMode).toBe("specific");
+    expect(serialized.preferredLanguageHints).toEqual(["en"]);
   });
 });

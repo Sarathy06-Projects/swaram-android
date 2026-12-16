@@ -5,8 +5,8 @@ package com.svaram.app.language
  * so in-flight preference edits never alter an active transcription session.
  */
 data class SpeechConfigSnapshot(
-    val recognitionMode: String = "auto", // "auto" | "fixed"
-    val preferredLanguage: String? = null, // "en" | "ta" | "te" | "kn" | "ml" | "hi" | null
+    val recognitionMode: String = "fixed", // "auto" | "fixed"
+    val preferredLanguage: String? = "en", // "en" | "ta" | "te" | "kn" | "ml" | "hi" | null
     val writingStyle: String = "native", // "native" | "romanized"
     val perLanguageWritingPreferences: Map<String, String> = mapOf(
         "ta" to "native",

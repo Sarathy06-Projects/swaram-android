@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:svaram/core/errors/app_exception.dart';
+import 'package:svaram/core/constants/languages.dart';
 import 'package:svaram/core/network/api_client.dart';
 import 'package:svaram/core/permissions/permission_state.dart';
 import 'package:svaram/core/services/native_bridge.dart';
@@ -18,6 +19,7 @@ import 'package:svaram/features/history/history_screen.dart';
 import 'package:svaram/features/home/home_screen.dart';
 import 'package:svaram/features/notifications/notifications_controller.dart';
 import 'package:svaram/features/notifications/notifications_screen.dart';
+import 'package:svaram/features/onboarding/onboarding_screen.dart';
 import 'package:svaram/features/permissions/permissions_screen.dart';
 import 'package:svaram/features/recording/dictation_controller.dart';
 import 'package:svaram/features/settings/settings_screen.dart';
@@ -1331,6 +1333,28 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(themeModeProvider), ThemeMode.dark);
+    });
+  });
+
+  group('OnboardingScreen supported language pills', () {
+    testWidgets('renders all ${kSpeechLanguages.length} supported language pills cleanly on second slide',
+        (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(home: OnboardingScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Advance from slide 1 -> slide 2
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('103 supported languages'), findsOneWidget);
+      expect(find.byKey(const Key('onboarding_languages_scroll')), findsOneWidget);
+      for (final lang in kSpeechLanguages) {
+        expect(find.byKey(Key('onboarding_lang_pill_${lang.code}')), findsOneWidget);
+      }
     });
   });
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/constants/languages.dart';
 import '../../core/theme/svaram_theme.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -98,7 +99,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           illustration: _LanguagesIllustration(),
                           title: 'Your languages.\nOne voice.',
                           subtitle:
-                              'Speak naturally in English, Hindi, Tamil, Spanish, and more with automatic code-switching.',
+                              'Speak naturally in English, Indian scripts, and 100+ supported languages worldwide.',
                         ),
                         _OnboardingSlide(
                           illustration: _EverywhereIllustration(),
@@ -166,8 +167,8 @@ class _OnboardingSlide extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        illustration,
-        const SizedBox(height: 36),
+        Flexible(child: illustration),
+        const SizedBox(height: 28),
         Text(
           title,
           textAlign: TextAlign.center,
@@ -267,25 +268,101 @@ class _SpeakIllustration extends StatelessWidget {
 class _LanguagesIllustration extends StatelessWidget {
   const _LanguagesIllustration();
 
+  static final List<LanguageCapability> _orderedLanguages = () {
+    final ordered = <LanguageCapability>[];
+    final english = findSpeechLanguage('en');
+    if (english != null) ordered.add(english);
+    for (final lang in kRomanizedLanguages) {
+      if (lang.code != 'en') ordered.add(lang);
+    }
+    for (final lang in kSpeechLanguages) {
+      if (!ordered.any((existing) => existing.code == lang.code)) {
+        ordered.add(lang);
+      }
+    }
+    return ordered;
+  }();
+
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 10,
-      runSpacing: 10,
-      children: const [
-        _LangChip(label: 'English', bg: Color(0xFFFFFFFF), fg: Color(0xFF18181B)),
-        _LangChip(label: 'हिन्दी', bg: Color(0xFFFFEDE3), fg: Color(0xFFC2410C)),
-        _LangChip(label: 'தமிழ்', bg: Color(0xFFE3F3FF), fg: Color(0xFF0E5F97)),
-        _LangChip(label: 'Español', bg: Color(0xFFEAF2FF), fg: Color(0xFF1D4ED8)),
-        _LangChip(label: 'తెలుగు', bg: Color(0xFFECFDF5), fg: Color(0xFF047857)),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = isDark
+        ? const [
+            (bg: Color(0xFF1C212C), fg: Color(0xFFF3F6FB)),
+            (bg: Color(0xFF281D19), fg: Color(0xFFFDBA74)),
+            (bg: Color(0xFF122738), fg: Color(0xFF7DD3FC)),
+            (bg: Color(0xFF1A2234), fg: Color(0xFF93C5FD)),
+            (bg: Color(0xFF122922), fg: Color(0xFF6EE7B7)),
+          ]
+        : const [
+            (bg: Color(0xFFFFFFFF), fg: Color(0xFF18181B)),
+            (bg: Color(0xFFFFEDE3), fg: Color(0xFFC2410C)),
+            (bg: Color(0xFFE3F3FF), fg: Color(0xFF0E5F97)),
+            (bg: Color(0xFFEAF2FF), fg: Color(0xFF1D4ED8)),
+            (bg: Color(0xFFECFDF5), fg: Color(0xFF047857)),
+          ];
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Container(
+            constraints: const BoxConstraints(maxHeight: 270),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? SvaramTheme.darkSurface.withValues(alpha: 0.72)
+                  : Colors.white.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: isDark
+                    ? SvaramTheme.darkBorder
+                    : SvaramTheme.borderNeutral,
+              ),
+            ),
+            child: SingleChildScrollView(
+              key: const Key('onboarding_languages_scroll'),
+              physics: const BouncingScrollPhysics(),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (var i = 0; i < _orderedLanguages.length; i++)
+                    _LangChip(
+                      key: Key('onboarding_lang_pill_${_orderedLanguages[i].code}'),
+                      label: _orderedLanguages[i].nativeName,
+                      bg: palette[i % palette.length].bg,
+                      fg: palette[i % palette.length].fg,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          '${_orderedLanguages.length} supported languages',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: isDark
+                ? SvaramTheme.darkTextSecondary
+                : SvaramTheme.textSecondary,
+          ),
+        ),
       ],
     );
   }
 }
 
 class _LangChip extends StatelessWidget {
-  const _LangChip({required this.label, required this.bg, required this.fg});
+  const _LangChip({
+    super.key,
+    required this.label,
+    required this.bg,
+    required this.fg,
+  });
 
   final String label;
   final Color bg;
@@ -294,18 +371,18 @@ class _LangChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: fg.withValues(alpha: 0.14)),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: fg.withValues(alpha: 0.22)),
       ),
       child: Text(
         label,
         style: TextStyle(
           color: fg,
           fontWeight: FontWeight.w600,
-          fontSize: 14,
+          fontSize: 13,
         ),
       ),
     );

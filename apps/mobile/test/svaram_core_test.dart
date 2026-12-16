@@ -887,14 +887,14 @@ void main() {
       expect(find.text('Voice accuracy'), findsNothing);
       expect(find.text('Complete device permissions setup'), findsNothing);
 
-      // Default themeMode is dark; toggling switches to light and back to dark
+      // Default themeMode is system; toggling switches light platform -> dark -> light
+      expect(capturedContainer.read(themeModeProvider), ThemeMode.system);
+      await tester.tap(find.byKey(const Key('home_theme_toggle_button')));
+      await tester.pumpAndSettle();
       expect(capturedContainer.read(themeModeProvider), ThemeMode.dark);
       await tester.tap(find.byKey(const Key('home_theme_toggle_button')));
       await tester.pumpAndSettle();
       expect(capturedContainer.read(themeModeProvider), ThemeMode.light);
-      await tester.tap(find.byKey(const Key('home_theme_toggle_button')));
-      await tester.pumpAndSettle();
-      expect(capturedContainer.read(themeModeProvider), ThemeMode.dark);
     });
 
     testWidgets('Home Start speaking requests mic permission on the spot when denied',
@@ -1287,6 +1287,50 @@ void main() {
       pendingHistory.complete(const []);
       await tester.pumpAndSettle();
       expect(find.text('No transcriptions yet.'), findsOneWidget);
+    });
+  });
+
+  group('ThemeMode system default & user selection', () {
+    testWidgets('defaults to ThemeMode.system in Settings and persists user updates',
+        (tester) async {
+      final bridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final storage = _InMemorySessionStorage();
+      final api = _FakeApiClient(storage);
+      late ProviderContainer container;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(bridge),
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(api),
+            transcriptHistoryProvider.overrideWith((_) async => const []),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              container = ProviderScope.containerOf(context);
+              return MaterialApp(
+                theme: SvaramTheme.light(),
+                darkTheme: SvaramTheme.dark(),
+                themeMode: ref.watch(themeModeProvider),
+                home: const SettingsScreen(),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(container.read(themeModeProvider), ThemeMode.system);
+      await tester.scrollUntilVisible(find.text('Theme'), 200);
+      expect(find.text('System'), findsOneWidget);
+
+      await tester.tap(find.text('System'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dark').last);
+      await tester.pumpAndSettle();
+
+      expect(container.read(themeModeProvider), ThemeMode.dark);
     });
   });
 }

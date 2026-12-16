@@ -9,13 +9,53 @@ void main() {
   runApp(const ProviderScope(child: SvaramApp()));
 }
 
-class SvaramApp extends ConsumerWidget {
+class SvaramApp extends ConsumerStatefulWidget {
   const SvaramApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SvaramApp> createState() => _SvaramAppState();
+}
+
+class _SvaramAppState extends ConsumerState<SvaramApp> {
+  static const String _themeStorageKey = 'theme_mode_v1';
+  bool _hydrated = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_loadSavedTheme);
+  }
+
+  Future<void> _loadSavedTheme() async {
+    try {
+      final saved =
+          await ref.read(sessionStorageProvider).readValue(_themeStorageKey);
+      if (!mounted) return;
+      final parsed = switch (saved) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        'system' => ThemeMode.system,
+        _ => null,
+      };
+      if (parsed != null && ref.read(themeModeProvider) == ThemeMode.system) {
+        ref.read(themeModeProvider.notifier).state = parsed;
+      }
+    } catch (_) {
+      // Fall back to system default cleanly.
+    } finally {
+      _hydrated = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
+
+    ref.listen<ThemeMode>(themeModeProvider, (_, next) {
+      if (!_hydrated) return;
+      ref.read(sessionStorageProvider).saveValue(_themeStorageKey, next.name);
+    });
 
     return MaterialApp.router(
       title: 'Swaram',

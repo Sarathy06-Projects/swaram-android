@@ -32,4 +32,4 @@ final googleSignInProvider = Provider<GoogleSignIn>((ref) {
   );
 });
 
-final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.dark);
+final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.system);

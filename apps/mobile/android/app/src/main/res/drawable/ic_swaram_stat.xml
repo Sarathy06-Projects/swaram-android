@@ -1,0 +1,62 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1080"
+    android:viewportHeight="1080">
+    <!-- Monochrome status-bar notification icon derived cleanly from Logo Swaram.svg -->
+    <path
+        android:pathData="M477.5,258.75V331.906"
+        android:strokeWidth="56"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M540,696.25V821.25"
+        android:strokeWidth="56"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M602.5,321.25V331.906"
+        android:strokeWidth="56"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M727.5,321.25V727.5"
+        android:strokeWidth="56"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M227.5,477.5V571.25"
+        android:strokeWidth="56"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M852.5,477.5V571.25"
+        android:strokeWidth="56"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M352.5,352.5V696.25"
+        android:strokeWidth="56"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M446.25,821.25H633.75"
+        android:strokeWidth="56"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M602.5,508.75C602.5,474.232 574.518,446.25 540,446.25C505.482,446.25 477.5,474.232 477.5,508.75V633.75C477.5,668.268 505.482,696.25 540,696.25C574.518,696.25 602.5,668.268 602.5,633.75V508.75Z"
+        android:strokeWidth="56"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -37,6 +37,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.svaram.app.MainActivity
+import com.svaram.app.R
 import com.svaram.app.accessibility.InsertionOutcome
 import com.svaram.app.accessibility.SvaramAccessibilityService
 import com.svaram.app.bridge.NativeSessionStore
@@ -420,7 +421,7 @@ class SvaramOverlayService : Service() {
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#0E5F97"))
+                setColor(Color.parseColor("#1C1919"))
                 setStroke(dp(2), Color.parseColor("#CCFFFFFF"))
             }
             elevation = dp(8).toFloat()
@@ -429,9 +430,8 @@ class SvaramOverlayService : Service() {
         }
 
         val icon = ImageView(this).apply {
-            setImageResource(android.R.drawable.ic_btn_speak_now)
-            setColorFilter(Color.WHITE)
-            val pad = dp(11)
+            setImageResource(R.drawable.ic_swaram_logo)
+            val pad = dp(8)
             setPadding(pad, pad, pad, pad)
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
         }

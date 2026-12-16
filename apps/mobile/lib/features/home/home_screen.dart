@@ -31,6 +31,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       const AssetImage('assets/images/home_sky_dark_card.png'),
       context,
     );
+    precacheImage(const AssetImage('assets/images/swaram_logo.png'), context);
   }
 
   @override
@@ -181,17 +182,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ),
                           child: Row(
                             children: [
-                              Text(
-                                'Swaram.',
-                                style: TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.6,
-                                  height: 32 / 24,
-                                  color: isDark
-                                      ? SvaramTheme.darkTextPrimary
-                                      : Colors.black,
-                                ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ClipOval(
+                                    child: Image.asset(
+                                      'assets/images/swaram_logo.png',
+                                      width: 28,
+                                      height: 28,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Text(
+                                    'Swaram.',
+                                    style: TextStyle(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.6,
+                                      height: 32 / 24,
+                                      color: isDark
+                                          ? SvaramTheme.darkTextPrimary
+                                          : Colors.black,
+                                    ),
+                                  ),
+                                ],
                               ),
                               const Spacer(),
                               InkWell(
@@ -481,13 +496,14 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                           key: const Key('home_mic_circle_button'),
                           onTap: onRecordTap,
                           child: Container(
-                            width: 56,
-                            height: 56,
+                            width: 58,
+                            height: 58,
                             decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF060709)
-                                  : SvaramTheme.primaryBlueDark,
                               shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: isDark ? 0.25 : 0.4),
+                                width: 1.5,
+                              ),
                               boxShadow: [
                                 BoxShadow(
                                   color: (isDark
@@ -499,12 +515,11 @@ class _HeroSkyRecordingCard extends StatelessWidget {
                                 ),
                               ],
                             ),
-                            child: Icon(
-                              isDark
-                                  ? Icons.mic_none_rounded
-                                  : Icons.mic_rounded,
-                              size: 26,
-                              color: Colors.white,
+                            child: ClipOval(
+                              child: Image.asset(
+                                'assets/images/swaram_logo.png',
+                                fit: BoxFit.cover,
+                              ),
                             ),
                           ),
                         ),

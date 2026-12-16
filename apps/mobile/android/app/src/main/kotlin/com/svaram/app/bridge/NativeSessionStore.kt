@@ -110,7 +110,7 @@ object NativeSessionStore {
             editor.putBoolean(KEY_AUTO_CAPITALIZATION, autoCapitalization)
         }
         if (maxRecordingSeconds != null && maxRecordingSeconds > 0) {
-            editor.putInt(KEY_MAX_RECORDING_SEC, maxRecordingSeconds.coerceIn(10, 10_800))
+            editor.putInt(KEY_MAX_RECORDING_SEC, maxRecordingSeconds.coerceIn(1, 10_800))
         }
         if (saveHistory != null) {
             editor.putBoolean(KEY_SAVE_HISTORY, saveHistory)
@@ -290,6 +290,7 @@ object NativeSessionStore {
             perLanguageWritingPreferences = perLang,
             preferredLanguageHints = hints,
             autoCapitalization = p.getBoolean(KEY_AUTO_CAPITALIZATION, true),
+            autoPunctuation = isAutoPunctuation(context),
             codeSwitchEnglish = p.getBoolean(KEY_CODE_SWITCH_ENGLISH, true),
             indianEnglishAccent = p.getBoolean(KEY_INDIAN_ENGLISH_ACCENT, false),
             customKeyterms = keyterms,
@@ -357,7 +358,7 @@ object NativeSessionStore {
         prefs(context).getBoolean(KEY_AUTO_PUNCTUATION, true)
 
     fun getMaxRecordingSeconds(context: Context): Int =
-        prefs(context).getInt(KEY_MAX_RECORDING_SEC, 120).coerceIn(10, 10_800)
+        prefs(context).getInt(KEY_MAX_RECORDING_SEC, 120).coerceIn(1, 10_800)
 
     fun isHapticFeedbackEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_HAPTIC_FEEDBACK, true)

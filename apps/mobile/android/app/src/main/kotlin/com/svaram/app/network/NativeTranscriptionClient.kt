@@ -2,6 +2,7 @@ package com.svaram.app.network
 
 import android.content.Context
 import com.svaram.app.bridge.NativeSessionStore
+import com.svaram.app.language.MixedSpeech
 import com.svaram.app.language.OutputScriptFormatter
 import com.svaram.app.language.SpeechConfigSnapshot
 import org.json.JSONArray
@@ -9,16 +10,13 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.Future
-import java.util.concurrent.TimeUnit
 
-data class NativeAuthGrant(
+private class NativeAuthGrant(
     val ok: Boolean,
     val baseUrl: String = "",
     val sessionToken: String = "",
     val jobId: String = "",
     val uploadUrl: String = "",
-    val fallbackUploadUrl: String = "",
     val allowedLanguages: List<String> = emptyList(),
     val accessToken: String = "",
     val errorCode: String? = null,
@@ -38,14 +36,16 @@ data class NativeTranscriptionOutcome(
 /**
  * Executes Swaram's backend-authorized Deepgram Nova-3 prerecorded pipeline directly
  * from native Android services (floating bubble):
- * - Supports pre-authorizing while recording is active so post-stop latency approaches 0ms
- *   for backend authorization and warms TLS sockets.
+ * - Requests a short-lived grant only when the audio is ready for upload.
  * - Invokes [onTranscriptReady] immediately after Deepgram returns & transliteration formats,
  *   while final billing/history persistence runs right behind it before service exit.
  */
 object NativeTranscriptionClient {
 
-    fun preAuthorize(
+    internal fun isDeepgramUploadUrl(url: String): Boolean =
+        url.substringBefore('?') == "https://api.deepgram.com/v1/listen" && '#' !in url
+
+    private fun authorize(
         context: Context,
         sessionConfig: SpeechConfigSnapshot,
         estimatedSec: Int = 120,
@@ -60,19 +60,16 @@ object NativeTranscriptionClient {
             )
         }
 
+        val selected = sessionConfig.recognitionLanguages
+        val fixed = sessionConfig.requestLanguage
         val authPayload = JSONObject().apply {
-            put("recognitionMode", sessionConfig.recognitionMode)
-            if (sessionConfig.preferredLanguage != null) {
-                put("preferredLanguage", sessionConfig.preferredLanguage)
-                put("language", sessionConfig.preferredLanguage)
-            } else {
-                put("language", "multi")
-            }
-            if (sessionConfig.preferredLanguageHints.isNotEmpty()) {
-                put("preferredLanguageHints", JSONArray(sessionConfig.preferredLanguageHints))
-            }
+            put("recognitionMode", if (fixed == null) "auto" else "fixed")
+            if (fixed != null) put("preferredLanguage", fixed)
+            put("language", fixed ?: "multi")
+            put("preferredLanguageHints", JSONArray(selected))
             put("writingStyle", sessionConfig.writingStyle)
-            put("codeSwitchEnglish", sessionConfig.codeSwitchEnglish)
+            put("autoPunctuation", sessionConfig.autoPunctuation)
+            put("codeSwitchEnglish", sessionConfig.mixEnglish)
             put("indianEnglishAccent", sessionConfig.indianEnglishAccent)
             if (sessionConfig.customKeyterms.isNotEmpty()) {
                 put("customKeyterms", JSONArray(sessionConfig.customKeyterms))
@@ -98,16 +95,6 @@ object NativeTranscriptionClient {
 
         val jobId = authRes.json?.optString("jobId").orEmpty()
         val uploadUrl = authRes.json?.optString("uploadUrl").orEmpty()
-        val fallbackUploadUrl = authRes.json?.optString("fallbackUploadUrl").orEmpty()
-            .let { if (it == "null") "" else it }
-        val allowedArr = authRes.json?.optJSONArray("allowedLanguages")
-        val allowedList = mutableListOf<String>()
-        if (allowedArr != null) {
-            for (i in 0 until allowedArr.length()) {
-                val c = allowedArr.optString(i).trim()
-                if (c.isNotEmpty()) allowedList.add(c)
-            }
-        }
         val dgAccessToken = authRes.json?.optString("accessToken").orEmpty()
         if (jobId.isEmpty() || uploadUrl.isEmpty() || dgAccessToken.isEmpty()) {
             return NativeAuthGrant(
@@ -125,15 +112,9 @@ object NativeTranscriptionClient {
             sessionToken = sessionToken,
             jobId = jobId,
             uploadUrl = uploadUrl,
-            fallbackUploadUrl = fallbackUploadUrl,
-            allowedLanguages = allowedList,
+            allowedLanguages = selected,
             accessToken = dgAccessToken,
         )
-    }
-
-    fun abandonAuthorizedJob(grant: NativeAuthGrant?, reasonCode: String = "CANCELLED") {
-        if (grant == null || !grant.ok || grant.jobId.isEmpty()) return
-        reportFailure(grant.baseUrl, grant.sessionToken, grant.jobId, reasonCode)
     }
 
     fun transcribeWavFile(
@@ -141,7 +122,6 @@ object NativeTranscriptionClient {
         filePath: String,
         durationMs: Long,
         sessionConfig: SpeechConfigSnapshot = NativeSessionStore.getSpeechPreferencesSnapshot(context),
-        preAuthFuture: Future<NativeAuthGrant>? = null,
         onTranscriptReady: ((transcriptText: String, detectedLanguage: String?, detectedLanguages: List<String>) -> Unit)? = null,
     ): NativeTranscriptionOutcome {
         val file = File(filePath)
@@ -156,12 +136,7 @@ object NativeTranscriptionClient {
 
             val estimatedSec = ((durationMs + 999L) / 1000L).toInt().coerceIn(1, 10_800)
 
-            // 1. Reuse in-flight pre-authorization when available (typically 0ms wait after Stop)
-            var grant = try {
-                preAuthFuture?.get(22_000, TimeUnit.MILLISECONDS)
-            } catch (_: Exception) {
-                null
-            } ?: preAuthorize(context, sessionConfig, estimatedSec)
+            val grant = authorize(context, sessionConfig, estimatedSec)
 
             if (!grant.ok) {
                 return NativeTranscriptionOutcome(
@@ -172,32 +147,14 @@ object NativeTranscriptionClient {
             }
 
             // 2. Read & upload WAV directly to Deepgram /v1/listen
-            val wavBytes = file.readBytes()
-            file.delete()
 
-            var dgRes = postBinaryWithRetry(
+            val dgRes = uploadWav(
                 url = grant.uploadUrl,
                 bearerToken = grant.accessToken,
                 contentType = "audio/wav",
-                bytes = wavBytes,
+                file = file,
                 timeoutMs = 120_000,
             )
-
-            // If a long continuous recording outlived the pre-authorized short-lived JWT, refresh once automatically.
-            if (!dgRes.ok && dgRes.errorCode == "HTTP_401") {
-                abandonAuthorizedJob(grant, "TOKEN_EXPIRED_RETRY")
-                val refreshed = preAuthorize(context, sessionConfig, estimatedSec)
-                if (refreshed.ok) {
-                    grant = refreshed
-                    dgRes = postBinaryWithRetry(
-                        url = grant.uploadUrl,
-                        bearerToken = grant.accessToken,
-                        contentType = "audio/wav",
-                        bytes = wavBytes,
-                        timeoutMs = 120_000,
-                    )
-                }
-            }
 
             if (!dgRes.ok || dgRes.json == null) {
                 reportFailure(
@@ -214,75 +171,47 @@ object NativeTranscriptionClient {
             }
 
             val metadata = dgRes.json.optJSONObject("metadata")
-            var requestId = metadata?.optString("request_id").orEmpty().ifEmpty { null }
-            var dgDuration = metadata?.optDouble("duration", estimatedSec.toDouble()) ?: estimatedSec.toDouble()
+            val requestId = metadata?.optString("request_id").orEmpty().ifEmpty { null }
+            val dgDuration = metadata?.optDouble("duration", estimatedSec.toDouble()) ?: estimatedSec.toDouble()
 
             val channels = dgRes.json.optJSONObject("results")?.optJSONArray("channels")
             val firstChannel = if (channels != null && channels.length() > 0) channels.optJSONObject(0) else null
             val alternatives = firstChannel?.optJSONArray("alternatives")
             val firstAlt = if (alternatives != null && alternatives.length() > 0) alternatives.optJSONObject(0) else null
 
-            var rawTranscript = firstAlt?.optString("transcript").orEmpty().trim()
+            val rawTranscript = firstAlt?.optString("transcript").orEmpty().trim()
             var detectedLanguages = extractLanguages(firstChannel, firstAlt)
-            var detectedLang = detectedLanguages.firstOrNull()
-                ?: sessionConfig.preferredLanguage
-            var confidence = if (firstAlt != null && firstAlt.has("confidence")) {
+            val detectedLang = detectedLanguages.firstOrNull()
+                ?: sessionConfig.requestLanguage ?: grant.allowedLanguages.singleOrNull()
+            val confidence = if (firstAlt != null && firstAlt.has("confidence")) {
                 firstAlt.optDouble("confidence")
             } else {
                 null
             }
 
-            // If fixed bilingual mode (`language + en`) drifted into another language (e.g. Telugu for Tamil),
-            // retry transparently against the strict monolingual `fallbackUploadUrl`.
-            if (grant.fallbackUploadUrl.isNotBlank() &&
-                grant.allowedLanguages.isNotEmpty() &&
-                OutputScriptFormatter.hasDisallowedLanguageOrScript(
-                    rawTranscript,
-                    detectedLanguages,
-                    grant.allowedLanguages,
+            if (detectedLanguages.isEmpty() && detectedLang != null) {
+                detectedLanguages = listOf(detectedLang)
+            }
+            val empty = rawTranscript.isBlank()
+            if (empty || OutputScriptFormatter.hasDisallowedLanguageOrScript(
+                    rawTranscript, detectedLanguages, grant.allowedLanguages,
                 )
             ) {
-                val strictRes = postBinaryWithRetry(
-                    url = grant.fallbackUploadUrl,
-                    bearerToken = grant.accessToken,
-                    contentType = "audio/wav",
-                    bytes = wavBytes,
-                    timeoutMs = 120_000,
+                val code = if (empty) "NO_SPEECH" else "LANGUAGE_MISMATCH"
+                reportFailure(grant.baseUrl, grant.sessionToken, grant.jobId, code)
+                return NativeTranscriptionOutcome(
+                    ok = false,
+                    errorCode = code,
+                    errorMessage = if (empty) "No speech recognized. Please try again."
+                        else "Speech did not match your selected languages. Try a single language.",
                 )
-                if (strictRes.ok && strictRes.json != null) {
-                    val sMeta = strictRes.json.optJSONObject("metadata")
-                    val sReqId = sMeta?.optString("request_id").orEmpty().ifEmpty { null }
-                    val sDur = sMeta?.optDouble("duration", dgDuration) ?: dgDuration
-                    val sChannels = strictRes.json.optJSONObject("results")?.optJSONArray("channels")
-                    val sFirstCh = if (sChannels != null && sChannels.length() > 0) sChannels.optJSONObject(0) else null
-                    val sAlts = sFirstCh?.optJSONArray("alternatives")
-                    val sFirstAlt = if (sAlts != null && sAlts.length() > 0) sAlts.optJSONObject(0) else null
-
-                    val strictTranscript = sFirstAlt?.optString("transcript").orEmpty().trim()
-                    val strictLangs = extractLanguages(sFirstCh, sFirstAlt)
-                    val primaryNonEn = grant.allowedLanguages.firstOrNull { !it.equals("en", ignoreCase = true) }
-
-                    requestId = sReqId ?: requestId
-                    dgDuration = sDur
-                    rawTranscript = strictTranscript
-                    detectedLang = strictLangs.firstOrNull() ?: primaryNonEn ?: sessionConfig.preferredLanguage
-                    detectedLanguages = if (strictLangs.isNotEmpty()) {
-                        strictLangs
-                    } else if (detectedLang != null) {
-                        listOf(detectedLang)
-                    } else {
-                        emptyList()
-                    }
-                    confidence = if (sFirstAlt != null && sFirstAlt.has("confidence")) {
-                        sFirstAlt.optDouble("confidence")
-                    } else {
-                        confidence
-                    }
-                }
             }
 
             // 3. Apply deterministic Output Script formatting (Native / Romanized)
-            val formattedTranscript = OutputScriptFormatter.format(rawTranscript, sessionConfig)
+            val (formattedTranscript, recognized) = MixedSpeech.prepare(
+                rawTranscript, sessionConfig, detectedLanguages,
+            )
+            detectedLanguages = recognized
 
             // Deliver text to UI/input field immediately before backend ledger round-trip
             onTranscriptReady?.invoke(formattedTranscript, detectedLang, detectedLanguages)
@@ -328,7 +257,7 @@ object NativeTranscriptionClient {
             return NativeTranscriptionOutcome(
                 ok = false,
                 errorCode = "NATIVE_TRANSCRIBE_ERROR",
-                errorMessage = e.message ?: "Unable to complete transcription.",
+                errorMessage = "Unable to complete transcription.",
             )
         } finally {
             if (file.exists()) {
@@ -397,56 +326,49 @@ object NativeTranscriptionClient {
         timeoutMs: Int,
     ): HttpJsonResult {
         val bytes = body.toString().toByteArray(Charsets.UTF_8)
-        return postBinary(url, bearerToken, "application/json", bytes, timeoutMs)
+        return postBinary(url, bearerToken, "application/json", bytes.size.toLong(), timeoutMs) { it.write(bytes) }
     }
 
-    private fun postBinaryWithRetry(
+    private fun uploadWav(
         url: String,
         bearerToken: String,
         contentType: String,
-        bytes: ByteArray,
+        file: File,
         timeoutMs: Int,
     ): HttpJsonResult {
-        var lastResult = postBinary(url, bearerToken, contentType, bytes, timeoutMs)
-        if (lastResult.ok) return lastResult
-        val code = lastResult.errorCode.orEmpty()
-        val retryable = code == "NETWORK_ERROR" ||
-            code == "HTTP_502" ||
-            code == "HTTP_503" ||
-            code == "HTTP_504"
-        if (retryable) {
-            try {
-                Thread.sleep(250L)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return lastResult
-            }
-            lastResult = postBinary(url, bearerToken, contentType, bytes, timeoutMs)
+        if (!isDeepgramUploadUrl(url) || bearerToken.isBlank()) {
+            return HttpJsonResult(false, errorCode = "INVALID_UPLOAD_GRANT",
+                errorMessage = "Invalid transcription authorization.")
         }
-        return lastResult
+        return postBinary(url, bearerToken, contentType, file.length(), timeoutMs) { out ->
+            file.inputStream().use { it.copyTo(out, 65536) }
+        }
     }
 
     private fun postBinary(
         url: String,
         bearerToken: String,
         contentType: String,
-        bytes: ByteArray,
+        length: Long,
         timeoutMs: Int,
+        writeBody: (java.io.OutputStream) -> Unit,
     ): HttpJsonResult {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                useCaches = false
                 requestMethod = "POST"
                 connectTimeout = 15_000
                 readTimeout = timeoutMs
                 doOutput = true
-                setFixedLengthStreamingMode(bytes.size)
+                setFixedLengthStreamingMode(length)
                 setRequestProperty("Authorization", "Bearer $bearerToken")
                 setRequestProperty("Content-Type", contentType)
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Connection", "keep-alive")
             }
-            conn.outputStream.use { it.write(bytes) }
+            conn.outputStream.use(writeBody)
 
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
@@ -464,9 +386,12 @@ object NativeTranscriptionClient {
 
             if (status in 200..299) {
                 HttpJsonResult(ok = true, json = parsed)
+            } else if (contentType == "audio/wav") {
+                HttpJsonResult(false, errorCode = "HTTP_$status",
+                    errorMessage = "Transcription upload failed. Please try again.")
             } else {
                 val apiErr = parsed?.optJSONObject("error")
-                val errCode = apiErr?.optString("code")?.ifEmpty { null }
+                val errCode = if (status == 401) "HTTP_401" else apiErr?.optString("code")?.ifEmpty { null }
                     ?: parsed?.optString("err_code")?.ifEmpty { null }
                     ?: "HTTP_$status"
                 val errMsg = apiErr?.optString("message")?.ifEmpty { null }
@@ -479,7 +404,7 @@ object NativeTranscriptionClient {
             HttpJsonResult(
                 ok = false,
                 errorCode = "NETWORK_ERROR",
-                errorMessage = "Network error reaching server: ${e.message ?: "connection failed"}",
+                errorMessage = "Unable to reach the server.",
             )
         }
     }

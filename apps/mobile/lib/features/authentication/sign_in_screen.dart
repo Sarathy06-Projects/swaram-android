@@ -29,7 +29,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       await ref.read(permissionControllerProvider.notifier).refresh();
       if (!mounted) return;
       final perms = ref.read(permissionControllerProvider).snapshot;
-      context.go(perms.allCompleted ? '/home' : '/permissions');
+      context.go(perms.isReadyForDictation ? '/home' : '/permissions');
     } finally {
       if (mounted) {
         setState(() => _preparingWorkspace = false);

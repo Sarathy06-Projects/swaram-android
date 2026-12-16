@@ -83,17 +83,17 @@ export async function authorizeTranscriptionJob(
     codeSwitchEnglish?: boolean;
     indianEnglishAccent?: boolean;
     customKeyterms?: string[];
+    autoPunctuation?: boolean;
     estimatedDurationSeconds?: number;
   },
 ) {
-  const [{ period, entitlement }, prefRows, grant] = await Promise.all([
+  const [{ period, entitlement }, prefRows] = await Promise.all([
     getOrCreateCurrentUsagePeriod(db, userId),
     db
       .select()
       .from(userPreferences)
       .where(eq(userPreferences.userId, userId))
       .limit(1),
-    grantDeepgramTemporaryToken(1800),
   ]);
   const remainingSeconds = Math.max(0, period.allocatedSeconds - period.consumedSeconds);
 
@@ -139,7 +139,7 @@ export async function authorizeTranscriptionJob(
     input.preferredLanguageHints ??
     prefs?.preferredLanguageHints ??
     [...DEFAULT_LANGUAGE_HINTS];
-  const autoPunctuation = prefs?.autoPunctuation ?? true;
+  const autoPunctuation = input.autoPunctuation ?? prefs?.autoPunctuation ?? true;
 
   const uploadConfig = buildDeepgramUploadConfig({
     recognitionMode,
@@ -151,6 +151,8 @@ export async function authorizeTranscriptionJob(
     customKeyterms: input.customKeyterms,
   });
 
+  // Issue a short-lived token only after checking quota and validating the configuration.
+  const grant = await grantDeepgramTemporaryToken();
   const [job] = await db
     .insert(transcriptionJobs)
     .values({
@@ -214,6 +216,7 @@ export async function completeTranscriptionJob(
       .select()
       .from(transcriptionJobs)
       .where(eq(transcriptionJobs.id, input.jobId))
+      .for("update")
       .limit(1);
 
     if (!job) {

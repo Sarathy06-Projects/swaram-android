@@ -11,9 +11,25 @@ import kotlin.math.sqrt
 class AudioDspProcessorTest {
 
     @Test
+    fun tinyBuffersAndIrregularReadsPreserveTiming() {
+        for (n in 0..3) {
+            AudioDspProcessor.enhancePcm16MonoInPlace(ShortArray(n), n, 16000)
+        }
+        val input = DoubleArray(4801) { 9000 * sin(2.0 * PI * 6000 * it / 48000) }
+        val whole = AudioDspProcessor.Streaming48To16Decimator().process(input, input.size)
+        val filter = AudioDspProcessor.Streaming48To16Decimator()
+        val pieces = input.toList().chunked(107).flatMap {
+            filter.process(it.toDoubleArray(), it.size).toList()
+        }
+        assertEquals(whole.toList(), pieces)
+        assertEquals(1601, whole.size)
+        assertTrue(whole.drop(40).maxOf { abs(it.toInt()) } > 8700)
+    }
+
+    @Test
     fun blackmanKernelHasUnityGainAndSymmetry() {
         val k = AudioDspProcessor.blackman48To16Kernel
-        assertEquals(25, k.size)
+        assertEquals(2 * AudioDspProcessor.FIR_DELAY + 1, k.size)
         val sum = k.sum()
         assertEquals(1.0, sum, 1e-6)
         for (i in 0 until k.size / 2) {
@@ -47,10 +63,10 @@ class AudioDspProcessorTest {
         // 10000 amplitude sine wave -> theoretical RMS ~ 7071
         assertTrue("Expected passband RMS > 6800, got $passRms", passRms > 6800.0)
 
-        // Now test out-of-band 14 kHz tone attenuation (alias energy above 8 kHz Nyquist)
+        // Now test out-of-band 8.5 kHz tone attenuation (alias energy above 8 kHz Nyquist)
         val aliasDecimator = AudioDspProcessor.Streaming48To16Decimator()
         val stopband = DoubleArray(totalSamples48k) { n ->
-            10_000.0 * sin(2.0 * PI * 14_000.0 * n / 48_000.0)
+            10_000.0 * sin(2.0 * PI * 8_500.0 * n / 48_000.0)
         }
         val outStop = aliasDecimator.process(stopband, stopband.size).drop(20)
         val stopRms = sqrt(outStop.map { it.toDouble() * it.toDouble() }.average())

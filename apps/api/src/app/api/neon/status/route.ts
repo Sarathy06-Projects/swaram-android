@@ -57,6 +57,5 @@ export async function GET() {
     aiGateway,
     realtime: { configured: realtimeConfigured },
     functions: { helloUrl: functionUrl },
-    deepgram: { configured: Boolean(process.env.DEEPGRAM_API_KEY) },
   });
 }

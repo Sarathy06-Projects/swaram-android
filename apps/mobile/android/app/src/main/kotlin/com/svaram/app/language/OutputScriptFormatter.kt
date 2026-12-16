@@ -17,10 +17,31 @@ data class SpeechConfigSnapshot(
     ),
     val preferredLanguageHints: List<String> = listOf("en"),
     val autoCapitalization: Boolean = true,
+    val autoPunctuation: Boolean = true,
     val codeSwitchEnglish: Boolean = true,
     val indianEnglishAccent: Boolean = false,
     val customKeyterms: List<String> = emptyList(),
-)
+) {
+    val recognitionLanguages: List<String>
+        get() {
+            val selected = if (recognitionMode == "auto") preferredLanguageHints.distinct()
+                else listOfNotNull(preferredLanguage)
+            return if (selected.isNotEmpty() && codeSwitchEnglish && "en" !in selected)
+                selected + "en" else selected
+        }
+
+    val requestLanguage: String?
+        get() {
+            if (recognitionMode == "fixed") return preferredLanguage
+            val languages = recognitionLanguages
+            val local = languages.singleOrNull { it != "en" }
+            if (local != null && "en" in languages) return local
+            return languages.singleOrNull()?.takeUnless { it == "te" || it == "kn" }
+        }
+
+    val mixEnglish: Boolean
+        get() = "en" in recognitionLanguages && recognitionLanguages.any { it != "en" }
+}
 
 /**
  * Deterministic Indic script transliteration and transcript normalization pipeline.
@@ -236,6 +257,9 @@ object OutputScriptFormatter {
         tables.firstOrNull { cp in it.start..it.end }
 
     private fun shouldTransliterate(table: ScriptTable, config: SpeechConfigSnapshot): Boolean {
+        if (table.code == "hi" && config.requestLanguage?.let { it != "hi" && it != "en" } == true) {
+            return false
+        }
         val perLang = config.perLanguageWritingPreferences[table.code]
         if (perLang != null) {
             return perLang == "romanized"

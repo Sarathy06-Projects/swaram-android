@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import '../config/app_config.dart';
 import '../constants/languages.dart';
@@ -12,6 +11,7 @@ class DeepgramTranscriptionResponse {
     required this.durationSeconds,
     this.detectedLanguage,
     this.detectedLanguages = const [],
+    this.englishWords = const {},
     this.confidence,
   });
 
@@ -20,6 +20,7 @@ class DeepgramTranscriptionResponse {
   final double durationSeconds;
   final String? detectedLanguage;
   final List<String> detectedLanguages;
+  final Set<String> englishWords;
   final double? confidence;
 }
 
@@ -38,15 +39,12 @@ class DeepgramUploadService {
 
   /// Uploads a recorded WAV file directly to Deepgram /v1/listen using the
   /// short-lived Bearer JWT issued by POST /api/transcription/authorize.
-  /// When fixed bilingual mode (`language + en`) drifts to another language
-  /// (e.g., Telugu instead of Tamil), transparently retries against
-  /// [fallbackUploadUrl] (`language=<code>`).
+  /// One recording gets one upload. Never resend it after an error or mismatch.
   /// Deletes the temporary local audio file in a finally block.
   Future<DeepgramTranscriptionResponse> uploadAndTranscribe({
     required String uploadUrl,
     required String accessToken,
     required String filePath,
-    String? fallbackUploadUrl,
     List<String> allowedLanguages = const [],
   }) async {
     final file = File(filePath);
@@ -58,50 +56,39 @@ class DeepgramUploadService {
     }
 
     try {
-      final Uint8List bytes = await file.readAsBytes();
-      if (bytes.lengthInBytes <= 44) {
+      if (await file.length() <= 44) {
         throw const AppException(
           code: 'RECORDING_TOO_SHORT',
           message: 'Recording was empty or too short. Speak clearly before stopping.',
         );
       }
 
-      final primary = await _postAndParse(uploadUrl, accessToken, bytes);
-      if (fallbackUploadUrl != null &&
-          fallbackUploadUrl.isNotEmpty &&
-          allowedLanguages.isNotEmpty &&
-          responseHasDisallowedLanguage(
-            transcript: primary.transcript,
-            detectedLanguages: primary.detectedLanguages,
+      final result = await _postAndParse(uploadUrl, accessToken, file);
+      bool mismatched() => responseHasDisallowedLanguage(
+            transcript: result.transcript,
+            detectedLanguages: result.detectedLanguages,
             allowedLanguages: allowedLanguages,
-          )) {
-        try {
-          final strict = await _postAndParse(fallbackUploadUrl, accessToken, bytes);
-          final primaryNonEn = allowedLanguages
-              .map((c) => findSpeechLanguage(c)?.code ?? c)
-              .where((c) => c != 'en')
-              .toList(growable: false);
-          final resolvedLang = strict.detectedLanguage ??
-              (primaryNonEn.isNotEmpty ? primaryNonEn.first : null);
-          return DeepgramTranscriptionResponse(
-            requestId: strict.requestId.isNotEmpty ? strict.requestId : primary.requestId,
-            transcript: strict.transcript,
-            durationSeconds:
-                strict.durationSeconds > 0 ? strict.durationSeconds : primary.durationSeconds,
-            detectedLanguage: resolvedLang,
-            detectedLanguages: strict.detectedLanguages.isNotEmpty
-                ? strict.detectedLanguages
-                : [if (resolvedLang != null) resolvedLang],
-            confidence: strict.confidence ?? primary.confidence,
           );
-        } catch (_) {
-          // Retain primary response cleanly if strict fallback request fails transiently
-        }
-      }
 
-      return primary;
+      if (result.transcript.isEmpty) {
+        throw const AppException(
+          code: 'NO_SPEECH',
+          message: 'No speech recognized. Move closer to the microphone and try again.',
+        );
+      }
+      if (mismatched()) {
+        throw const AppException(
+          code: 'LANGUAGE_MISMATCH',
+          message: 'Speech did not match your selected languages. Try again or choose a single language.',
+        );
+      }
+      return result;
     } on DioException catch (e) {
-      throw AppException.fromDio(e);
+      throw AppException(
+        code: 'TRANSCRIPTION_UPLOAD_FAILED',
+        message: 'Transcription upload failed. Please try again.',
+        statusCode: e.response?.statusCode,
+      );
     } finally {
       if (await file.exists()) {
         await file.delete().catchError((_) => file);
@@ -112,40 +99,31 @@ class DeepgramUploadService {
   Future<DeepgramTranscriptionResponse> _postAndParse(
     String uploadUrl,
     String accessToken,
-    Uint8List bytes,
+    File file,
   ) async {
-    Response<Map<String, dynamic>>? response;
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        response = await _dio.post<Map<String, dynamic>>(
-          uploadUrl,
-          data: bytes,
-          options: Options(
-            contentType: 'audio/wav',
-            responseType: ResponseType.json,
-            headers: {
-              'Authorization': 'Bearer $accessToken',
-              'Content-Length': bytes.lengthInBytes.toString(),
-            },
-          ),
-        );
-        break;
-      } on DioException catch (e) {
-        final status = e.response?.statusCode;
-        final isRetryable = status == 502 ||
-            status == 503 ||
-            status == 504 ||
-            e.type == DioExceptionType.connectionError ||
-            e.type == DioExceptionType.receiveTimeout;
-        if (attempt == 0 && isRetryable) {
-          await Future<void>.delayed(const Duration(milliseconds: 250));
-          continue;
-        }
-        rethrow;
-      }
+    // Validate the destination before sending any audio.
+    if (uploadUrl.split('?').first != 'https://api.deepgram.com/v1/listen' ||
+        uploadUrl.contains('#') || accessToken.trim().isEmpty) {
+      throw const AppException(
+        code: 'INVALID_UPLOAD_GRANT',
+        message: 'Invalid transcription authorization. Please try again.',
+      );
     }
+    final response = await _dio.post<Map<String, dynamic>>(
+      uploadUrl,
+      data: file.openRead(),
+      options: Options(
+        followRedirects: false,
+        contentType: 'audio/wav',
+        responseType: ResponseType.json,
+        headers: {
+          'Authorization': 'Bearer $accessToken',
+          'Content-Length': (await file.length()).toString(),
+        },
+      ),
+    );
 
-    final data = response?.data ?? <String, dynamic>{};
+    final data = response.data ?? <String, dynamic>{};
     final metadata = (data['metadata'] as Map<String, dynamic>?) ?? {};
     final results = (data['results'] as Map<String, dynamic>?) ?? {};
     final channels = (results['channels'] as List<dynamic>?) ?? const [];
@@ -171,16 +149,24 @@ class DeepgramUploadService {
         if (code != null && code.isNotEmpty) detectedSet.add(code);
       }
     }
+    final englishWords = <String>{};
     final words = firstAlt['words'];
     if (words is List) {
       for (final w in words) {
         if (w is Map) {
           final wl = w['language']?.toString().trim();
           if (wl != null && wl.isNotEmpty) detectedSet.add(wl);
+          if (findSpeechLanguage(wl)?.code == 'en' && w['word'] is String) {
+            englishWords.add((w['word'] as String).toLowerCase());
+          }
         }
       }
     }
 
+    final requested = Uri.parse(uploadUrl).queryParameters['language'];
+    if (detectedSet.isEmpty && requested != null && requested != 'multi') {
+      detectedSet.add(findSpeechLanguage(requested)?.code ?? requested);
+    }
     final detectedLanguages = detectedSet.toList(growable: false);
     final detectedLanguage =
         (rawDetected != null && rawDetected.trim().isNotEmpty)
@@ -194,6 +180,7 @@ class DeepgramUploadService {
       durationSeconds: duration,
       detectedLanguage: detectedLanguage,
       detectedLanguages: detectedLanguages,
+      englishWords: englishWords,
       confidence: confidence,
     );
   }

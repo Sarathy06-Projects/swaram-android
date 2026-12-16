@@ -174,7 +174,6 @@ class _FakeDeepgramUploadService extends DeepgramUploadService {
     required String uploadUrl,
     required String accessToken,
     required String filePath,
-    String? fallbackUploadUrl,
     List<String> allowedLanguages = const [],
   }) async {
     return nextResponse;
@@ -201,6 +200,18 @@ class _AuthenticatedNotifier extends AuthController {
 
 void main() {
   group('Deepgram language capability registry', () {
+    test('selects the benchmarked decoder for single-language auto sessions', () {
+      for (final code in ['hi', 'en', 'ta', 'te', 'kn']) {
+        final spec = buildDeepgramQuerySpec(
+          recognitionMode: 'auto',
+          preferredLanguageHints: [code],
+        );
+        final multi = code == 'te' || code == 'kn';
+        expect(spec['language'], multi ? 'multi' : code);
+        expect(spec['languageHints'], multi ? [code] : isEmpty);
+      }
+    });
+
     test('builds unrestricted Nova-3 multilingual query when hints omitted', () {
       final spec = buildDeepgramQuerySpec(recognitionMode: 'auto');
       expect(spec['model'], 'nova-3');
@@ -694,6 +705,8 @@ void main() {
 
       // Verify authorize sent locked Tamil session and formatted Tamil text as Romanized
       expect(api.authorizeBodies.last['language'], 'ta');
+      expect(api.authorizeBodies.last['codeSwitchEnglish'], isTrue);
+      expect(api.authorizeBodies.last['preferredLanguageHints'], ['ta', 'en']);
       expect(api.authorizeBodies.last['writingStyle'], 'romanized');
       final formatted = container.read(dictationControllerProvider).transcriptText ?? '';
       expect(formatted, contains('meeting'));
@@ -745,7 +758,7 @@ void main() {
       expect(initialSwitch.value, isFalse);
       expect(
         find.text(
-          'For higher accuracy, select only the languages you speak to avoid collisions.',
+          'Choose only the languages you speak. A standalone language replaces other non-English selections. English words are kept when recognized.',
         ),
         findsOneWidget,
       );

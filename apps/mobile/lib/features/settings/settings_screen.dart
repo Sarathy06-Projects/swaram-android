@@ -252,7 +252,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   !perms.overlay
                       ? 'Overlay permission needed'
                       : (!perms.accessibility
-                          ? 'Enable Accessibility assistant to show above keyboard'
+                          ? 'Requires Accessibility, which may affect payment apps'
                           : 'Appears automatically above your keyboard in any text field'),
                 ),
                 value: _bubbleActive && perms.overlay && perms.accessibility,
@@ -288,8 +288,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 title: const Text('Accessibility assistant'),
                 subtitle: Text(
                   perms.accessibility
-                      ? 'Detects inputs & inserts dictation directly'
-                      : 'Tap to enable system-wide input detection',
+                      ? 'Tap to turn off in Android settings if a payment app blocks payments.'
+                      : 'Optional. Some payment apps may block payments when this is enabled.',
                 ),
                 trailing: Text(
                   perms.accessibility ? 'Enabled' : 'Enable',

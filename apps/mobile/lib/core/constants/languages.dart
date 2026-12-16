@@ -346,7 +346,8 @@ Map<String, dynamic> buildDeepgramQuerySpec({
   final selected = sanitizeSelectedLanguages(preferredLanguageHints);
   if (selected.length == 1) {
     final cap = findSpeechLanguage(selected.first);
-    if (cap != null && !cap.supportsNova3MultilingualHint) {
+    if (cap != null && cap.supportsNova3Fixed &&
+        !const {'te', 'kn'}.contains(cap.code)) {
       return {
         'model': 'nova-3',
         'language': cap.code,

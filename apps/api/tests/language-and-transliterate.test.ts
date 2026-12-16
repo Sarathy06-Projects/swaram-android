@@ -12,6 +12,28 @@ import { serializePreferences } from "@/lib/services/preferences.service";
 import { authorizeTranscriptionSchema } from "@/lib/validation/schemas";
 
 describe("language capability registry and Deepgram parameter builder", () => {
+  it("constrains auto recognition and keeps bilingual retry settings", () => {
+    const config = (preferredLanguageHints: string[]) => buildDeepgramUploadConfig({
+      recognitionMode: "auto", preferredLanguageHints, autoPunctuation: false,
+      indianEnglishAccent: true, customKeyterms: ["Swaram"],
+    });
+    expect(config(["ta"]).deepgramLanguage).toBe("ta");
+    expect(config(["en"]).deepgramLanguage).toBe("en-IN");
+    for (const code of ["te", "kn"]) {
+      expect(config([code]).deepgramLanguage).toBe("multi");
+      expect(config([code]).allowedLanguages).toEqual([code]);
+    }
+    const pair = config(["en", "hi"]);
+    expect(pair.allowedLanguages).toEqual(["en", "hi"]);
+    const strict = new URL(pair.fallbackUploadUrl!).searchParams;
+    expect(strict.get("language")).toBe("hi");
+    expect(strict.get("keyterm")).toBe("Swaram");
+    expect(strict.has("language_hint")).toBe(false);
+    expect(strict.get("punctuate")).toBe("false");
+    expect(config(["ta", "hi", "en"]).fallbackUploadUrl).toBeNull();
+    expect(() => config(["ml", "ur"])).toThrow(BadRequestError);
+  });
+
   it("builds unrestricted Nova-3 auto config without language_hint", () => {
     const cfg = buildDeepgramUploadConfig({
       recognitionMode: "auto",

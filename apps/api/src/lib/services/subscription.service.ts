@@ -113,6 +113,7 @@ export async function verifyAndSyncSubscription(
     }
 
     return {
+      isEntitled,
       subscription: savedSub,
       product: {
         productId: product.productId,

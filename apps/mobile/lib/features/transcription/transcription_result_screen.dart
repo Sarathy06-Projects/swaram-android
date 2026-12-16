@@ -7,6 +7,7 @@ import '../../core/constants/languages.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../recording/dictation_controller.dart';
 import '../usage/usage_controller.dart';
+import 'mixed_transcript_preview.dart';
 
 class TranscriptionResultScreen extends ConsumerStatefulWidget {
   const TranscriptionResultScreen({super.key});
@@ -21,6 +22,7 @@ class _TranscriptionResultScreenState
   late final TextEditingController _textController;
   late final String _initialText;
   bool _isSaving = false;
+  bool _editing = false;
 
   @override
   void initState() {
@@ -89,6 +91,14 @@ class _TranscriptionResultScreenState
     final isError = state.phase == DictationPhase.error;
     final hasTranscript = _textController.text.trim().isNotEmpty;
 
+    final mixed = state.detectedLanguages.length > 1 &&
+        state.detectedLanguages.contains('en');
+    final preview = mixed &&
+        !_editing &&
+        hasTranscript &&
+        _initialText == _textController.text &&
+        _initialText.length <= 1200;
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
     final borderColor =
@@ -112,16 +122,21 @@ class _TranscriptionResultScreenState
             padding: const EdgeInsets.only(right: 16),
             child: Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
-                  color: (isError ? SvaramTheme.dangerRed : SvaramTheme.successGreen)
+                  color: (isError
+                          ? SvaramTheme.dangerRed
+                          : SvaramTheme.successGreen)
                       .withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   isError ? 'Error' : 'Ready',
                   style: TextStyle(
-                    color: isError ? SvaramTheme.dangerRed : SvaramTheme.successGreen,
+                    color: isError
+                        ? SvaramTheme.dangerRed
+                        : SvaramTheme.successGreen,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -140,7 +155,9 @@ class _TranscriptionResultScreenState
               Text(
                 isError
                     ? 'Transcription failed.'
-                    : (hasTranscript ? 'Your text is ready.' : 'No speech detected.'),
+                    : (hasTranscript
+                        ? 'Your text is ready.'
+                        : 'No speech detected.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 26,
@@ -163,7 +180,8 @@ class _TranscriptionResultScreenState
                           child: Text(
                             state.errorMessage ?? 'Unable to transcribe audio.',
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: SvaramTheme.dangerRed),
+                            style:
+                                const TextStyle(color: SvaramTheme.dangerRed),
                           ),
                         )
                       : Column(
@@ -180,45 +198,70 @@ class _TranscriptionResultScreenState
                                     color: textSecondary,
                                   ),
                                 ),
+                                const Spacer(),
+                                if (preview)
+                                  TextButton.icon(
+                                    onPressed: () =>
+                                        setState(() => _editing = true),
+                                    icon: const Icon(Icons.edit_outlined,
+                                        size: 16),
+                                    label: const Text('Edit'),
+                                  ),
                                 TextButton(
                                   onPressed: _isSaving
                                       ? null
-                                      : () => _deleteAndClose(state.transcriptId),
+                                      : () =>
+                                          _deleteAndClose(state.transcriptId),
                                   child: const Text(
                                     'Delete',
-                                    style: TextStyle(color: SvaramTheme.dangerRed),
+                                    style:
+                                        TextStyle(color: SvaramTheme.dangerRed),
                                   ),
                                 ),
                               ],
                             ),
                             Expanded(
-                              child: TextField(
-                                controller: _textController,
-                                maxLines: null,
-                                expands: true,
-                                onChanged: (_) => setState(() {}),
-                                decoration: const InputDecoration(
-                                  border: InputBorder.none,
-                                  hintText:
-                                      'No speech was detected in this recording. Speak clearly closer to the mic and try again.',
-                                ),
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  height: 1.55,
-                                  color: textPrimary,
-                                ),
-                              ),
+                              child: preview
+                                  ? MixedTranscriptPreview(
+                                      text: _textController.text,
+                                      languages: state.detectedLanguages,
+                                      englishWords: state.englishWords,
+                                      onEdit: () =>
+                                          setState(() => _editing = true),
+                                    )
+                                  : TextField(
+                                      autofocus: _editing,
+                                      controller: _textController,
+                                      maxLines: null,
+                                      expands: true,
+                                      onChanged: (_) => setState(() {}),
+                                      decoration: const InputDecoration(
+                                        border: InputBorder.none,
+                                        hintText:
+                                            'No speech was detected in this recording. Speak clearly closer to the mic and try again.',
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        height: 1.55,
+                                        color: textPrimary,
+                                      ),
+                                    ),
                             ),
                             Text(
                               () {
-                                final langDisplay = state.detectedLanguages.length > 1
-                                    ? state.detectedLanguages
-                                        .map(formatLanguageDisplayName)
-                                        .join(' + ')
-                                    : formatLanguageDisplayName(state.detectedLanguage);
+                                if (preview)
+                                  return 'Charged: ${state.chargedSeconds}s';
+                                final langDisplay =
+                                    state.detectedLanguages.length > 1
+                                        ? state.detectedLanguages
+                                            .map(formatLanguageDisplayName)
+                                            .join(' + ')
+                                        : formatLanguageDisplayName(
+                                            state.detectedLanguage);
                                 return 'Charged: ${state.chargedSeconds}s · Detected: $langDisplay';
                               }(),
-                              style: TextStyle(fontSize: 12, color: textSecondary),
+                              style:
+                                  TextStyle(fontSize: 12, color: textSecondary),
                             ),
                           ],
                         ),
@@ -256,7 +299,9 @@ class _TranscriptionResultScreenState
                 FilledButton(
                   onPressed: () {
                     ref.read(dictationControllerProvider.notifier).reset();
-                    ref.read(dictationControllerProvider.notifier).startDictation();
+                    ref
+                        .read(dictationControllerProvider.notifier)
+                        .startDictation();
                   },
                   child: const Text('Try recording again'),
                 ),

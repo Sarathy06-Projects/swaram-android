@@ -9,8 +9,8 @@ import kotlin.math.sqrt
 
 /**
  * Pure-Kotlin speech-clarity DSP engine designed specifically for neural ASR (Deepgram Nova-3):
- * - 25-tap Blackman-windowed linear-phase low-pass FIR decimator (48 kHz -> 16 kHz) eliminating
- *   AudioFlinger resampling aliasing above 7.2 kHz while keeping fast 32 KB/sec WAV upload size.
+ * - 97-tap Blackman-windowed linear-phase low-pass FIR decimator (48 kHz -> 16 kHz) attenuating
+ *   frequencies beyond the 8 kHz output Nyquist limit while keeping fast 32 KB/sec WAV upload size.
  * - Voiced-frame 85th-percentile RMS calibration (immune to button taps & desk thumps).
  * - Transparent soft-knee peak limiter (linear 1:1 below -2.2 dBFS; zero hard clipping).
  * - Noise-floor ceiling guard so stationary background hum is never over-amplified.
@@ -18,8 +18,9 @@ import kotlin.math.sqrt
  */
 object AudioDspProcessor {
 
-    private const val FIR_TAPS = 25
-    private const val FIR_CUTOFF_NORM = 0.15 // 7,200 Hz @ 48,000 Hz
+    private const val FIR_TAPS = 97
+    const val FIR_DELAY = FIR_TAPS / 2
+    private const val FIR_CUTOFF_NORM = 0.14583333333333334 // 7,000 Hz @ 48,000 Hz
     private const val TARGET_VOICED_RMS = 4200.0 // ~ -17.8 dBFS optimal conversational level
     private const val MAX_SAFE_RMS = 8500.0 // Gentle attenuation threshold for loud close mic
     private const val MAX_NOISE_FLOOR_AFTER_GAIN = 1200.0 // Cap room noise <= ~ -28.7 dBFS
@@ -79,19 +80,12 @@ object AudioDspProcessor {
 
             val outList = ShortArray((inputLength + 2) / 3)
             var outCount = 0
-            var pos = histLen + phase
-            val centerOffset = FIR_TAPS / 2
-            val maxValidPos = totalLen - 1 - centerOffset
-
-            // Process positions where lookahead fits inside current buffer (center-aligned at pos - centerOffset)
-            var idx = pos
-            while (idx <= totalLen - 1) {
-                val tapCenter = idx - centerOffset
-                if (tapCenter - centerOffset < 0 || tapCenter + centerOffset >= totalLen) {
-                    break
-                }
+            // Each output uses the last FIR_TAPS samples. Phase carries across
+            // arbitrary AudioRecord reads, including partial reads at Stop.
+            var idx = histLen + phase
+            while (idx < totalLen) {
                 var acc = 0.0
-                val base = tapCenter - centerOffset
+                val base = idx - histLen
                 for (t in 0 until FIR_TAPS) {
                     acc += work[base + t] * blackman48To16Kernel[t]
                 }
@@ -128,7 +122,7 @@ object AudioDspProcessor {
         }
 
         // Smooth 15ms cosine fade-in / fade-out first so switch transients never skew frame stats
-        val fadeSamples = ((sampleRateHz * 15) / 1000).coerceIn(1, count / 4)
+        val fadeSamples = ((sampleRateHz * 15) / 1000).coerceIn(0, count / 4)
         for (i in 0 until fadeSamples) {
             val wIn = 0.5 * (1.0 - cos(PI * i / fadeSamples))
             samples[i] = (samples[i] * wIn).roundToInt().coerceIn(-32768, 32767).toShort()

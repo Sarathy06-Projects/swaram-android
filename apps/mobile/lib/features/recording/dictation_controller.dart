@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../../core/errors/app_exception.dart';
 import '../../core/network/api_client.dart';
 import '../../core/services/deepgram_upload_service.dart';
 import '../../core/services/native_bridge.dart';
+import '../../core/services/mixed_speech.dart';
 import '../../core/services/output_script_formatter.dart';
 import '../authentication/auth_controller.dart';
 import '../languages/languages_controller.dart';
@@ -48,6 +50,7 @@ class DictationState {
     this.transcriptText,
     this.detectedLanguage,
     this.detectedLanguages = const [],
+    this.englishWords = const {},
     this.chargedSeconds = 0,
     this.insertStatus,
     this.errorMessage,
@@ -66,6 +69,7 @@ class DictationState {
   final String? transcriptText;
   final String? detectedLanguage;
   final List<String> detectedLanguages;
+  final Set<String> englishWords;
   final int chargedSeconds;
   final String? insertStatus;
   final String? errorMessage;
@@ -103,6 +107,7 @@ class DictationState {
       transcriptText: transcriptText ?? this.transcriptText,
       detectedLanguage: detectedLanguage ?? this.detectedLanguage,
       detectedLanguages: detectedLanguages ?? this.detectedLanguages,
+      englishWords: englishWords,
       chargedSeconds: chargedSeconds ?? this.chargedSeconds,
       insertStatus: insertStatus ?? this.insertStatus,
       errorMessage: errorMessage ?? this.errorMessage,
@@ -126,7 +131,6 @@ class DictationController extends StateNotifier<DictationState> {
   final DeepgramUploadService _upload;
   StreamSubscription<Map<String, dynamic>>? _eventSub;
   SpeechLanguageSnapshot? _activeSessionSnapshot;
-  Future<Map<String, dynamic>>? _preAuthFuture;
 
   void _handleNativeEvent(Map<String, dynamic> event) {
     final type = event['type'] as String?;
@@ -186,6 +190,7 @@ class DictationController extends StateNotifier<DictationState> {
         break;
       case 'cancelled':
       case 'idle':
+        _activeSessionSnapshot = null;
         state = const DictationState.idle();
         break;
       case 'processing':
@@ -264,18 +269,10 @@ class DictationController extends StateNotifier<DictationState> {
       // apply cleanly only to the next recording.
       final prefs = _ref.read(languagePreferencesProvider);
       _activeSessionSnapshot = prefs.toSnapshot();
-      // Start backend authorization concurrently while user speaks so Stop -> upload hits 0ms auth wait.
-      final authState = _ref.read(authControllerProvider);
-      if (authState.status == AuthStatus.authenticated) {
-        _preAuthFuture = _authorizeForSession(_activeSessionSnapshot!);
-      } else {
-        _preAuthFuture = null;
-      }
       await _syncUsageLimitToNative();
       await _bridge.startRecording();
     } on PlatformException catch (e) {
       _activeSessionSnapshot = null;
-      _preAuthFuture = null;
       final friendly = e.code == 'MICROPHONE_PERMISSION_DENIED'
           ? 'Microphone permission is required to record. Please allow Microphone access and try again.'
           : (e.message ?? 'Unable to start recording (${e.code}).');
@@ -285,7 +282,6 @@ class DictationController extends StateNotifier<DictationState> {
       );
     } catch (e) {
       _activeSessionSnapshot = null;
-      _preAuthFuture = null;
       state = DictationState(
         phase: DictationPhase.error,
         errorMessage: e.toString(),
@@ -295,25 +291,27 @@ class DictationController extends StateNotifier<DictationState> {
 
   Future<Map<String, dynamic>> _authorizeForSession(
     SpeechLanguageSnapshot snapshot, {
-    int estimatedDurationSeconds = 120,
+    required int estimatedDurationSeconds,
   }) async {
-    final querySpec = buildDeepgramQuerySpec(
-      recognitionMode: snapshot.recognitionMode,
-      preferredLanguage: snapshot.preferredLanguage,
-      preferredLanguageHints: snapshot.preferredLanguageHints,
-    );
-
+    final selected = snapshot.recognitionLanguages;
+    final fixed = snapshot.requestLanguage;
+    if (fixed == null && selected.isNotEmpty &&
+        sanitizeMultilingualHints(selected).acceptedHints.isEmpty) {
+      throw const AppException(
+        code: 'UNSUPPORTED_LANGUAGE',
+        message: 'Select one standalone language or supported multilingual languages.',
+      );
+    }
     return _api.post(
       '/api/transcription/authorize',
       data: {
-        'recognitionMode': snapshot.recognitionMode,
-        'language': querySpec['language'],
-        if (snapshot.preferredLanguage != null)
-          'preferredLanguage': snapshot.preferredLanguage,
+        'recognitionMode': fixed == null ? 'auto' : 'fixed',
+        'language': fixed ?? 'multi',
+        if (fixed != null) 'preferredLanguage': fixed,
         'writingStyle': snapshot.writingStyle,
-        if (snapshot.preferredLanguageHints.isNotEmpty)
-          'preferredLanguageHints': snapshot.preferredLanguageHints,
-        'codeSwitchEnglish': snapshot.codeSwitchEnglish,
+        'preferredLanguageHints': selected,
+        'autoPunctuation': snapshot.autoPunctuation,
+        'codeSwitchEnglish': snapshot.mixEnglish,
         'indianEnglishAccent': snapshot.indianEnglishAccent,
         if (snapshot.customKeyterms.isNotEmpty)
           'customKeyterms': snapshot.customKeyterms,
@@ -336,31 +334,13 @@ class DictationController extends StateNotifier<DictationState> {
 
   Future<void> cancelDictation() async {
     _activeSessionSnapshot = null;
-    final pendingAuth = _preAuthFuture;
-    _preAuthFuture = null;
-    if (pendingAuth != null) {
-      unawaited(
-        pendingAuth.then((authData) async {
-          final jid = authData['jobId'] as String?;
-          if (jid != null && jid.isNotEmpty) {
-            await _api
-                .post('/api/transcription/complete', data: {
-                  'jobId': jid,
-                  'status': 'failed',
-                  'errorCode': 'CANCELLED',
-                })
-                .catchError((_) => <String, dynamic>{});
-          }
-        }).catchError((_) {}),
-      );
-    }
     await _bridge.cancelRecording();
     state = const DictationState.idle();
   }
 
   Future<void> _syncUsageLimitToNative() async {
     final usage = _ref.read(usageSummaryProvider).valueOrNull;
-    final maxSec = usage?.planName == 'Pro' ? 10800 : 120;
+    final maxSec = usage?.recordingLimitSeconds ?? 120;
     final prefs = _ref.read(languagePreferencesProvider);
     await _bridge.saveSpeechPreferences(prefs.toPayload());
     await _bridge.syncNativeState(
@@ -374,6 +354,16 @@ class DictationController extends StateNotifier<DictationState> {
   }
 
   Future<void> _processRecordedAudio(String filePath, int durationMs) async {
+    final audio = File(filePath);
+    try {
+      await _processSession(filePath, durationMs);
+    } finally {
+      // Authorization can fail before the uploader takes ownership.
+      if (await audio.exists()) await audio.delete().catchError((_) => audio);
+    }
+  }
+
+  Future<void> _processSession(String filePath, int durationMs) async {
     final sessionSnapshot = _activeSessionSnapshot ??
         _ref.read(languagePreferencesProvider).toSnapshot();
     _activeSessionSnapshot = null;
@@ -413,42 +403,20 @@ class DictationController extends StateNotifier<DictationState> {
     }
 
     String? jobId;
-    final pendingPreAuth = _preAuthFuture;
-    _preAuthFuture = null;
     try {
       state = state.copyWith(
         phase: DictationPhase.processing,
         processingStep: DictationProcessingStep.authorizing,
       );
       final estimatedSec = ((durationMs + 999) ~/ 1000).clamp(1, 10800);
-      late final Map<String, dynamic> authData;
-      if (pendingPreAuth != null) {
-        try {
-          authData = await pendingPreAuth;
-        } on AppException catch (e) {
-          if (e.code == 'INSUFFICIENT_USAGE' ||
-              e.statusCode == 401 ||
-              e.statusCode == 400) {
-            rethrow;
-          }
-          authData = await _authorizeForSession(
-            sessionSnapshot,
-            estimatedDurationSeconds: estimatedSec,
-          );
-        }
-      } else {
-        authData = await _authorizeForSession(
-          sessionSnapshot,
-          estimatedDurationSeconds: estimatedSec,
-        );
-      }
-
+      // Request the short-lived grant only when the WAV file is ready.
+      final authData = await _authorizeForSession(
+        sessionSnapshot,
+        estimatedDurationSeconds: estimatedSec,
+      );
       jobId = authData['jobId'] as String;
       final uploadUrl = authData['uploadUrl'] as String;
-      final fallbackUploadUrl = authData['fallbackUploadUrl'] as String?;
-      final allowedLanguages = ((authData['allowedLanguages'] as List<dynamic>?) ?? const [])
-          .map((e) => e.toString())
-          .toList(growable: false);
+      final allowedLanguages = sessionSnapshot.recognitionLanguages;
       final accessToken = authData['accessToken'] as String;
 
       if (mounted) {
@@ -462,7 +430,6 @@ class DictationController extends StateNotifier<DictationState> {
         uploadUrl: uploadUrl,
         accessToken: accessToken,
         filePath: filePath,
-        fallbackUploadUrl: fallbackUploadUrl,
         allowedLanguages: allowedLanguages,
       );
 
@@ -473,27 +440,28 @@ class DictationController extends StateNotifier<DictationState> {
         );
       }
 
-      final formattedText = OutputScriptFormatter.format(
+      final mixed = MixedSpeech.prepare(
         dgResult.transcript,
         sessionSnapshot,
+        {...dgResult.detectedLanguages, if (dgResult.detectedLanguage != null) dgResult.detectedLanguage!},
+        dgResult.englishWords,
       );
+      final formattedText = mixed.text;
 
-      final insertResult =
-          formattedText.isNotEmpty ? 'COPIED' : 'EMPTY_TEXT';
-
-      // Show result & insert text immediately; settle usage/history ledger concurrently.
+      // In-app results are copied only when the user taps Copy.
       if (!mounted) return;
       state = DictationState(
         phase: DictationPhase.completed,
         durationMs: durationMs,
         transcriptText: formattedText,
         detectedLanguage: dgResult.detectedLanguage,
-        detectedLanguages: dgResult.detectedLanguages,
+        detectedLanguages: mixed.languages,
+        englishWords: mixed.englishWords,
         chargedSeconds: estimatedSec,
-        insertStatus: insertResult,
         sessionLanguage: sessionSnapshot,
       );
 
+      final completedSession = state;
       final completeFuture = _api.post(
         '/api/transcription/complete',
         data: {
@@ -518,7 +486,7 @@ class DictationController extends StateNotifier<DictationState> {
               completeData['transcript'] as Map<String, dynamic>?;
           final settledSeconds =
               (completeData['chargedSeconds'] as num?)?.toInt();
-          if (state.phase == DictationPhase.completed) {
+          if (identical(state, completedSession)) {
             state = state.copyWith(
               transcriptId: transcriptMap?['id'] as String?,
               chargedSeconds: settledSeconds ?? state.chargedSeconds,

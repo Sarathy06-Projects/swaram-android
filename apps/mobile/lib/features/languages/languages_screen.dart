@@ -65,7 +65,7 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
     final otherList = _filterLanguages(kOtherLanguages);
 
     final bool hasStandaloneMixed = prefs.isAutoMode &&
-        prefs.preferredLanguageHints.length > 1 &&
+        prefs.preferredLanguageHints.where((c) => c != 'en').length > 1 &&
         prefs.preferredLanguageHints.any(
           (code) => !(findSpeechLanguage(code)?.supportsNova3MultilingualHint ?? true),
         );
@@ -157,7 +157,7 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                     icon: Icons.tips_and_updates_outlined,
                     color: SvaramTheme.primaryBlue,
                     message:
-                        'For higher accuracy, select only the languages you speak to avoid collisions.',
+                        'Choose only the languages you speak. A standalone language replaces other non-English selections. English words are kept when recognized.',
                   ),
                   if (romanizedList.isNotEmpty) ...[
                     const SizedBox(height: 22),
@@ -519,7 +519,9 @@ class _MultilingualModeCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Speak naturally in supported languages, including mixed-language speech.',
+            codeSwitchEnglish
+                ? 'Choose the languages you speak. Swaram also listens for English words when you mix languages.'
+                : 'Choose the languages you speak. Add English to the selection for mixed speech.',
             style: TextStyle(
               fontSize: 13.5,
               height: 1.4,
@@ -529,7 +531,7 @@ class _MultilingualModeCard extends StatelessWidget {
           if (enabled && selectedCount == 0) ...[
             const SizedBox(height: 8),
             Text(
-              'Auto-detecting all supported languages. Check languages below to prioritize them.',
+              'Auto-detecting all supported languages. Select languages below to limit recognition.',
               style: TextStyle(
                 fontSize: 12,
                 color: SvaramTheme.infoBlue,
@@ -544,7 +546,9 @@ class _MultilingualModeCard extends StatelessWidget {
                   : (codeSwitchEnglish &&
                           selectedFixedLanguage!.supportsEnglishCodeSwitching
                       ? 'Transcribing ${selectedFixedLanguage!.englishName} + English only.'
-                      : 'Single-language mode: Transcribing ${selectedFixedLanguage!.englishName} only.'),
+                      : codeSwitchEnglish
+                          ? '${selectedFixedLanguage!.englishName} uses a standalone model. English recognition may vary.'
+                          : 'Single-language mode: Transcribing ${selectedFixedLanguage!.englishName} only.'),
               style: TextStyle(
                 fontSize: 12,
                 color: SvaramTheme.infoBlue,
@@ -714,7 +718,7 @@ class _RomanizedLanguageRow extends StatelessWidget {
                           if (standaloneNote) ...[
                             const SizedBox(height: 2),
                             Text(
-                              'Runs standalone when solo; not mixed in multi-speech.',
+                              'Uses a standalone model. English recognition may vary.',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: SvaramTheme.warningOrange,
@@ -1078,7 +1082,12 @@ class _AccuracyAndVocabularySection extends StatelessWidget {
                   'Mix English words naturally',
                   style: TextStyle(fontSize: 14.5, color: textPrimary),
                 ),
-                value: prefs.codeSwitchEnglish,
+                subtitle: const Text(
+                  'Keep recognized English words alongside your language in one audio upload.',
+                ),
+                value: prefs.isAutoMode && prefs.preferredLanguageHints.any((c) => c != 'en')
+                    ? prefs.isLanguageSelected('en')
+                    : prefs.codeSwitchEnglish,
                 onChanged: ctrl.setCodeSwitchEnglish,
               ),
               Divider(height: 1, thickness: 1, color: dividerColor),

@@ -2,13 +2,13 @@
 
 **Your voice. Everywhere.**
 
-Svaram is a multilingual voice-to-text Android application that lets users dictate naturally into supported Android text fields using a native floating microphone bubble and the Svaram Voice Keyboard (`InputMethodService`), powered by Deepgram Nova-3 Multilingual.
+Svaram is a multilingual voice-to-text Android application that lets users dictate naturally into supported Android text fields using the optional native floating microphone bubble and Android accessibility service, powered by Deepgram Nova-3 Multilingual.
 
 > Svaram is strictly user-initiated. Recording starts only when the user explicitly taps record and never runs as an always-listening background service.
 
 ## Architecture Overview
 
-- **Android Mobile App (`apps/mobile/`)**: Flutter (Riverpod, GoRouter, Dio, Secure Storage, Google Sign-In, Google Play Billing) + Native Android Kotlin (`WindowManager` floating overlay, `InputMethodService` keyboard, `AudioRecord` 16kHz PCM WAV recorder, and `FOREGROUND_SERVICE_MICROPHONE` service).
+- **Android Mobile App (`apps/mobile/`)**: Flutter (Riverpod, GoRouter, Dio, Secure Storage, Google Sign-In, Google Play Billing) + Native Android Kotlin (`WindowManager` floating overlay, `AccessibilityService` text insertion, `AudioRecord` 16kHz PCM WAV recorder, and `FOREGROUND_SERVICE_MICROPHONE` service).
 - **Backend API (`apps/api/`)**: Next.js App Router (TypeScript, Node.js runtime, Zod, Drizzle ORM) deployed on Vercel (`apps/api` root directory).
 - **Database**: Neon Serverless PostgreSQL (`@neondatabase/serverless` + Drizzle ORM migrations).
 - **Speech Recognition**: Deepgram `/v1/listen` (`model=nova-3`, `language=multi` or user-selected language) using short-lived `Bearer` JWTs issued via `POST /v1/auth/grant` so the permanent `DEEPGRAM_API_KEY` never leaves the backend.
@@ -66,7 +66,7 @@ flutter build apk --dart-define=SVARAM_API_BASE_URL=https://your-api.vercel.app 
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Android Permissions](docs/ANDROID_PERMISSIONS.md)
-- [Keyboard Implementation](docs/KEYBOARD_IMPLEMENTATION.md)
+- [Legacy keyboard notes](docs/KEYBOARD_IMPLEMENTATION.md)
 - [Overlay Implementation](docs/OVERLAY_IMPLEMENTATION.md)
 - [API Documentation](docs/API_DOCUMENTATION.md)
 - [Database Schema](docs/DATABASE_SCHEMA.md)

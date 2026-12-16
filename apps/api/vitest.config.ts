@@ -8,6 +8,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      // Next supplies the server-only marker at build time. Vitest runs in Node.
+      "server-only": path.resolve(__dirname, "node_modules/next/dist/compiled/server-only/empty.js"),
       "@": path.resolve(__dirname, "./src"),
     },
   },

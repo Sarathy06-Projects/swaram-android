@@ -15,6 +15,7 @@ class SpeechLanguageSnapshot {
       'hi': 'native',
     },
     this.preferredLanguageHints = const ['en'],
+    this.autoPunctuation = true,
     this.autoCapitalization = true,
     this.codeSwitchEnglish = true,
     this.indianEnglishAccent = false,
@@ -26,10 +27,39 @@ class SpeechLanguageSnapshot {
   final String writingStyle;
   final Map<String, String> perLanguageWritingPreferences;
   final List<String> preferredLanguageHints;
+  final bool autoPunctuation;
   final bool autoCapitalization;
   final bool codeSwitchEnglish;
   final bool indianEnglishAccent;
   final List<String> customKeyterms;
+
+  // An empty auto selection still means unrestricted detection. English is
+  // implicit only for a nonempty selection when mixing is enabled.
+  List<String> get recognitionLanguages {
+    final selected = recognitionMode == 'auto'
+        ? sanitizeSelectedLanguages(preferredLanguageHints)
+        : [if (preferredLanguage != null) preferredLanguage!];
+    if (selected.isEmpty || !codeSwitchEnglish || selected.contains('en')) {
+      return selected;
+    }
+    return [...selected, 'en'];
+  }
+
+  String? get requestLanguage {
+    if (recognitionMode == 'fixed') return preferredLanguage;
+    final languages = recognitionLanguages;
+    final local = languages.where((code) => code != 'en').toList();
+    // Ask for one primary language with English switching. Standalone
+    // languages keep their own recognition model.
+    if (local.length == 1 && languages.contains('en')) return local.single;
+    if (languages.length == 1 && !const {'te', 'kn'}.contains(languages.first)) {
+      return languages.first;
+    }
+    return null;
+  }
+
+  bool get mixEnglish => recognitionLanguages.contains('en') &&
+      recognitionLanguages.any((c) => c != 'en');
 
   String effectiveWritingStyleFor(String? languageCode) {
     final cap = findSpeechLanguage(languageCode);
@@ -270,6 +300,12 @@ class OutputScriptFormatter {
     _ScriptTable table,
     SpeechLanguageSnapshot config,
   ) {
+    // Devanagari is shared by Hindi, Marathi, Nepali and other languages.
+    // A saved Hindi preference should never rewrite another selected language.
+    if (table.code == 'hi' && config.requestLanguage != null &&
+        config.requestLanguage != 'hi' && config.requestLanguage != 'en') {
+      return false;
+    }
     final perLang = config.perLanguageWritingPreferences[table.code];
     if (perLang != null) {
       return perLang == 'romanized';
@@ -282,7 +318,7 @@ class OutputScriptFormatter {
   static String format(String text, SpeechLanguageSnapshot config) {
     final normalized = text
         .replaceAll(RegExp(r'\s+'), ' ')
-        .replaceAll(RegExp(r' +([.,!?;:])'), r'$1')
+        .replaceAllMapped(RegExp(r' +([.,!?;:])'), (m) => m[1]!)
         .trim();
     if (normalized.isEmpty) return '';
     final hasAnyRomanizedPref = config.perLanguageWritingPreferences.values
@@ -328,7 +364,7 @@ class OutputScriptFormatter {
       }
     }
 
-    final cleaned = out.toString().replaceAll(RegExp(r' +([.,!?;:])'), r'$1');
+    final cleaned = out.toString().replaceAllMapped(RegExp(r' +([.,!?;:])'), (m) => m[1]!);
     return config.autoCapitalization ? _capitalizeSentences(cleaned) : cleaned;
   }
 

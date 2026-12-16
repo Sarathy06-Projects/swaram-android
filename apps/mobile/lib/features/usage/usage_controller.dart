@@ -81,6 +81,9 @@ class UsageSummaryModel {
   final int allocatedSeconds;
   final int consumedSeconds;
   final int remainingSeconds;
+
+  int get recordingLimitSeconds =>
+      remainingSeconds.clamp(1, planName == 'Pro' ? 10800 : 120);
   final int usedMinutes;
   final int remainingMinutes;
   final String periodStart;
@@ -133,7 +136,7 @@ final usageSummaryProvider = FutureProvider<UsageSummaryModel>((ref) async {
     final data = await api.get('/api/usage');
     final model = UsageSummaryModel.fromJson(data);
     await bridge.syncNativeState(
-      maxRecordingSeconds: model.planName == 'Pro' ? 10800 : 120,
+      maxRecordingSeconds: model.recordingLimitSeconds,
     );
     return model;
   } catch (_) {

@@ -9,7 +9,9 @@ import com.svaram.app.accessibility.TargetEligibilityReason
 import com.svaram.app.audio.WavAudioRecorder
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.language.OutputScriptFormatter
+import com.svaram.app.language.MixedSpeech
 import com.svaram.app.language.SpeechConfigSnapshot
+import com.svaram.app.network.NativeTranscriptionClient
 import com.svaram.app.notifications.SwaramNotificationManager
 import com.svaram.app.overlay.SvaramOverlayService
 import com.svaram.app.permissions.PermissionManager
@@ -20,6 +22,36 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SvaramNativeLogicTest {
+    @Test
+    fun englishMixingPreservesThePrimaryLanguageAndRecognizedWords() {
+        for (code in listOf("ta", "kn", "te", "ml", "ur", "hi", "fr", "de", "zh-HK")) {
+            val prefs = SpeechConfigSnapshot(
+                recognitionMode = "auto", preferredLanguage = null, preferredLanguageHints = listOf(code),
+            )
+            assertEquals(code, prefs.requestLanguage)
+            assertEquals(listOf(code, "en"), prefs.recognitionLanguages)
+            assertTrue(prefs.mixEnglish)
+            assertFalse(prefs.copy(codeSwitchEnglish = false).mixEnglish)
+        }
+        val ta = SpeechConfigSnapshot(
+            preferredLanguage = "ta", writingStyle = "romanized",
+            perLanguageWritingPreferences = mapOf("ta" to "romanized"),
+        )
+        val result = MixedSpeech.prepare("நாளைக்கு morning 10 AM meeting இருக்கு.", ta, listOf("ta"))
+        assertEquals("Naalaikku morning 10 AM meeting irukku.", result.first)
+        assertEquals(listOf("ta", "en"), result.second)
+        assertEquals(listOf("ta"), MixedSpeech.prepare("நாளைக்கு இருக்கு.", ta, listOf("ta")).second)
+        val ml = SpeechConfigSnapshot(preferredLanguage = "ml")
+        assertEquals("നാളെ മീറ്റിംഗ് ഉണ്ട്", MixedSpeech.prepare("നാളെ മീറ്റിംഗ് ഉണ്ട്", ml, listOf("ml")).first)
+    }
+
+    @Test
+    fun uploadRequiresTheDeepgramListenEndpoint() {
+        assertTrue(NativeTranscriptionClient.isDeepgramUploadUrl("https://api.deepgram.com/v1/listen?model=nova-3"))
+        assertFalse(NativeTranscriptionClient.isDeepgramUploadUrl("https://example.invalid/v1/listen"))
+        assertFalse(NativeTranscriptionClient.isDeepgramUploadUrl("http://api.deepgram.com/v1/listen"))
+    }
+
 
     @Test
     fun computesNormalizedRmsForSilenceAndSignal() {

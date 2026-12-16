@@ -178,9 +178,9 @@ class NotificationsController extends StateNotifier<NotificationsState> {
             id: 'local_welcome_setup',
             sourceKey: 'local_welcome_setup',
             category: 'setup',
-            title: 'Set up voice everywhere',
+            title: 'Get started with dictation',
             body:
-                'Enable microphone, floating bubble, and Accessibility assistant so dictation inserts text inside any app.',
+                'Allow microphone access to dictate in Swaram. Automatic insertion in other apps is optional.',
             actionRoute: '/permissions',
             isRead: _localReadKeys.contains('local_welcome_setup'),
             createdAt: DateTime.now(),
@@ -193,17 +193,16 @@ class NotificationsController extends StateNotifier<NotificationsState> {
     final List<AppNotificationItem> combined = [];
 
     // Live device capability alert whenever required Android permissions are still pending.
-    if (!perms.allCompleted &&
+    if (!perms.isReadyForDictation &&
         !_localDismissedKeys.contains('local_device_permissions')) {
-      final remaining = 3 - perms.completedCount;
       combined.add(
         AppNotificationItem(
           id: 'local_device_permissions',
           sourceKey: 'local_device_permissions',
           category: 'setup',
-          title: '$remaining device ${remaining == 1 ? 'permission' : 'permissions'} needed',
+          title: 'Microphone permission needed',
           body:
-              'Complete Microphone, Floating window, or Accessibility setup to dictate across Android apps.',
+              'Allow microphone access to dictate in Swaram.',
           actionRoute: '/permissions',
           isRead: _localReadKeys.contains('local_device_permissions'),
           createdAt: DateTime.now(),

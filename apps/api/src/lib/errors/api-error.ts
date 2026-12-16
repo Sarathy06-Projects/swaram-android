@@ -112,7 +112,7 @@ export function handleApiError(error: unknown): NextResponse {
   }
 
   // Never expose internal error messages, SQL details, or secrets to clients.
-  console.error("[API] Unhandled error:", error instanceof Error ? error.message : "Unknown error");
+  console.error("[API] Unhandled server error");
   return NextResponse.json(
     {
       error: {

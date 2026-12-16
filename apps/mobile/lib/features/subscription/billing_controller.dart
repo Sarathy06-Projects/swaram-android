@@ -7,6 +7,17 @@ import '../../core/errors/app_exception.dart';
 import '../../core/network/api_client.dart';
 import '../usage/usage_controller.dart';
 
+bool hasSubscriptionAccess(Map<String, dynamic> result, DateTime now) {
+  final entitled = result['isEntitled'];
+  if (entitled is bool) return entitled;
+  final subscription = result['subscription'];
+  if (subscription is! Map) return false;
+  final expires = DateTime.tryParse(subscription['expiresAt']?.toString() ?? '');
+  return expires != null &&
+      expires.isAfter(now) &&
+      const {'active', 'canceled', 'in_grace_period'}.contains(subscription['status']);
+}
+
 class BillingState {
   const BillingState({
     this.isAvailable = false,
@@ -44,7 +55,10 @@ class BillingController extends StateNotifier<BillingState> {
       : _iap = iap ?? InAppPurchase.instance,
         _api = _ref.read(apiClientProvider),
         super(const BillingState()) {
-    _purchaseSub = _iap.purchaseStream.listen(_onPurchaseUpdates);
+    _purchaseSub = _iap.purchaseStream.listen(
+      _onPurchaseUpdates,
+      onError: (Object _) => _showError('Google Play could not load purchase updates.'),
+    );
     initialize();
   }
 
@@ -80,6 +94,10 @@ class BillingController extends StateNotifier<BillingState> {
     }
   }
 
+  void _showError(String message) {
+    if (mounted) state = state.copyWith(isLoading: false, errorMessage: message);
+  }
+
   Future<void> purchasePro() async {
     if (state.products.isEmpty) {
       state = state.copyWith(
@@ -90,48 +108,68 @@ class BillingController extends StateNotifier<BillingState> {
 
     final product = state.products.first;
     final param = PurchaseParam(productDetails: product);
-    await _iap.buyNonConsumable(purchaseParam: param);
+    try {
+      if (!await _iap.buyNonConsumable(purchaseParam: param)) {
+        _showError('Google Play could not start the purchase.');
+      }
+    } catch (_) {
+      _showError('Could not open Google Play. Try again.');
+    }
   }
 
   Future<void> restorePurchases() async {
     state = state.copyWith(isLoading: true);
-    await _iap.restorePurchases();
-    state = state.copyWith(isLoading: false);
+    try {
+      await _iap.restorePurchases();
+      if (mounted && state.isLoading) state = state.copyWith(isLoading: false);
+    } catch (_) {
+      _showError('Could not restore purchases. Try again.');
+    }
   }
 
   Future<void> _onPurchaseUpdates(List<PurchaseDetails> purchases) async {
     for (final purchase in purchases) {
-      if (purchase.status == PurchaseStatus.purchased ||
-          purchase.status == PurchaseStatus.restored) {
-        await _verifyWithBackend(purchase);
-      } else if (purchase.status == PurchaseStatus.error) {
-        state = state.copyWith(
-          isLoading: false,
-          errorMessage: purchase.error?.message ?? 'Purchase failed.',
-        );
-      }
-
-      if (purchase.pendingCompletePurchase) {
-        await _iap.completePurchase(purchase);
+      if (!mounted) return;
+      switch (purchase.status) {
+        case PurchaseStatus.purchased:
+        case PurchaseStatus.restored:
+          await _verifyWithBackend(purchase);
+        case PurchaseStatus.error:
+          _showError(purchase.error?.message ?? 'Purchase failed.');
+        case PurchaseStatus.pending:
+          state = state.copyWith(isLoading: false, statusMessage: 'Payment pending.');
+        case PurchaseStatus.canceled:
+          state = state.copyWith(isLoading: false, statusMessage: 'Purchase canceled.');
       }
     }
   }
 
   Future<void> _verifyWithBackend(PurchaseDetails purchase) async {
     try {
-      final token = purchase.verificationData.serverVerificationData;
-      await _api.post('/api/subscriptions/verify', data: {
+      final result = await _api.post('/api/subscriptions/verify', data: {
         'productId': purchase.productID,
-        'purchaseToken': token,
+        'purchaseToken': purchase.verificationData.serverVerificationData,
         if (purchase.purchaseID != null) 'orderId': purchase.purchaseID,
       });
+      if (!mounted) return;
       _ref.invalidate(usageSummaryProvider);
+      // Older servers return the subscription status and expiration only.
+      if (!hasSubscriptionAccess(result, DateTime.now())) {
+        _showError('Google Play has not confirmed an active subscription.');
+        return;
+      }
+      if (purchase.pendingCompletePurchase) {
+        await _iap.completePurchase(purchase);
+      }
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         statusMessage: 'Subscription verified and activated.',
       );
     } on AppException catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: e.message);
+      _showError(e.message);
+    } catch (_) {
+      _showError('Could not confirm your subscription. Try Restore purchases.');
     }
   }
 

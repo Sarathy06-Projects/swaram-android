@@ -18,6 +18,7 @@ class ApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          options.followRedirects = false;
           final session = await _storage.readSession();
           if (session != null && session.token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer ${session.token}';

@@ -27,13 +27,11 @@ import com.svaram.app.audio.WavAudioRecorder
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.RecordingEventBus
 import com.svaram.app.language.SpeechConfigSnapshot
-import com.svaram.app.network.NativeAuthGrant
 import com.svaram.app.network.NativeTranscriptionClient
 import com.svaram.app.overlay.SvaramOverlayService
 import java.io.File
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -80,7 +78,6 @@ class SvaramRecordingService : Service() {
     private var maxDurationSeconds: Int = 120
     private var isTranscribingNative = false
     private var activeSessionConfig = SpeechConfigSnapshot()
-    private var preAuthFuture: Future<NativeAuthGrant>? = null
 
     private var lastOverlaySecSynced: Long = -1L
 
@@ -245,18 +242,6 @@ class SvaramRecordingService : Service() {
         if (recorder.active()) {
             hasRunningSession = true
             SvaramAccessibilityService.onRecordingStartedFromOverlayOrApp()
-            val willUseFlutter = source == SOURCE_APP && RecordingEventBus.hasActiveListener()
-            preAuthFuture = if (!willUseFlutter) {
-                workerExecutor.submit<NativeAuthGrant> {
-                    NativeTranscriptionClient.preAuthorize(
-                        context = applicationContext,
-                        sessionConfig = activeSessionConfig,
-                        estimatedSec = maxDurationSeconds,
-                    )
-                }
-            } else {
-                null
-            }
             RecordingEventBus.emit(
                 "started",
                 mapOf(
@@ -298,29 +283,10 @@ class SvaramRecordingService : Service() {
         }
     }
 
-    private fun cancelPreAuth(reasonCode: String = "CANCELLED") {
-        val pending = preAuthFuture
-        preAuthFuture = null
-        if (pending != null) {
-            workerExecutor.execute {
-                try {
-                    if (pending.isDone) {
-                        NativeTranscriptionClient.abandonAuthorizedJob(pending.get(), reasonCode)
-                    } else {
-                        pending.cancel(true)
-                    }
-                } catch (_: Exception) {
-                    // Best-effort cleanup
-                }
-            }
-        }
-    }
-
     private fun handleCancel() {
         hasRunningSession = false
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
-        cancelPreAuth("CANCELLED")
         recorder.cancel()
         isTranscribingNative = false
         SvaramAccessibilityService.onRecordingCancelled()
@@ -334,13 +300,9 @@ class SvaramRecordingService : Service() {
     private fun handleStop() {
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
-        val sessionPreAuth = preAuthFuture
-        preAuthFuture = null
         val result = recorder.stop()
         if (result == null) {
             hasRunningSession = false
-            preAuthFuture = sessionPreAuth
-            cancelPreAuth("CANCELLED")
             SvaramAccessibilityService.onRecordingCancelled()
             RecordingEventBus.emit("idle")
             notifyListeners(ServiceStatus(phase = Phase.IDLE, source = activeSource))
@@ -352,8 +314,6 @@ class SvaramRecordingService : Service() {
 
         if (result.dataBytes <= 0L) {
             hasRunningSession = false
-            preAuthFuture = sessionPreAuth
-            cancelPreAuth("RECORDING_TOO_SHORT")
             File(result.filePath).delete()
             SvaramAccessibilityService.onRecordingCancelled()
             emitError(
@@ -371,8 +331,6 @@ class SvaramRecordingService : Service() {
 
         if (shouldUseFlutterPipeline) {
             hasRunningSession = false
-            preAuthFuture = sessionPreAuth
-            cancelPreAuth("HANDOFF_TO_FLUTTER")
             RecordingEventBus.emit(
                 "stopped",
                 mapOf(
@@ -410,7 +368,6 @@ class SvaramRecordingService : Service() {
                 filePath = result.filePath,
                 durationMs = result.durationMs,
                 sessionConfig = activeSessionConfig,
-                preAuthFuture = sessionPreAuth,
                 onTranscriptReady = { text, detectedLang, _ ->
                     if (deliveredEarly.compareAndSet(false, true)) {
                         mainHandler.post {

@@ -15,6 +15,16 @@ import {
 } from "@/lib/validation/schemas";
 
 describe("usage calculation and transcription completion", () => {
+  it("accepts the full Pro recording including the capture tail", () => {
+    const payload = {
+      jobId: "ad72bd00-b619-430f-8edb-cc93b85d6518",
+      status: "completed",
+      audioDurationSeconds: 10800.24,
+    };
+    expect(completeTranscriptionSchema.safeParse(payload).success).toBe(true);
+    expect(calculateChargeableSeconds(payload.audioDurationSeconds, 10800)).toBe(10800);
+  });
+
   it("rounds up fractional seconds and clamps to maxAuthorizedSeconds", () => {
     expect(calculateChargeableSeconds(0, 120)).toBe(0);
     expect(calculateChargeableSeconds(-5, 120)).toBe(0);
@@ -29,6 +39,10 @@ describe("usage calculation and transcription completion", () => {
           select: () => ({
             from: () => ({
               where: () => ({
+                for(mode: string) {
+                  expect(mode).toBe("update");
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: "job-1",
@@ -61,6 +75,10 @@ describe("usage calculation and transcription completion", () => {
           select: () => ({
             from: () => ({
               where: () => ({
+                for(mode: string) {
+                  expect(mode).toBe("update");
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: "job-1",
@@ -100,6 +118,10 @@ describe("usage calculation and transcription completion", () => {
           select: () => ({
             from: () => ({
               where: () => ({
+                for(mode: string) {
+                  expect(mode).toBe("update");
+                  return this;
+                },
                 limit: async () => [
                   {
                     id: "job-2",
@@ -143,6 +165,10 @@ describe("usage calculation and transcription completion", () => {
           select: () => ({
             from: () => ({
               where: () => ({
+                for(mode: string) {
+                  expect(mode).toBe("update");
+                  return this;
+                },
                 limit: async () => {
                   selectCall++;
                   if (selectCall === 1) {

@@ -43,11 +43,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary =
         isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
-    final textSecondary =
-        isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
-
-    final completedCount = snapshot.completedCount;
-    final allDone = snapshot.allCompleted;
+    final allDone = snapshot.isReadyForDictation;
 
     return SvaramAmbientScaffold(
       body: Center(
@@ -60,43 +56,8 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: LinearProgressIndicator(
-                          value: completedCount / 3,
-                          minHeight: 5,
-                          backgroundColor: isDark
-                              ? SvaramTheme.darkBorder
-                              : SvaramTheme.borderNeutral,
-                          color: SvaramTheme.primaryBlue,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Setup progress: $completedCount of 3 completed.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: textSecondary,
-                            ),
-                          ),
-                          if (allDone)
-                            const Text(
-                              'Ready',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: SvaramTheme.successGreen,
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
                       Text(
-                        'A few things to get\nstarted.',
+                        allDone ? 'Ready to dictate' : 'Set up dictation',
                         style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.w700,
@@ -140,20 +101,28 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                         onOpenSettings: controller.openAppSettings,
                       ),
                       const SizedBox(height: 14),
-                      _OverlayPermissionCard(
-                        status: snapshot.overlayStatus,
-                        isLoading:
-                            permState.activeAction == PermissionActionType.overlay,
-                        isBusy: permState.isBusy,
-                        onEnable: controller.openOverlaySettings,
-                      ),
-                      const SizedBox(height: 14),
-                      _AccessibilityPermissionCard(
-                        status: snapshot.accessibilityStatus,
-                        isLoading: permState.activeAction ==
-                            PermissionActionType.accessibility,
-                        isBusy: permState.isBusy,
-                        onEnable: controller.openAccessibilitySettings,
+                      ExpansionTile(
+                        title: const Text('Automatic insertion (optional)'),
+                        subtitle: const Text(
+                          'Some payment apps may block payments when Accessibility is on. You can leave it off and copy text from Swaram.',
+                        ),
+                        children: [
+                          _OverlayPermissionCard(
+                            status: snapshot.overlayStatus,
+                            isLoading:
+                                permState.activeAction == PermissionActionType.overlay,
+                            isBusy: permState.isBusy,
+                            onEnable: controller.openOverlaySettings,
+                          ),
+                          const SizedBox(height: 14),
+                          _AccessibilityPermissionCard(
+                            status: snapshot.accessibilityStatus,
+                            isLoading: permState.activeAction ==
+                                PermissionActionType.accessibility,
+                            isBusy: permState.isBusy,
+                            onEnable: controller.openAccessibilitySettings,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 14),
                       _NotificationPermissionCard(
@@ -202,7 +171,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  "You're all set. Swaram is ready.",
+                                  "In-app dictation is ready.",
                                   style: TextStyle(
                                     color: SvaramTheme.successGreen,
                                     fontWeight: FontWeight.w600,

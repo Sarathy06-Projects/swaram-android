@@ -117,16 +117,7 @@ class PermissionSnapshot {
   bool get overlay => overlayStatus == OverlayPermissionStatus.granted;
   bool get accessibility => accessibilityStatus == AccessibilityServiceStatus.enabled;
 
-  int get completedCount {
-    var count = 0;
-    if (microphone) count++;
-    if (overlay) count++;
-    if (accessibility) count++;
-    return count;
-  }
-
-  bool get allCompleted => completedCount == 3;
-  bool get isReadyForDictation => microphone && overlay && accessibility;
+  bool get isReadyForDictation => microphone;
 
   factory PermissionSnapshot.fromMap(Map<Object?, Object?> map) {
     final micBool = (map['microphone'] as bool?) ?? false;

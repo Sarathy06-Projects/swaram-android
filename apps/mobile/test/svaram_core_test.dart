@@ -282,8 +282,19 @@ class _FakeApiClient extends ApiClient {
 }
 
 void main() {
+  test('only confirms current subscription entitlements', () {
+    final now = DateTime.utc(2026, 12, 17);
+    final result = {
+      'subscription': {'status': 'canceled', 'expiresAt': '2026-12-18T00:00:00Z'},
+    };
+    expect(hasSubscriptionAccess(result, now), isTrue);
+    expect(hasSubscriptionAccess(result, now.add(const Duration(days: 1))), isFalse);
+    expect(hasSubscriptionAccess({...result, 'isEntitled': false}, now), isFalse);
+    expect(hasSubscriptionAccess({}, now), isFalse);
+  });
+
   group('PermissionSnapshot', () {
-    test('parses granular wire states including Accessibility and computes completion out of 3', () {
+    test('in-app dictation requires only the microphone', () {
       final partial = PermissionSnapshot.fromMap({
         'microphoneStatus': 'permanently_denied',
         'overlayStatus': 'granted',
@@ -295,8 +306,6 @@ void main() {
       expect(partial.microphoneStatus, MicrophonePermissionStatus.permanentlyDenied);
       expect(partial.overlayStatus, OverlayPermissionStatus.granted);
       expect(partial.accessibilityStatus, AccessibilityServiceStatus.disabled);
-      expect(partial.completedCount, 1);
-      expect(partial.allCompleted, isFalse);
       expect(partial.isReadyForDictation, isFalse);
 
       final complete = PermissionSnapshot.fromMap({
@@ -307,8 +316,6 @@ void main() {
         'notifications': true,
       });
 
-      expect(complete.completedCount, 3);
-      expect(complete.allCompleted, isTrue);
       expect(complete.isReadyForDictation, isTrue);
       expect(complete.assistantState, 'READY');
     });
@@ -336,12 +343,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Setup progress: 0 of 3 completed.'), findsOneWidget);
+      expect(find.text('Set up dictation'), findsOneWidget);
       expect(find.text('Open Settings'), findsOneWidget);
       expect(find.text('Keyboard activation'), findsNothing);
       expect(find.text('Select Keyboard'), findsNothing);
       expect(find.text('Continue for now'), findsOneWidget);
 
+      expect(find.text('Accessibility assistant'), findsNothing);
+      expect(find.textContaining('payment apps'), findsOneWidget);
+      final optional = find.text('Automatic insertion (optional)');
+      await tester.ensureVisible(optional);
+      await tester.tap(optional);
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('Accessibility assistant'), 200);
       await tester.pumpAndSettle();
       expect(find.text('Accessibility assistant'), findsOneWidget);
@@ -356,13 +369,13 @@ void main() {
       expect(fakeBridge.openAccessibilitySettingsCalls, 1);
     });
 
-    testWidgets('shows completion banner when all 3 permissions enabled and navigates to home page',
+    testWidgets('microphone alone completes setup and navigates home',
         (tester) async {
       final fakeBridge = _FakeNativeBridge(
         const PermissionSnapshot(
           microphoneStatus: MicrophonePermissionStatus.granted,
-          overlayStatus: OverlayPermissionStatus.granted,
-          accessibilityStatus: AccessibilityServiceStatus.enabled,
+          overlayStatus: OverlayPermissionStatus.notGranted,
+          accessibilityStatus: AccessibilityServiceStatus.disabled,
           notifications: true,
         ),
       );
@@ -391,13 +404,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Setup progress: 3 of 3 completed.'), findsOneWidget);
+      expect(find.text('Ready to dictate'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text("You're all set. Swaram is ready."),
+        find.text("In-app dictation is ready."),
         200,
       );
-      expect(find.text("You're all set. Swaram is ready."), findsOneWidget);
+      expect(find.text("In-app dictation is ready."), findsOneWidget);
 
+      expect(fakeBridge.openAccessibilitySettingsCalls, 0);
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
 

@@ -275,11 +275,12 @@ class WavAudioRecorder(
             }
         }
 
-        isPaused.set(false)
         isCapturing.set(false)
         segmentStartMs = 0L
 
+        // Keep discarding paused audio until the read thread has actually stopped.
         releaseHardwareAndJoin()
+        isPaused.set(false)
         isRecording.set(false)
 
         val file = outputFile
@@ -289,9 +290,14 @@ class WavAudioRecorder(
             return null
         }
 
+        val dataBytes = (file.length() - 44L).coerceAtLeast(0L)
+        // Ignore tail padding when deciding if at least 150 ms was captured.
+        val minimumBytes = outputSampleRateHz * 2L * 150 / 1000
+        if (dataBytes < minimumBytes) {
+            return RecordingResult(file.absolutePath, totalMs, file.length(), 0L, 0)
+        }
         val enhancement = postProcessAndFinalizeWav(file, outputSampleRateHz)
         val byteSize = file.length()
-        val dataBytes = (byteSize - 44L).coerceAtLeast(0L)
         return RecordingResult(
             filePath = file.absolutePath,
             durationMs = totalMs.coerceAtLeast(0L),
@@ -363,6 +369,7 @@ class WavAudioRecorder(
         var hpPrevX = 0.0
         var hpPrevY = 0.0
         var lastAmpEmitMs = 0L
+        var capturedSamples = 0L
 
         try {
             FileOutputStream(targetFile).use { fos ->
@@ -404,6 +411,7 @@ class WavAudioRecorder(
 
                     if (sampleReadCount > 0) {
                         if (!isPaused.get()) {
+                            capturedSamples += sampleReadCount
                             val outShorts: ShortArray
                             val outLen: Int
                             if (decimator != null) {
@@ -437,9 +445,10 @@ class WavAudioRecorder(
                         } else if (isCapturing.get()) {
                             onAmplitude(0.0)
                         }
-                    } else if (sampleReadCount == 0 && !isCapturing.get()) {
-                        if (decimator != null) {
-                            val tail = decimator.process(DoubleArray(12), 12)
+                    } else if (!isCapturing.get()) {
+                        if (decimator != null && capturedSamples > 0 && !isCancelled.get()) {
+                            val delay = AudioDspProcessor.FIR_DELAY
+                            val tail = decimator.process(DoubleArray(delay), delay)
                             if (tail.isNotEmpty()) {
                                 var bIdx = 0
                                 for (s in tail) {

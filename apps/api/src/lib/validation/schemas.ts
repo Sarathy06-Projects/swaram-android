@@ -44,6 +44,7 @@ export const authorizeTranscriptionSchema = z.object({
   codeSwitchEnglish: z.boolean().optional(),
   indianEnglishAccent: z.boolean().optional(),
   customKeyterms: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  autoPunctuation: z.boolean().optional(),
   estimatedDurationSeconds: z.number().int().min(1).max(10800).optional(),
 });
 
@@ -53,7 +54,7 @@ export const completeTranscriptionSchema = z.object({
   transcriptText: z.string().max(100_000).optional(),
   detectedLanguage: z.string().max(20).optional(),
   confidence: z.number().min(0).max(1).optional(),
-  audioDurationSeconds: z.number().min(0).max(3600).optional(),
+  audioDurationSeconds: z.number().min(0).max(10801).optional(),
   deepgramRequestId: z.string().min(1).max(128).optional(),
   errorCode: z.string().max(64).optional(),
 });

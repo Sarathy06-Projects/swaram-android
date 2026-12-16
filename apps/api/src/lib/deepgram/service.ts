@@ -1,4 +1,5 @@
-import { UpstreamError } from "@/lib/errors/api-error";
+import "server-only";
+import { BadRequestError, UpstreamError } from "@/lib/errors/api-error";
 import {
   getLanguageCapability,
   resolveFixedLanguageOrThrow,
@@ -11,6 +12,19 @@ import { getOptionalEnv, requireEnv } from "@/lib/utils/env";
 const DEEPGRAM_AUTH_GRANT_URL = "https://api.deepgram.com/v1/auth/grant";
 const DEEPGRAM_LISTEN_URL = "https://api.deepgram.com/v1/listen";
 const REQUEST_TIMEOUT_MS = 8000;
+const GRANT_TTL_SECONDS = 30;
+
+// Only the two fixed Deepgram operations below receive the permanent key.
+function deepgramRequest(url: string, init: RequestInit) {
+  const apiKey = requireEnv("DEEPGRAM_API_KEY");
+  return fetch(url, {
+    ...init,
+    headers: { Authorization: `Token ${apiKey}`, "Content-Type": "application/json" },
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+}
 
 export interface DeepgramGrantResult {
   accessToken: string;
@@ -39,24 +53,12 @@ export interface DeepgramPrerecordedConfig {
  * The returned Bearer token carries usage::write scope for /v1/listen
  * and cannot access Deepgram project or key management endpoints.
  */
-export async function grantDeepgramTemporaryToken(
-  ttlSeconds = 120,
-  fetchImpl: typeof fetch = fetch,
-): Promise<DeepgramGrantResult> {
-  const apiKey = requireEnv("DEEPGRAM_API_KEY");
-  const clampedTtl = Math.max(30, Math.min(3600, Math.floor(ttlSeconds)));
-
-  let lastError: unknown;
+export async function grantDeepgramTemporaryToken(): Promise<DeepgramGrantResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await fetchImpl(DEEPGRAM_AUTH_GRANT_URL, {
+      const response = await deepgramRequest(DEEPGRAM_AUTH_GRANT_URL, {
         method: "POST",
-        headers: {
-          Authorization: `Token ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ ttl_seconds: clampedTtl }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        body: JSON.stringify({ ttl_seconds: GRANT_TTL_SECONDS }),
       });
 
       if (!response.ok) {
@@ -74,7 +76,14 @@ export async function grantDeepgramTemporaryToken(
         expires_in?: number;
       };
 
-      if (!data.access_token || typeof data.expires_in !== "number") {
+      if (
+        typeof data?.access_token !== "string" ||
+        !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(data.access_token) ||
+        data.access_token === requireEnv("DEEPGRAM_API_KEY") ||
+        typeof data.expires_in !== "number" ||
+        !Number.isInteger(data.expires_in) ||
+        data.expires_in <= 0 || data.expires_in > GRANT_TTL_SECONDS
+      ) {
         throw new UpstreamError(
           "Deepgram token grant returned an invalid payload",
           "DEEPGRAM_INVALID_RESPONSE",
@@ -86,7 +95,6 @@ export async function grantDeepgramTemporaryToken(
         expiresIn: data.expires_in,
       };
     } catch (error) {
-      lastError = error;
       if (error instanceof UpstreamError) {
         throw error;
       }
@@ -94,7 +102,7 @@ export async function grantDeepgramTemporaryToken(
   }
 
   throw new UpstreamError(
-    lastError instanceof Error ? "Unable to reach Deepgram auth service" : "Deepgram error",
+    "Unable to reach Deepgram auth service",
     "DEEPGRAM_UNAVAILABLE",
   );
 }
@@ -151,27 +159,29 @@ export function buildDeepgramUploadConfig(options: {
     const { validHints, excludedHints } = sanitizeMultilingualHints(
       options.preferredLanguageHints,
     );
-    if (validHints.length === 0 && excludedHints.length === 1) {
-      const standalone = getLanguageCapability(excludedHints[0]);
-      if (standalone && standalone.supportsNova3Monolingual) {
-        params.set("language", standalone.code);
-        return {
-          uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
-          fallbackUploadUrl: null,
-          allowedLanguages: [standalone.code],
-          model: "nova-3",
-          recognitionMode: "auto",
-          language: standalone.code,
-          deepgramLanguage: standalone.code,
-          languageHints: [],
-          excludedHints: [],
-          codeSwitchActive: false,
-          keyterms,
-          smartFormat: options.autoPunctuation,
-          numerals: options.autoPunctuation,
-          punctuate: options.autoPunctuation,
-        };
-      }
+    // A single selection is a language constraint, not a detection hint.
+    const standalone = validHints.length === 1 ? validHints[0]
+      : validHints.length === 0 && excludedHints.length === 1
+        ? getLanguageCapability(excludedHints[0])?.code : undefined;
+    // Keep the multilingual decoder for Telugu and Kannada in auto mode:
+    // it preserved more words in our short-utterance benchmark.
+    if (standalone && !["te", "kn"].includes(standalone)) {
+      const mono = buildDeepgramUploadConfig({
+        ...options, recognitionMode: "fixed", language: standalone, codeSwitchEnglish: false,
+      });
+      return { ...mono, recognitionMode: "auto", excludedHints: validHints.length ? excludedHints : [] };
+    }
+    if (!validHints.length && excludedHints.length) {
+      throw new BadRequestError("Select one standalone language or supported multilingual languages.", "UNSUPPORTED_LANGUAGE");
+    }
+
+    // Only retry a bilingual pair if there is one unambiguous non-English target.
+    const other = validHints.filter((code) => code !== "en");
+    let fallbackUploadUrl: string | null = null;
+    if (validHints.length <= 2 && other.length === 1 && other[0]) {
+      const strict = buildBaseListenParams(options.autoPunctuation, keyterms);
+      strict.set("language", other[0]);
+      fallbackUploadUrl = `${DEEPGRAM_LISTEN_URL}?${strict}`;
     }
 
     params.set("language", "multi");
@@ -184,8 +194,8 @@ export function buildDeepgramUploadConfig(options: {
 
     return {
       uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
-      fallbackUploadUrl: null,
-      allowedLanguages: [],
+      fallbackUploadUrl,
+      allowedLanguages: validHints,
       model: "nova-3",
       recognitionMode: "auto",
       language: "multi",
@@ -259,24 +269,16 @@ export function buildDeepgramUploadConfig(options: {
  */
 export async function verifyDeepgramRequestDuration(
   requestId: string,
-  fetchImpl: typeof fetch = fetch,
 ): Promise<{ verifiedDurationSeconds: number } | null> {
   const projectId = getOptionalEnv("DEEPGRAM_PROJECT_ID");
   if (!projectId) {
     return null;
   }
 
-  const apiKey = requireEnv("DEEPGRAM_API_KEY");
   const url = `https://api.deepgram.com/v1/projects/${encodeURIComponent(projectId)}/requests/${encodeURIComponent(requestId)}`;
 
   try {
-    const response = await fetchImpl(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Token ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    const response = await deepgramRequest(url, { method: "GET" });
 
     if (!response.ok) {
       return null;

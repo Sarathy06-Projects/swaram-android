@@ -48,8 +48,8 @@ export async function syncAndListNotifications(
       userId,
       sourceKey: "welcome_setup",
       category: "setup",
-      title: "Set up voice everywhere",
-      body: "Verify microphone and floating bubble so dictation works inside any Android app.",
+      title: "Get started with dictation",
+      body: "Allow microphone access to dictate in Swaram. Automatic insertion in other apps is optional.",
       actionRoute: "/permissions",
     },
   ];

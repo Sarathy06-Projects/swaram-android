@@ -63,7 +63,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                       ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: LinearProgressIndicator(
-                          value: completedCount / 2,
+                          value: completedCount / 3,
                           minHeight: 5,
                           backgroundColor: isDark
                               ? SvaramTheme.darkBorder
@@ -76,7 +76,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Setup progress: $completedCount of 2 completed.',
+                            'Setup progress: $completedCount of 3 completed.',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
@@ -146,6 +146,14 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                             permState.activeAction == PermissionActionType.overlay,
                         isBusy: permState.isBusy,
                         onEnable: controller.openOverlaySettings,
+                      ),
+                      const SizedBox(height: 14),
+                      _AccessibilityPermissionCard(
+                        status: snapshot.accessibilityStatus,
+                        isLoading: permState.activeAction ==
+                            PermissionActionType.accessibility,
+                        isBusy: permState.isBusy,
+                        onEnable: controller.openAccessibilitySettings,
                       ),
                       const SizedBox(height: 14),
                       _NotificationPermissionCard(
@@ -295,6 +303,59 @@ class _OverlayPermissionCard extends StatelessWidget {
               buttonLabel: 'Enable',
               isLoading: isLoading,
               onPressed: (isBusy || isUnavailable) ? null : onEnable,
+            ),
+    );
+  }
+}
+
+class _AccessibilityPermissionCard extends StatelessWidget {
+  const _AccessibilityPermissionCard({
+    required this.status,
+    required this.isLoading,
+    required this.isBusy,
+    required this.onEnable,
+  });
+
+  final AccessibilityServiceStatus status;
+  final bool isLoading;
+  final bool isBusy;
+  final VoidCallback onEnable;
+
+  @override
+  Widget build(BuildContext context) {
+    final isEnabled = status == AccessibilityServiceStatus.enabled;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hintColor =
+        isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
+
+    return _PermissionCardShell(
+      icon: Icons.accessibility_new_rounded,
+      iconColor: SvaramTheme.primaryBlue,
+      iconBgLight: const Color(0xFFEAF2FF),
+      title: 'Accessibility assistant',
+      description:
+          'Detects editable text fields to show the bubble above your existing keyboard and inserts dictated text directly. Passwords and PINs are ignored.',
+      bottomRow: isEnabled
+          ? const _EnabledActiveRow()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ActionStatusRow(
+                  statusText: 'Not enabled',
+                  buttonLabel: 'Enable',
+                  isLoading: isLoading,
+                  onPressed: isBusy ? null : onEnable,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Your existing keyboard stays unchanged. Select "Swaram Input Assistant" in Accessibility settings.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: hintColor,
+                  ),
+                ),
+              ],
             ),
     );
   }

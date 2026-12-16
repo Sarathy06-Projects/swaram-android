@@ -49,6 +49,7 @@ class _FakeNativeBridge extends NativeBridge {
   int requestNotificationCalls = 0;
   int requestMicCalls = 0;
   int openOverlaySettingsCalls = 0;
+  int openAccessibilitySettingsCalls = 0;
   int startRecordingCalls = 0;
   int sendTestNotificationCalls = 0;
 
@@ -67,6 +68,7 @@ class _FakeNativeBridge extends NativeBridge {
     snapshot = PermissionSnapshot(
       microphoneStatus: snapshot.microphoneStatus,
       overlayStatus: snapshot.overlayStatus,
+      accessibilityStatus: snapshot.accessibilityStatus,
       notifications: true,
       notificationStatus: NotificationPermissionStatus.granted,
     );
@@ -86,6 +88,11 @@ class _FakeNativeBridge extends NativeBridge {
   @override
   Future<void> openOverlaySettings() async {
     openOverlaySettingsCalls++;
+  }
+
+  @override
+  Future<void> openAccessibilitySettings() async {
+    openAccessibilitySettingsCalls++;
   }
 
   @override
@@ -274,37 +281,45 @@ class _FakeApiClient extends ApiClient {
 
 void main() {
   group('PermissionSnapshot', () {
-    test('parses granular wire states and calculates completion count without keyboard', () {
+    test('parses granular wire states including Accessibility and computes completion out of 3', () {
       final partial = PermissionSnapshot.fromMap({
         'microphoneStatus': 'permanently_denied',
         'overlayStatus': 'granted',
+        'accessibilityStatus': 'disabled',
+        'assistantState': 'HIDDEN',
         'notifications': true,
       });
 
       expect(partial.microphoneStatus, MicrophonePermissionStatus.permanentlyDenied);
       expect(partial.overlayStatus, OverlayPermissionStatus.granted);
+      expect(partial.accessibilityStatus, AccessibilityServiceStatus.disabled);
       expect(partial.completedCount, 1);
       expect(partial.allCompleted, isFalse);
+      expect(partial.isReadyForDictation, isFalse);
 
       final complete = PermissionSnapshot.fromMap({
         'microphoneStatus': 'granted',
         'overlayStatus': 'granted',
+        'accessibilityStatus': 'enabled',
+        'assistantState': 'READY',
         'notifications': true,
       });
 
-      expect(complete.completedCount, 2);
+      expect(complete.completedCount, 3);
       expect(complete.allCompleted, isTrue);
       expect(complete.isReadyForDictation, isTrue);
+      expect(complete.assistantState, 'READY');
     });
   });
 
   group('PermissionsScreen widget behavior', () {
-    testWidgets('shows permanently denied state accurately without keyboard card',
+    testWidgets('shows Accessibility assistant setup without IME keyboard and opens Android Accessibility settings',
         (tester) async {
       final fakeBridge = _FakeNativeBridge(
         const PermissionSnapshot(
           microphoneStatus: MicrophonePermissionStatus.permanentlyDenied,
           overlayStatus: OverlayPermissionStatus.notGranted,
+          accessibilityStatus: AccessibilityServiceStatus.disabled,
           notifications: true,
         ),
       );
@@ -319,19 +334,33 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Setup progress: 0 of 2 completed.'), findsOneWidget);
+      expect(find.text('Setup progress: 0 of 3 completed.'), findsOneWidget);
       expect(find.text('Open Settings'), findsOneWidget);
       expect(find.text('Keyboard activation'), findsNothing);
       expect(find.text('Select Keyboard'), findsNothing);
       expect(find.text('Continue for now'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('Accessibility assistant'), 200);
+      await tester.pumpAndSettle();
+      expect(find.text('Accessibility assistant'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Your existing keyboard stays unchanged. Select "Swaram Input Assistant" in Accessibility settings.'),
+        200,
+      );
+      await tester.pumpAndSettle();
+      final enableButtons = find.widgetWithText(FilledButton, 'Enable');
+      await tester.tap(enableButtons.last);
+      await tester.pumpAndSettle();
+      expect(fakeBridge.openAccessibilitySettingsCalls, 1);
     });
 
-    testWidgets('shows completion banner and navigates to blank home page',
+    testWidgets('shows completion banner when all 3 permissions enabled and navigates to home page',
         (tester) async {
       final fakeBridge = _FakeNativeBridge(
         const PermissionSnapshot(
           microphoneStatus: MicrophonePermissionStatus.granted,
           overlayStatus: OverlayPermissionStatus.granted,
+          accessibilityStatus: AccessibilityServiceStatus.enabled,
           notifications: true,
         ),
       );
@@ -360,7 +389,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Setup progress: 2 of 2 completed.'), findsOneWidget);
+      expect(find.text('Setup progress: 3 of 3 completed.'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text("You're all set. Swaram is ready."),
         200,
@@ -671,6 +700,46 @@ void main() {
       expect(storage.stored?.token, 'verified-jwt-token');
       expect(fakeBridge.syncedSessionToken, 'verified-jwt-token');
     });
+
+    testWidgets('routes directly to home when all 3 setup permissions are already completed',
+        (tester) async {
+      final fakeBridge = _FakeNativeBridge(
+        const PermissionSnapshot(
+          microphoneStatus: MicrophonePermissionStatus.granted,
+          overlayStatus: OverlayPermissionStatus.granted,
+          accessibilityStatus: AccessibilityServiceStatus.enabled,
+          notifications: true,
+        ),
+      );
+      final storage = _InMemorySessionStorage();
+      final apiClient = _FakeApiClient(storage);
+      final router = GoRouter(
+        initialLocation: '/sign-in',
+        routes: [
+          GoRoute(path: '/sign-in', builder: (_, __) => const SignInScreen()),
+          GoRoute(path: '/permissions', builder: (_, __) => const PermissionsScreen()),
+          GoRoute(path: '/home', builder: (_, __) => const HomeScreen()),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            nativeBridgeProvider.overrideWithValue(fakeBridge),
+            sessionStorageProvider.overrideWithValue(storage),
+            apiClientProvider.overrideWithValue(apiClient),
+            googleSignInProvider.overrideWithValue(_FakeGoogleSignIn()),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(PermissionsScreen), findsNothing);
+    });
   });
 
   group('UsageSummaryModel', () {
@@ -746,6 +815,7 @@ void main() {
       final bridge = _FakeNativeBridge(const PermissionSnapshot(
         microphoneStatus: MicrophonePermissionStatus.granted,
         overlayStatus: OverlayPermissionStatus.granted,
+        accessibilityStatus: AccessibilityServiceStatus.enabled,
         notifications: true,
       ));
       final api = _FakeApiClient(storage);

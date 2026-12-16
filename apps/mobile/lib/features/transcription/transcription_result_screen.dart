@@ -71,7 +71,6 @@ class _TranscriptionResultScreenState
       } catch (_) {}
     }
 
-    await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     ref.read(dictationControllerProvider.notifier).reset();
     context.go('/home');
@@ -249,7 +248,7 @@ class _TranscriptionResultScreenState
                 ],
                 const SizedBox(height: 8),
                 Text(
-                  'Use the floating bubble in WhatsApp, Gmail, or browsers to dictate and copy text straight into your field.',
+                  'Use the floating bubble in WhatsApp, Gmail, or browsers to dictate and insert text straight into your active field.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: textSecondary),
                 ),

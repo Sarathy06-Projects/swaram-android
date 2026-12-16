@@ -53,10 +53,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final perms = ref.read(permissionControllerProvider).snapshot;
     if (_pendingEnableBubbleAfterResume) {
       _pendingEnableBubbleAfterResume = false;
-      if (perms.overlay) {
-        await ref.read(permissionControllerProvider.notifier).showOverlayBubble();
+      if (perms.overlay && perms.accessibility) {
         await ref.read(languagePreferencesProvider.notifier).setFloatingEnabled(true);
         if (mounted) setState(() => _bubbleActive = true);
+      } else {
+        if (mounted) setState(() => _bubbleActive = false);
       }
     } else {
       await _loadBubbleState();
@@ -248,26 +249,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             borderColor: borderColor,
             children: [
               SwitchListTile(
-                title: const Text('Enable bubble'),
+                title: const Text('Auto-show floating bubble'),
                 subtitle: Text(
-                  perms.overlay ? 'Display above other apps' : 'Overlay permission needed',
+                  !perms.overlay
+                      ? 'Overlay permission needed'
+                      : (!perms.accessibility
+                          ? 'Enable Accessibility assistant to show above keyboard'
+                          : 'Appears automatically above your keyboard in any text field'),
                 ),
-                value: _bubbleActive && perms.overlay,
+                value: _bubbleActive && perms.overlay && perms.accessibility,
                 onChanged: (value) async {
-                  if (!perms.overlay) {
-                    if (value) {
-                      _pendingEnableBubbleAfterResume = true;
-                      await ref
-                          .read(permissionControllerProvider.notifier)
-                          .openOverlaySettings();
-                    }
-                    return;
-                  }
-                  if (value) {
+                  if (value && !perms.overlay) {
+                    _pendingEnableBubbleAfterResume = true;
                     await ref
                         .read(permissionControllerProvider.notifier)
-                        .showOverlayBubble();
-                  } else {
+                        .openOverlaySettings();
+                    return;
+                  }
+                  if (value && !perms.accessibility) {
+                    _pendingEnableBubbleAfterResume = true;
+                    await ref
+                        .read(permissionControllerProvider.notifier)
+                        .openAccessibilitySettings();
+                    return;
+                  }
+                  if (!value) {
                     await ref
                         .read(permissionControllerProvider.notifier)
                         .hideOverlayBubble();
@@ -277,6 +283,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       .setFloatingEnabled(value);
                   if (mounted) setState(() => _bubbleActive = value);
                 },
+              ),
+              Divider(height: 1, color: borderColor),
+              ListTile(
+                key: const Key('settings_accessibility_tile'),
+                title: const Text('Accessibility assistant'),
+                subtitle: Text(
+                  perms.accessibility
+                      ? 'Detects inputs & inserts dictation directly'
+                      : 'Tap to enable system-wide input detection',
+                ),
+                trailing: Text(
+                  perms.accessibility ? 'Enabled' : 'Enable',
+                  style: TextStyle(
+                    color: perms.accessibility
+                        ? SvaramTheme.successGreen
+                        : SvaramTheme.warningOrange,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onTap: () => ref
+                    .read(permissionControllerProvider.notifier)
+                    .openAccessibilitySettings(),
               ),
               Divider(height: 1, color: borderColor),
               SwitchListTile(

@@ -10,6 +10,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -36,6 +37,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.svaram.app.MainActivity
+import com.svaram.app.accessibility.InsertionOutcome
+import com.svaram.app.accessibility.SvaramAccessibilityService
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.RecordingEventBus
 import com.svaram.app.permissions.PermissionManager
@@ -85,6 +88,8 @@ class SvaramOverlayService : Service() {
     private var lastTranscriptText: String = ""
     private var lastInsertStatus: String = ""
     private var lastErrorMessage: String = ""
+    private var currentImeTopY: Int = 0
+    private var currentTargetRect: Rect? = null
 
     private var timerTextView: TextView? = null
     private var pauseBtnView: TextView? = null
@@ -93,6 +98,9 @@ class SvaramOverlayService : Service() {
     private val autoResetRunnable = Runnable {
         if (bubbleMode == BubbleMode.SUCCESS) {
             setMode(BubbleMode.IDLE)
+            if (SvaramAccessibilityService.isConnected()) {
+                SvaramAccessibilityService.notifyFallbackCardClosed()
+            }
         }
     }
 
@@ -144,8 +152,36 @@ class SvaramOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_SHOW -> showBubble()
+            ACTION_SHOW -> {
+                currentImeTopY = 0
+                currentTargetRect = null
+                showBubble(persistEnabled = true)
+            }
+            ACTION_SHOW_FOR_INPUT -> {
+                currentImeTopY = intent.getIntExtra(EXTRA_IME_TOP_Y, 0)
+                val l = intent.getIntExtra(EXTRA_TARGET_LEFT, -1)
+                val t = intent.getIntExtra(EXTRA_TARGET_TOP, -1)
+                val r = intent.getIntExtra(EXTRA_TARGET_RIGHT, -1)
+                val b = intent.getIntExtra(EXTRA_TARGET_BOTTOM, -1)
+                currentTargetRect = if (l >= 0 && t >= 0 && r > l && b > t) Rect(l, t, r, b) else null
+                if (NativeSessionStore.isFloatingBubbleEnabled(this)) {
+                    showBubble(persistEnabled = false)
+                }
+            }
             ACTION_HIDE -> hideBubbleAndStop()
+            ACTION_HIDE_AUTOMATIC -> {
+                val force = intent.getBooleanExtra(EXTRA_FORCE_HIDE, false)
+                currentImeTopY = 0
+                currentTargetRect = null
+                val busy = bubbleMode == BubbleMode.RECORDING ||
+                    bubbleMode == BubbleMode.PAUSED ||
+                    bubbleMode == BubbleMode.PROCESSING ||
+                    bubbleMode == BubbleMode.FALLBACK_CARD ||
+                    bubbleMode == BubbleMode.ERROR_CARD
+                if (force || !busy) {
+                    hideBubbleTemporarily()
+                }
+            }
             ACTION_SYNC_STATE -> {
                 val phaseName = intent.getStringExtra(EXTRA_PHASE) ?: "IDLE"
                 val durMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L)
@@ -219,7 +255,13 @@ class SvaramOverlayService : Service() {
         lastTranscriptText = transcriptText
         lastInsertStatus = insertStatus
         performHaptic()
-        setMode(BubbleMode.FALLBACK_CARD)
+
+        if (insertStatus == InsertionOutcome.INSERTED.wireValue) {
+            setMode(BubbleMode.SUCCESS)
+            mainHandler.postDelayed(autoResetRunnable, 1300L)
+        } else {
+            setMode(BubbleMode.FALLBACK_CARD)
+        }
     }
 
     private fun handleError(message: String) {
@@ -229,15 +271,19 @@ class SvaramOverlayService : Service() {
         setMode(BubbleMode.ERROR_CARD)
     }
 
-    private fun showBubble() {
+    private fun showBubble(persistEnabled: Boolean = true) {
         if (!Settings.canDrawOverlays(this)) {
             RecordingEventBus.emit("error", mapOf("code" to "OVERLAY_PERMISSION_DENIED"))
-            NativeSessionStore.setFloatingBubbleEnabled(this, false)
+            if (persistEnabled) {
+                NativeSessionStore.setFloatingBubbleEnabled(this, false)
+            }
             stopSelf()
             return
         }
 
-        NativeSessionStore.setFloatingBubbleEnabled(this, true)
+        if (persistEnabled) {
+            NativeSessionStore.setFloatingBubbleEnabled(this, true)
+        }
 
         if (rootContainer != null) {
             if (bubbleMode == BubbleMode.IDLE) {
@@ -248,13 +294,17 @@ class SvaramOverlayService : Service() {
             return
         }
 
-        val density = resources.displayMetrics.density
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val bounds = getUsableBounds()
         val idleSizePx = dp(IDLE_BUBBLE_SIZE_DP)
         val defaultX = bounds.maxX - idleSizePx - dp(12)
+        val defaultY = if (currentImeTopY > 0) {
+            (bounds.maxY - idleSizePx - dp(12)).coerceAtLeast(bounds.minY)
+        } else {
+            dp(220)
+        }
         val savedX = prefs.getInt(KEY_X, defaultX).coerceIn(bounds.minX, bounds.maxX - idleSizePx)
-        val savedY = prefs.getInt(KEY_Y, dp(220)).coerceIn(bounds.minY, bounds.maxY - idleSizePx)
+        val savedY = prefs.getInt(KEY_Y, defaultY).coerceIn(bounds.minY, bounds.maxY - idleSizePx)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -518,10 +568,10 @@ class SvaramOverlayService : Service() {
                         true
                     } else if (dropToClose) {
                         performHaptic()
-                        hideBubbleAndStop()
+                        hideBubbleTemporarily()
                         true
                     } else if (moved) {
-                        clampAndUpdateLayout(snapToEdge = true)
+                        clampAndUpdateLayout(snapToEdge = true, persistPosition = true)
                         true
                     } else {
                         performHaptic()
@@ -546,7 +596,7 @@ class SvaramOverlayService : Service() {
                     hideCloseTargetOverlay()
                     v.animate().scaleX(1f).scaleY(1f).alpha(IDLE_BUBBLE_ALPHA).setDuration(120).start()
                     if (moved) {
-                        clampAndUpdateLayout(snapToEdge = true)
+                        clampAndUpdateLayout(snapToEdge = true, persistPosition = true)
                     }
                     true
                 }
@@ -652,7 +702,7 @@ class SvaramOverlayService : Service() {
                 MotionEvent.ACTION_UP -> {
                     v.animate().scaleX(1f).scaleY(1f).setDuration(70).start()
                     if (moved) {
-                        clampAndUpdateLayout(snapToEdge = true)
+                        clampAndUpdateLayout(snapToEdge = true, persistPosition = true)
                     } else {
                         performHaptic()
                         SvaramRecordingService.stopRecording(this)
@@ -662,7 +712,7 @@ class SvaramOverlayService : Service() {
                 MotionEvent.ACTION_CANCEL -> {
                     v.animate().scaleX(1f).scaleY(1f).setDuration(70).start()
                     if (moved) {
-                        clampAndUpdateLayout(snapToEdge = true)
+                        clampAndUpdateLayout(snapToEdge = true, persistPosition = true)
                     }
                     true
                 }
@@ -720,7 +770,17 @@ class SvaramOverlayService : Service() {
     }
 
     private fun buildFallbackCardView(): View {
-        val reason = "Copied to clipboard — paste anywhere you need."
+        val (titleText, reasonText) = when (lastInsertStatus) {
+            InsertionOutcome.RESTRICTED_FIELD.wireValue -> {
+                "Insertion blocked" to "Direct insertion isn't allowed in protected or uneditable fields."
+            }
+            InsertionOutcome.TARGET_LOST.wireValue -> {
+                "Field focus changed" to "Focus moved away before dictation finished. Tap Copy to paste manually."
+            }
+            else -> {
+                "Direct insertion unavailable" to "This app doesn't support accessibility text insertion. Tap Copy to paste manually."
+            }
+        }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -740,7 +800,7 @@ class SvaramOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             addView(
                 TextView(this@SvaramOverlayService).apply {
-                    text = "Transcribed & copied"
+                    text = titleText
                     setTextColor(Color.WHITE)
                     textSize = 13f
                     typeface = Typeface.DEFAULT_BOLD
@@ -750,6 +810,9 @@ class SvaramOverlayService : Service() {
             addView(
                 makePillButton("✕", "#2E2E36", Color.WHITE) {
                     setMode(BubbleMode.IDLE)
+                    if (SvaramAccessibilityService.isConnected()) {
+                        SvaramAccessibilityService.notifyFallbackCardClosed()
+                    }
                 },
             )
         }
@@ -757,7 +820,7 @@ class SvaramOverlayService : Service() {
 
         card.addView(
             TextView(this).apply {
-                text = reason
+                text = reasonText
                 setTextColor(Color.parseColor("#A1A1AA"))
                 textSize = 11f
                 setPadding(0, dp(4), 0, dp(8))
@@ -784,9 +847,12 @@ class SvaramOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
             addView(
-                makePillButton("Copy again", "#4697CF", Color.WHITE) {
+                makePillButton("Copy to paste", "#4697CF", Color.WHITE) {
                     copyToClipboard(lastTranscriptText)
                     setMode(BubbleMode.IDLE)
+                    if (SvaramAccessibilityService.isConnected()) {
+                        SvaramAccessibilityService.notifyFallbackCardClosed()
+                    }
                 },
             )
         }
@@ -894,9 +960,18 @@ class SvaramOverlayService : Service() {
             }
             snippets.forEach { snippet ->
                 notesContainer.addView(
-                    makeMenuRow("Copy: ${snippet.title}") {
-                        copyToClipboard(snippet.body)
-                        setMode(BubbleMode.IDLE)
+                    makeMenuRow("Insert: ${snippet.title}") {
+                        val outcome = SvaramAccessibilityService.insertTextIntoActiveTarget(snippet.body)
+                        if (outcome == InsertionOutcome.INSERTED) {
+                            performHaptic()
+                            setMode(BubbleMode.SUCCESS)
+                            mainHandler.removeCallbacks(autoResetRunnable)
+                            mainHandler.postDelayed(autoResetRunnable, 1300L)
+                        } else {
+                            lastTranscriptText = snippet.body
+                            lastInsertStatus = outcome.wireValue
+                            setMode(BubbleMode.FALLBACK_CARD)
+                        }
                     },
                 )
             }
@@ -944,8 +1019,8 @@ class SvaramOverlayService : Service() {
             },
         )
         menu.addView(
-            makeMenuRow("Hide bubble", Color.parseColor("#FCA5A5")) {
-                hideBubbleAndStop()
+            makeMenuRow("Hide for now", Color.parseColor("#FCA5A5")) {
+                hideBubbleTemporarily()
             },
         )
         menu.addView(
@@ -1011,10 +1086,10 @@ class SvaramOverlayService : Service() {
         } else {
             bounds.minX
         }
-        clampAndUpdateLayout(snapToEdge = false)
+        clampAndUpdateLayout(snapToEdge = false, persistPosition = true)
     }
 
-    private fun clampAndUpdateLayout(snapToEdge: Boolean) {
+    private fun clampAndUpdateLayout(snapToEdge: Boolean, persistPosition: Boolean = false) {
         val params = layoutParams ?: return
         val view = rootContainer ?: return
         if (!view.isAttachedToWindow) return
@@ -1041,8 +1116,25 @@ class SvaramOverlayService : Service() {
         }
         params.y = params.y.coerceIn(bounds.minY, maxY)
 
+        val avoid = currentTargetRect
+        if (avoid != null && (bubbleMode == BubbleMode.IDLE || bubbleMode == BubbleMode.RECORDING || bubbleMode == BubbleMode.PROCESSING)) {
+            val bubbleRect = Rect(params.x, params.y, params.x + viewW, params.y + viewH)
+            if (Rect.intersects(bubbleRect, avoid)) {
+                val aboveY = avoid.top - viewH - dp(8)
+                val belowY = avoid.bottom + dp(8)
+                when {
+                    aboveY >= bounds.minY -> params.y = aboveY.coerceIn(bounds.minY, maxY)
+                    belowY <= maxY -> params.y = belowY.coerceIn(bounds.minY, maxY)
+                    else -> {
+                        val screenMidX = (bounds.minX + bounds.maxX) / 2
+                        params.x = if (avoid.centerX() >= screenMidX) bounds.minX else maxX
+                    }
+                }
+            }
+        }
+
         windowManager.updateViewLayout(view, params)
-        if (bubbleMode == BubbleMode.IDLE) {
+        if (bubbleMode == BubbleMode.IDLE && persistPosition) {
             anchorBubbleX = params.x
             anchorBubbleY = params.y
             hasAnchorBubblePosition = true
@@ -1059,7 +1151,7 @@ class SvaramOverlayService : Service() {
 
     private fun getUsableBounds(): ScreenBounds {
         val margin = dp(10)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val wmBounds = windowManager.currentWindowMetrics.bounds
             val insets = windowManager.currentWindowMetrics.windowInsets
                 .getInsetsIgnoringVisibility(
@@ -1080,6 +1172,12 @@ class SvaramOverlayService : Service() {
                 maxY = metrics.heightPixels - dp(48),
             )
         }
+        val effectiveMaxY = if (currentImeTopY > 0) {
+            minOf(base.maxY, currentImeTopY - margin).coerceAtLeast(base.minY + dp(IDLE_BUBBLE_SIZE_DP))
+        } else {
+            base.maxY
+        }
+        return base.copy(maxY = effectiveMaxY)
     }
 
     private fun copyToClipboard(text: String) {
@@ -1250,6 +1348,14 @@ class SvaramOverlayService : Service() {
         stopSelf()
     }
 
+    private fun hideBubbleTemporarily() {
+        mainHandler.removeCallbacksAndMessages(null)
+        hideCloseTargetOverlay()
+        removeBubbleView()
+        RecordingEventBus.emit("overlay_hidden")
+        stopSelf()
+    }
+
     private fun removeBubbleView() {
         val view: View? = rootContainer
         if (view != null && view.isAttachedToWindow) {
@@ -1281,7 +1387,9 @@ class SvaramOverlayService : Service() {
 
     companion object {
         const val ACTION_SHOW = "com.svaram.app.overlay.SHOW"
+        const val ACTION_SHOW_FOR_INPUT = "com.svaram.app.overlay.SHOW_FOR_INPUT"
         const val ACTION_HIDE = "com.svaram.app.overlay.HIDE"
+        const val ACTION_HIDE_AUTOMATIC = "com.svaram.app.overlay.HIDE_AUTOMATIC"
         const val ACTION_SYNC_STATE = "com.svaram.app.overlay.SYNC_STATE"
         const val ACTION_HANDLE_RESULT = "com.svaram.app.overlay.HANDLE_RESULT"
         const val ACTION_HANDLE_ERROR = "com.svaram.app.overlay.HANDLE_ERROR"
@@ -1294,6 +1402,12 @@ class SvaramOverlayService : Service() {
         const val EXTRA_LANGUAGE = "language"
         const val EXTRA_ERROR_CODE = "errorCode"
         const val EXTRA_ERROR_MESSAGE = "errorMessage"
+        const val EXTRA_IME_TOP_Y = "imeTopY"
+        const val EXTRA_TARGET_LEFT = "targetLeft"
+        const val EXTRA_TARGET_TOP = "targetTop"
+        const val EXTRA_TARGET_RIGHT = "targetRight"
+        const val EXTRA_TARGET_BOTTOM = "targetBottom"
+        const val EXTRA_FORCE_HIDE = "forceHide"
 
         private const val PREFS_NAME = "svaram_overlay_prefs"
         private const val KEY_X = "bubble_x"
@@ -1321,6 +1435,26 @@ class SvaramOverlayService : Service() {
             )
         }
 
+        fun showForInput(
+            context: Context,
+            imeTopY: Int,
+            targetLeft: Int,
+            targetTop: Int,
+            targetRight: Int,
+            targetBottom: Int,
+        ) {
+            context.startService(
+                Intent(context, SvaramOverlayService::class.java).apply {
+                    action = ACTION_SHOW_FOR_INPUT
+                    putExtra(EXTRA_IME_TOP_Y, imeTopY)
+                    putExtra(EXTRA_TARGET_LEFT, targetLeft)
+                    putExtra(EXTRA_TARGET_TOP, targetTop)
+                    putExtra(EXTRA_TARGET_RIGHT, targetRight)
+                    putExtra(EXTRA_TARGET_BOTTOM, targetBottom)
+                },
+            )
+        }
+
         fun refreshIfActive(context: Context) {
             if (!NativeSessionStore.isFloatingBubbleEnabled(context)) return
             context.startService(
@@ -1331,6 +1465,15 @@ class SvaramOverlayService : Service() {
         fun hide(context: Context) {
             context.startService(
                 Intent(context, SvaramOverlayService::class.java).apply { action = ACTION_HIDE },
+            )
+        }
+
+        fun hideAutomatic(context: Context, force: Boolean = false) {
+            context.startService(
+                Intent(context, SvaramOverlayService::class.java).apply {
+                    action = ACTION_HIDE_AUTOMATIC
+                    putExtra(EXTRA_FORCE_HIDE, force)
+                },
             )
         }
 

@@ -9,6 +9,7 @@ enum PermissionActionType {
   microphone,
   notifications,
   overlay,
+  accessibility,
 }
 
 class PermissionControllerState {
@@ -174,6 +175,24 @@ class PermissionController extends StateNotifier<PermissionControllerState> {
     } on PlatformException catch (e) {
       state = state.copyWith(
         errorMessage: e.message ?? 'Overlay settings are unavailable on this device.',
+      );
+    } finally {
+      state = state.copyWith(clearAction: true);
+    }
+  }
+
+  Future<void> openAccessibilitySettings() async {
+    if (state.isBusy) return;
+    state = state.copyWith(
+      activeAction: PermissionActionType.accessibility,
+      clearError: true,
+    );
+    try {
+      await _bridge.openAccessibilitySettings();
+    } on PlatformException catch (e) {
+      state = state.copyWith(
+        errorMessage:
+            e.message ?? 'Accessibility settings are unavailable on this device.',
       );
     } finally {
       state = state.copyWith(clearAction: true);

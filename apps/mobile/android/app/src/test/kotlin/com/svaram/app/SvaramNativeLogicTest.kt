@@ -1,5 +1,11 @@
 package com.svaram.app
 
+import com.svaram.app.accessibility.AccessibilityTextInserter
+import com.svaram.app.accessibility.AssistantState
+import com.svaram.app.accessibility.AssistantStateMachine
+import com.svaram.app.accessibility.InputTargetInspector
+import com.svaram.app.accessibility.InputTargetMetadata
+import com.svaram.app.accessibility.TargetEligibilityReason
 import com.svaram.app.audio.WavAudioRecorder
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.language.OutputScriptFormatter
@@ -259,6 +265,245 @@ class SvaramNativeLogicTest {
                 transcript = "Tomorrow morning at 10 AM.",
                 detectedLanguages = listOf("en"),
                 allowedLanguages = listOf("ta", "en"),
+            ),
+        )
+    }
+
+    @Test
+    fun inputTargetInspectorRejectsPasswordsSelfAndNonEditableFields() {
+        assertEquals(
+            TargetEligibilityReason.ELIGIBLE,
+            InputTargetInspector.evaluateEligibility(
+                packageName = "com.whatsapp",
+                ownPackageName = "com.svaram.app",
+                isEditable = true,
+                isEnabled = true,
+                isVisibleToUser = true,
+                isPassword = false,
+                inputType = 0x00000001,
+                boundsWidth = 600,
+                boundsHeight = 90,
+            ),
+        )
+        assertEquals(
+            TargetEligibilityReason.SELF_PACKAGE,
+            InputTargetInspector.evaluateEligibility(
+                packageName = "com.svaram.app",
+                ownPackageName = "com.svaram.app",
+                isEditable = true,
+                isEnabled = true,
+                isVisibleToUser = true,
+                isPassword = false,
+                inputType = 1,
+                boundsWidth = 600,
+                boundsHeight = 90,
+            ),
+        )
+        assertEquals(
+            TargetEligibilityReason.PASSWORD_OR_PIN,
+            InputTargetInspector.evaluateEligibility(
+                packageName = "com.chrome.dev",
+                ownPackageName = "com.svaram.app",
+                isEditable = true,
+                isEnabled = true,
+                isVisibleToUser = true,
+                isPassword = true,
+                inputType = 1,
+                boundsWidth = 400,
+                boundsHeight = 60,
+            ),
+        )
+        // Number password / PIN (TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD = 0x12)
+        assertEquals(
+            TargetEligibilityReason.PASSWORD_OR_PIN,
+            InputTargetInspector.evaluateEligibility(
+                packageName = "com.bank.app",
+                ownPackageName = "com.svaram.app",
+                isEditable = true,
+                isEnabled = true,
+                isVisibleToUser = true,
+                isPassword = false,
+                inputType = 0x00000012,
+                boundsWidth = 400,
+                boundsHeight = 60,
+            ),
+        )
+        // Web password (TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_WEB_PASSWORD = 0xE1)
+        assertEquals(
+            TargetEligibilityReason.PASSWORD_OR_PIN,
+            InputTargetInspector.evaluateEligibility(
+                packageName = "com.android.chrome",
+                ownPackageName = "com.svaram.app",
+                isEditable = true,
+                isEnabled = true,
+                isVisibleToUser = true,
+                isPassword = false,
+                inputType = 0x000000E1,
+                boundsWidth = 400,
+                boundsHeight = 60,
+            ),
+        )
+        assertEquals(
+            TargetEligibilityReason.NOT_EDITABLE,
+            InputTargetInspector.evaluateEligibility(
+                packageName = "com.whatsapp",
+                ownPackageName = "com.svaram.app",
+                isEditable = false,
+                isEnabled = true,
+                isVisibleToUser = true,
+                isPassword = false,
+                inputType = 0,
+                boundsWidth = 400,
+                boundsHeight = 60,
+            ),
+        )
+    }
+
+    @Test
+    fun accessibilityTextInserterSplicesCursorHintAndSelectionCorrectly() {
+        // Hint text must be replaced completely rather than kept alongside dictation
+        val fromHint = AccessibilityTextInserter.computeTextInsertion(
+            existingText = "Message",
+            isShowingHintText = true,
+            selectionStart = 0,
+            selectionEnd = 0,
+            dictatedText = "Hello everyone",
+        )
+        assertEquals("Hello everyone", fromHint.updatedText)
+        assertEquals(14, fromHint.cursorIndex)
+
+        // Mid-sentence insertion restores cursor right after inserted span
+        val midSentence = AccessibilityTextInserter.computeTextInsertion(
+            existingText = "Meet me tomorrow",
+            isShowingHintText = false,
+            selectionStart = 7,
+            selectionEnd = 7,
+            dictatedText = "here",
+        )
+        assertEquals("Meet me here tomorrow", midSentence.updatedText)
+        assertEquals(12, midSentence.cursorIndex)
+
+        // Replace highlighted selection cleanly
+        val replaceSel = AccessibilityTextInserter.computeTextInsertion(
+            existingText = "Send foo today.",
+            isShowingHintText = false,
+            selectionStart = 5,
+            selectionEnd = 8,
+            dictatedText = "the invoice",
+        )
+        assertEquals("Send the invoice today.", replaceSel.updatedText)
+        assertEquals(16, replaceSel.cursorIndex)
+
+        // Clamp max length safely
+        val clamped = AccessibilityTextInserter.computeTextInsertion(
+            existingText = "Hi",
+            isShowingHintText = false,
+            selectionStart = 2,
+            selectionEnd = 2,
+            dictatedText = "there friend",
+            maxTextLength = 8,
+        )
+        assertEquals(8, clamped.updatedText.length)
+        assertEquals(8, clamped.cursorIndex)
+    }
+
+    @Test
+    fun assistantStateMachineFollowsDeterministicLifecycleTransitions() {
+        val sm = AssistantStateMachine()
+        val target = InputTargetMetadata(
+            sessionKey = "com.whatsapp|1|entry|0,100",
+            packageName = "com.whatsapp",
+            windowId = 1,
+            className = "android.widget.EditText",
+            inputType = 1,
+            boundsLeft = 20,
+            boundsTop = 500,
+            boundsRight = 900,
+            boundsBottom = 600,
+            isEditable = true,
+            isEnabled = true,
+            isVisibleToUser = true,
+            isPassword = false,
+            isFocused = true,
+            supportsSetText = true,
+            maxTextLength = -1,
+        )
+
+        val focusOnly = sm.onContextChanged(
+            autoBubbleEnabled = true,
+            target = target,
+            keyboardVisible = false,
+            imeTopY = 0,
+        )
+        assertEquals(AssistantState.INPUT_DETECTED, focusOnly.current)
+        assertFalse(focusOnly.shouldShowBubble)
+
+        val ready = sm.onContextChanged(
+            autoBubbleEnabled = true,
+            target = target,
+            keyboardVisible = true,
+            imeTopY = 1280,
+        )
+        assertEquals(AssistantState.READY, ready.current)
+        assertTrue(ready.shouldShowBubble)
+
+        assertEquals(AssistantState.RECORDING, sm.onRecordingStarted())
+        assertEquals(AssistantState.PROCESSING, sm.onProcessingStarted())
+        assertEquals(AssistantState.INSERTING, sm.onInsertionStarted())
+        assertEquals(AssistantState.SUCCESS, sm.onInsertionSucceeded())
+
+        val settled = sm.onResultSettled(autoBubbleEnabled = true)
+        assertEquals(AssistantState.READY, settled.current)
+
+        val dismissed = sm.onContextChanged(
+            autoBubbleEnabled = true,
+            target = target,
+            keyboardVisible = false,
+            imeTopY = 0,
+        )
+        assertEquals(AssistantState.INPUT_DETECTED, dismissed.current)
+
+        val lostAll = sm.onContextChanged(
+            autoBubbleEnabled = true,
+            target = null,
+            keyboardVisible = false,
+            imeTopY = 0,
+        )
+        assertEquals(AssistantState.HIDDEN, lostAll.current)
+        assertTrue(lostAll.shouldHideBubble)
+
+        sm.onRecordingStarted()
+        val off = sm.onScreenOff()
+        assertEquals(AssistantState.HIDDEN, off.current)
+        assertTrue(off.shouldHideBubble)
+    }
+
+    @Test
+    fun detectsEnabledAccessibilityServiceFromSecureSettingFormats() {
+        val flat = "com.svaram.app/com.svaram.app.accessibility.SvaramAccessibilityService"
+        val shortName = "com.svaram.app/.accessibility.SvaramAccessibilityService"
+        assertTrue(
+            PermissionManager.isAccessibilityEnabledInSettings(
+                enabledFlag = 1,
+                enabledServices = "com.other/.Svc:$shortName",
+                expectedFlat = flat,
+                expectedShort = shortName,
+            ),
+        )
+        assertTrue(
+            PermissionManager.isAccessibilityEnabledInSettings(
+                enabledFlag = 1,
+                enabledServices = flat,
+                expectedFlat = flat,
+                expectedShort = shortName,
+            ),
+        )
+        assertFalse(
+            PermissionManager.isAccessibilityEnabledInSettings(
+                enabledFlag = 0,
+                enabledServices = flat,
+                expectedFlat = flat,
+                expectedShort = shortName,
             ),
         )
     }

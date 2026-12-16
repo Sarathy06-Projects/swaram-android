@@ -363,7 +363,7 @@ object NativeSessionStore {
     }
 
     fun isFloatingBubbleEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_FLOATING_ENABLED, false)
+        prefs(context).getBoolean(KEY_FLOATING_ENABLED, true)
 
     private fun ensureNotesInitialized(context: Context) {
         val p = prefs(context)

@@ -2,6 +2,7 @@ package com.svaram.app.permissions
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.svaram.app.accessibility.SvaramAccessibilityService
 
 /**
  * Centralized native Android permission inspector and settings launcher.
@@ -32,6 +34,11 @@ object PermissionManager {
         GRANTED("granted"),
         DENIED("denied"),
         PERMANENTLY_DENIED("permanently_denied"),
+    }
+
+    enum class AccessibilityStatus(val wireValue: String) {
+        ENABLED("enabled"),
+        DISABLED("disabled"),
     }
 
     fun hasMicrophonePermission(context: Context): Boolean {
@@ -101,18 +108,75 @@ object PermissionManager {
         }
     }
 
+    fun getAccessibilityStatus(context: Context): AccessibilityStatus {
+        return if (hasAccessibilityPermission(context)) {
+            AccessibilityStatus.ENABLED
+        } else {
+            AccessibilityStatus.DISABLED
+        }
+    }
+
+    fun hasAccessibilityPermission(context: Context): Boolean {
+        if (SvaramAccessibilityService.isConnected()) return true
+        val enabledFlag = try {
+            Settings.Secure.getInt(
+                context.contentResolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                0,
+            )
+        } catch (_: Exception) {
+            0
+        }
+        val enabledServices = try {
+            Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            )
+        } catch (_: Exception) {
+            null
+        }
+        val component = ComponentName(context, SvaramAccessibilityService::class.java)
+        return isAccessibilityEnabledInSettings(
+            enabledFlag = enabledFlag,
+            enabledServices = enabledServices,
+            expectedFlat = component.flattenToString(),
+            expectedShort = component.flattenToShortString(),
+        )
+    }
+
+    fun isAccessibilityEnabledInSettings(
+        enabledFlag: Int,
+        enabledServices: String?,
+        expectedFlat: String,
+        expectedShort: String,
+    ): Boolean {
+        if (enabledFlag != 1 || enabledServices.isNullOrBlank()) return false
+        return enabledServices
+            .split(':')
+            .asSequence()
+            .map { it.trim() }
+            .any { entry ->
+                entry.equals(expectedFlat, ignoreCase = true) ||
+                    entry.equals(expectedShort, ignoreCase = true)
+            }
+    }
+
     fun getPermissionSnapshot(activity: Activity): Map<String, Any> {
         val micStatus = getMicrophoneStatus(activity)
         val notificationStatus = getNotificationStatus(activity)
         val overlayStatus = OverlayPermissionManager.getOverlayStatus(activity)
+        val accessibilityStatus = getAccessibilityStatus(activity)
 
         return mapOf(
             "microphoneStatus" to micStatus.wireValue,
             "notificationStatus" to notificationStatus.wireValue,
             "overlayStatus" to overlayStatus.wireValue,
+            "accessibilityStatus" to accessibilityStatus.wireValue,
+            "assistantState" to SvaramAccessibilityService.currentStateWireValue(),
             "microphone" to (micStatus == MicrophoneStatus.GRANTED),
             "notifications" to (notificationStatus == NotificationStatus.GRANTED),
             "overlay" to (overlayStatus == OverlayPermissionManager.OverlayStatus.GRANTED),
+            "accessibility" to (accessibilityStatus == AccessibilityStatus.ENABLED),
         )
     }
 
@@ -172,5 +236,24 @@ object PermissionManager {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+    }
+
+    fun openAccessibilitySettings(context: Context): Boolean {
+        val accIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (accIntent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(accIntent)
+            return true
+        }
+        val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return if (fallback.resolveActivity(context.packageManager) != null) {
+            context.startActivity(fallback)
+            true
+        } else {
+            false
+        }
     }
 }

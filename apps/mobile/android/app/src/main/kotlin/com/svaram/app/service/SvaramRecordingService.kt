@@ -7,8 +7,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -23,6 +21,8 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.svaram.app.R
+import com.svaram.app.accessibility.InsertionOutcome
+import com.svaram.app.accessibility.SvaramAccessibilityService
 import com.svaram.app.audio.WavAudioRecorder
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.RecordingEventBus
@@ -35,6 +35,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Foreground service with FOREGROUND_SERVICE_TYPE_MICROPHONE for explicit, user-initiated dictation.
@@ -242,6 +243,8 @@ class SvaramRecordingService : Service() {
         )
 
         if (recorder.active()) {
+            hasRunningSession = true
+            SvaramAccessibilityService.onRecordingStartedFromOverlayOrApp()
             val willUseFlutter = source == SOURCE_APP && RecordingEventBus.hasActiveListener()
             preAuthFuture = if (!willUseFlutter) {
                 workerExecutor.submit<NativeAuthGrant> {
@@ -314,11 +317,13 @@ class SvaramRecordingService : Service() {
     }
 
     private fun handleCancel() {
+        hasRunningSession = false
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
         cancelPreAuth("CANCELLED")
         recorder.cancel()
         isTranscribingNative = false
+        SvaramAccessibilityService.onRecordingCancelled()
         RecordingEventBus.emit("cancelled")
         notifyListeners(ServiceStatus(phase = Phase.IDLE, source = activeSource))
         updateOverlayIfActive(Phase.IDLE, 0L)
@@ -333,8 +338,10 @@ class SvaramRecordingService : Service() {
         preAuthFuture = null
         val result = recorder.stop()
         if (result == null) {
+            hasRunningSession = false
             preAuthFuture = sessionPreAuth
             cancelPreAuth("CANCELLED")
+            SvaramAccessibilityService.onRecordingCancelled()
             RecordingEventBus.emit("idle")
             notifyListeners(ServiceStatus(phase = Phase.IDLE, source = activeSource))
             updateOverlayIfActive(Phase.IDLE, 0L)
@@ -344,9 +351,11 @@ class SvaramRecordingService : Service() {
         }
 
         if (result.dataBytes <= 0L) {
+            hasRunningSession = false
             preAuthFuture = sessionPreAuth
             cancelPreAuth("RECORDING_TOO_SHORT")
             File(result.filePath).delete()
+            SvaramAccessibilityService.onRecordingCancelled()
             emitError(
                 source = activeSource,
                 code = "RECORDING_TOO_SHORT",
@@ -361,6 +370,7 @@ class SvaramRecordingService : Service() {
             activeSource == SOURCE_APP && RecordingEventBus.hasActiveListener()
 
         if (shouldUseFlutterPipeline) {
+            hasRunningSession = false
             preAuthFuture = sessionPreAuth
             cancelPreAuth("HANDOFF_TO_FLUTTER")
             RecordingEventBus.emit(
@@ -380,6 +390,7 @@ class SvaramRecordingService : Service() {
 
         // Background / Overlay pipeline runs completely natively
         isTranscribingNative = true
+        SvaramAccessibilityService.onProcessingStarted()
         updateNotification(isPaused = false, statusText = "Transcribing your speech...")
         RecordingEventBus.emit("processing", mapOf("durationMs" to result.durationMs))
         notifyListeners(
@@ -392,6 +403,7 @@ class SvaramRecordingService : Service() {
         updateOverlayIfActive(Phase.PROCESSING, result.durationMs)
 
         val deliveredEarly = AtomicBoolean(false)
+        val deliveredStatusRef = AtomicReference<String?>(null)
         workerExecutor.execute {
             val outcome = NativeTranscriptionClient.transcribeWavFile(
                 context = applicationContext,
@@ -403,12 +415,12 @@ class SvaramRecordingService : Service() {
                     if (deliveredEarly.compareAndSet(false, true)) {
                         mainHandler.post {
                             val status = if (text.isNotEmpty()) {
-                                copyTranscriptToClipboard(text)
-                                "COPIED"
+                                SvaramAccessibilityService.insertTextIntoActiveTarget(text).wireValue
                             } else {
-                                "EMPTY_TEXT"
+                                InsertionOutcome.EMPTY_TEXT.wireValue
                             }
-                            if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext)) {
+                            deliveredStatusRef.set(status)
+                            if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext) || activeSource == SOURCE_OVERLAY) {
                                 SvaramOverlayService.deliverResult(
                                     applicationContext,
                                     text,
@@ -422,17 +434,17 @@ class SvaramRecordingService : Service() {
             )
 
             mainHandler.post {
+                hasRunningSession = false
                 isTranscribingNative = false
                 if (outcome.ok) {
                     val text = outcome.transcriptText
                     val deliveryStatus = if (!deliveredEarly.get()) {
                         val st = if (text.isNotEmpty()) {
-                            copyTranscriptToClipboard(text)
-                            "COPIED"
+                            SvaramAccessibilityService.insertTextIntoActiveTarget(text).wireValue
                         } else {
-                            "EMPTY_TEXT"
+                            InsertionOutcome.EMPTY_TEXT.wireValue
                         }
-                        if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext)) {
+                        if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext) || activeSource == SOURCE_OVERLAY) {
                             SvaramOverlayService.deliverResult(
                                 applicationContext,
                                 text,
@@ -441,10 +453,8 @@ class SvaramRecordingService : Service() {
                             )
                         }
                         st
-                    } else if (text.isNotEmpty()) {
-                        "COPIED"
                     } else {
-                        "EMPTY_TEXT"
+                        deliveredStatusRef.get() ?: InsertionOutcome.EMPTY_TEXT.wireValue
                     }
 
                     RecordingEventBus.emit(
@@ -471,6 +481,7 @@ class SvaramRecordingService : Service() {
                         ),
                     )
                 } else if (!deliveredEarly.get()) {
+                    SvaramAccessibilityService.onRecordingCancelled()
                     emitError(
                         source = activeSource,
                         code = outcome.errorCode ?: "TRANSCRIPTION_FAILED",
@@ -485,6 +496,7 @@ class SvaramRecordingService : Service() {
     }
 
     private fun emitError(source: String, code: String, message: String) {
+        hasRunningSession = false
         RecordingEventBus.emit(
             "error",
             mapOf("code" to code, "message" to message, "source" to source),
@@ -499,15 +511,6 @@ class SvaramRecordingService : Service() {
         )
         if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext)) {
             SvaramOverlayService.deliverError(applicationContext, code, message)
-        }
-    }
-
-    private fun copyTranscriptToClipboard(text: String) {
-        try {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Swaram", text))
-        } catch (_: Exception) {
-            // Clipboard access can be restricted on headless surfaces
         }
     }
 
@@ -539,6 +542,7 @@ class SvaramRecordingService : Service() {
     }
 
     override fun onDestroy() {
+        hasRunningSession = false
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
         if (recorder.active()) {
@@ -627,6 +631,9 @@ class SvaramRecordingService : Service() {
         private const val CHANNEL_ID = "svaram_recording_channel"
         private const val NOTIFICATION_ID = 4201
 
+        @Volatile
+        private var hasRunningSession: Boolean = false
+
         private val listeners = CopyOnWriteArraySet<StatusListener>()
 
         fun addListener(listener: StatusListener) {
@@ -671,6 +678,12 @@ class SvaramRecordingService : Service() {
             context.startService(
                 Intent(context, SvaramRecordingService::class.java).apply { action = ACTION_CANCEL },
             )
+        }
+
+        fun cancelActiveRecording(context: Context) {
+            if (!hasRunningSession) return
+            hasRunningSession = false
+            cancelRecording(context)
         }
     }
 }

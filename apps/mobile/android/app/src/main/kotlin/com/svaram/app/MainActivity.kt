@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import com.svaram.app.accessibility.SvaramAccessibilityService
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.bridge.NativeSnippet
 import com.svaram.app.bridge.RecordingEventBus
@@ -176,6 +177,18 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                 }
+                "openAccessibilitySettings" -> {
+                    val opened = PermissionManager.openAccessibilitySettings(this)
+                    if (opened) {
+                        result.success(true)
+                    } else {
+                        result.error(
+                            "ACCESSIBILITY_SETTINGS_UNAVAILABLE",
+                            "Accessibility settings screen is unavailable on this device",
+                            null,
+                        )
+                    }
+                }
                 "showOverlayBubble" -> {
                     if (!OverlayPermissionManager.hasOverlayPermission(this)) {
                         result.error(
@@ -267,9 +280,12 @@ class MainActivity : FlutterActivity() {
                     @Suppress("UNCHECKED_CAST")
                     val prefs = call.arguments as? Map<String, Any?> ?: emptyMap()
                     NativeSessionStore.saveSpeechPreferencesMap(this, prefs)
-                    if (NativeSessionStore.isFloatingBubbleEnabled(this) && Settings.canDrawOverlays(this)) {
-                        SvaramOverlayService.show(this)
+                    if (!NativeSessionStore.isFloatingBubbleEnabled(this)) {
+                        SvaramOverlayService.hide(this)
+                    } else {
+                        SvaramOverlayService.refreshIfActive(this)
                     }
+                    SvaramAccessibilityService.recheckContext()
                     result.success(true)
                 }
                 "loadAllNotes" -> {
@@ -350,6 +366,7 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         val snapshot = PermissionManager.getPermissionSnapshot(this)
         RecordingEventBus.emit("permissions_changed", snapshot)
+        SvaramAccessibilityService.recheckContext()
         val queuedSource = pendingStartSourceAfterMic
         if (!queuedSource.isNullOrBlank() && PermissionManager.hasMicrophonePermission(this)) {
             pendingStartSourceAfterMic = null
@@ -362,6 +379,7 @@ class MainActivity : FlutterActivity() {
         if (hasFocus) {
             // Refreshes immediately after system permission dialogs close.
             RecordingEventBus.emit("permissions_changed", PermissionManager.getPermissionSnapshot(this))
+            SvaramAccessibilityService.recheckContext()
         }
     }
 

@@ -50,8 +50,8 @@ data class InputTargetMetadata(
 )
 
 /**
- * Privacy-safe input-field inspector. Checks editability, visibility, and
- * rejects password/PIN fields without ever reading or logging field text.
+ * Privacy-safe input-field & IME window inspector. Checks editability, visibility,
+ * and rejects password/PIN fields without ever reading or logging field text.
  */
 object InputTargetInspector {
     private const val TYPE_MASK_CLASS = 0x0000000f
@@ -87,6 +87,8 @@ object InputTargetInspector {
         inputType: Int,
         boundsWidth: Int,
         boundsHeight: Int,
+        supportsSetText: Boolean = false,
+        isFocused: Boolean = false,
     ): TargetEligibilityReason {
         val pkg = packageName?.trim().orEmpty()
         if (pkg.isEmpty()) return TargetEligibilityReason.NO_TARGET
@@ -95,12 +97,44 @@ object InputTargetInspector {
             return TargetEligibilityReason.PASSWORD_OR_PIN
         }
         if (!isEnabled) return TargetEligibilityReason.NOT_ENABLED
-        if (!isEditable) return TargetEligibilityReason.NOT_EDITABLE
+        val actsAsEditable = isEditable || (isFocused && supportsSetText)
+        if (!actsAsEditable) return TargetEligibilityReason.NOT_EDITABLE
         if (!isVisibleToUser) return TargetEligibilityReason.NOT_VISIBLE
         if (boundsWidth <= 0 || boundsHeight <= 0) {
             return TargetEligibilityReason.OFFSCREEN_OR_EMPTY
         }
         return TargetEligibilityReason.ELIGIBLE
+    }
+
+    /**
+     * Evaluates an AccessibilityWindowInfo.TYPE_INPUT_METHOD rectangle against physical
+     * screen dimensions, returning (isVisible, effectiveBottomDockedTopY).
+     * Handles standard bottom IMEs, nav-bar overhang, floating keyboards, and fullscreen IME frames.
+     */
+    fun evaluateImeWindowBounds(
+        imeLeft: Int,
+        imeTop: Int,
+        imeRight: Int,
+        imeBottom: Int,
+        realScreenWidthPx: Int,
+        realScreenHeightPx: Int,
+        minImeHeightPx: Int,
+    ): Pair<Boolean, Int> {
+        val width = imeRight - imeLeft
+        val height = imeBottom - imeTop
+        if (width <= 0 || height < minImeHeightPx) {
+            return false to 0
+        }
+        if (imeTop >= realScreenHeightPx || imeBottom <= minImeHeightPx) {
+            return false to 0
+        }
+        if (realScreenWidthPx > 0 && (imeRight <= 0 || imeLeft >= realScreenWidthPx)) {
+            return false to 0
+        }
+        // Only treat imeTopY as a docked keyboard ceiling when it sits in the lower portion;
+        // fullscreen transparent IME windows (imeTop near 0) must not push the bubble offscreen.
+        val effectiveTopY = if (imeTop > realScreenHeightPx / 4) imeTop else 0
+        return true to effectiveTopY
     }
 
     fun inspectNode(
@@ -119,6 +153,10 @@ object InputTargetInspector {
         val isEnabled = node.isEnabled
         val isVisible = node.isVisibleToUser
         val isPassword = node.isPassword
+        val isFocused = node.isFocused
+        val supportsSetText = node.actionList.any {
+            it.id == AccessibilityNodeInfo.ACTION_SET_TEXT
+        }
 
         val reason = evaluateEligibility(
             packageName = pkg,
@@ -130,11 +168,10 @@ object InputTargetInspector {
             inputType = inputType,
             boundsWidth = rect.width(),
             boundsHeight = rect.height(),
+            supportsSetText = supportsSetText,
+            isFocused = isFocused,
         )
 
-        val supportsSetText = node.actionList.any {
-            it.id == AccessibilityNodeInfo.ACTION_SET_TEXT
-        }
         val viewId = node.viewIdResourceName.orEmpty()
         val maxLen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             node.maxTextLength
@@ -152,11 +189,11 @@ object InputTargetInspector {
             boundsTop = rect.top,
             boundsRight = rect.right,
             boundsBottom = rect.bottom,
-            isEditable = isEditable,
+            isEditable = isEditable || supportsSetText,
             isEnabled = isEnabled,
             isVisibleToUser = isVisible,
             isPassword = isPassword,
-            isFocused = node.isFocused,
+            isFocused = isFocused,
             supportsSetText = supportsSetText,
             maxTextLength = maxLen,
         )
@@ -223,7 +260,8 @@ class AssistantStateMachine {
         currentState = next
 
         val shouldShow = next == AssistantState.READY
-        val shouldHide = next == AssistantState.HIDDEN && prev != AssistantState.HIDDEN
+        val shouldHide = next != AssistantState.READY &&
+            (prev == AssistantState.READY || (next == AssistantState.HIDDEN && prev != AssistantState.HIDDEN))
 
         return Transition(
             previous = prev,
@@ -271,7 +309,7 @@ class AssistantStateMachine {
             previous = prev,
             current = next,
             shouldShowBubble = next == AssistantState.READY,
-            shouldHideBubble = next == AssistantState.HIDDEN,
+            shouldHideBubble = next != AssistantState.READY,
         )
     }
 

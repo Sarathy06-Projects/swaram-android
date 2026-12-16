@@ -45,7 +45,7 @@ object NativeSessionStore {
     private const val KEY_MAX_RECORDING_SEC = "max_recording_sec"
     private const val KEY_SAVE_HISTORY = "save_history"
     private const val KEY_HAPTIC_FEEDBACK = "haptic_feedback"
-    private const val KEY_FLOATING_ENABLED = "floating_enabled"
+    private const val KEY_FLOATING_ENABLED = "auto_bubble_active_v2"
     private const val KEY_PINNED_SNIPPETS = "pinned_snippets"
     private const val KEY_ALL_NOTES = "all_notes_json"
     private const val KEY_NOTES_INITIALIZED = "notes_initialized"
@@ -207,7 +207,7 @@ object NativeSessionStore {
             "autoCapitalization" to snap.autoCapitalization,
             "historyEnabled" to p.getBoolean(KEY_SAVE_HISTORY, true),
             "hapticFeedback" to p.getBoolean(KEY_HAPTIC_FEEDBACK, true),
-            "floatingEnabled" to p.getBoolean(KEY_FLOATING_ENABLED, false),
+            "floatingEnabled" to p.getBoolean(KEY_FLOATING_ENABLED, true),
             "codeSwitchEnglish" to snap.codeSwitchEnglish,
             "indianEnglishAccent" to snap.indianEnglishAccent,
             "customKeyterms" to snap.customKeyterms,
@@ -368,6 +368,13 @@ object NativeSessionStore {
 
     fun isFloatingBubbleEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_FLOATING_ENABLED, true)
+
+    fun ensureDefaultAutoBubbleIfUnset(context: Context) {
+        val p = prefs(context)
+        if (!p.contains(KEY_FLOATING_ENABLED)) {
+            p.edit().putBoolean(KEY_FLOATING_ENABLED, true).apply()
+        }
+    }
 
     private fun ensureNotesInitialized(context: Context) {
         val p = prefs(context)

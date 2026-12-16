@@ -5,10 +5,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -32,13 +35,37 @@ class SvaramAccessibilityService : AccessibilityService() {
     private var currentFocusedNode: AccessibilityNodeInfo? = null
 
     @Volatile
+    private var lastEventInputNode: AccessibilityNodeInfo? = null
+
+    @Volatile
+    private var lastEventInputTimeMs: Long = 0L
+
+    @Volatile
+    private var lastEventInputPkg: String? = null
+
+    @Volatile
     private var recordingTargetSession: InputTargetMetadata? = null
 
     private var screenOffReceiverRegistered = false
     private var isDestroyed = false
+    private var urgentEvalPending = false
+    private var contentEvalPending = false
 
-    private val evaluateRunnable = Runnable {
+    private val urgentEvaluateRunnable = Runnable {
+        urgentEvalPending = false
         evaluateActiveContext()
+    }
+
+    private val contentEvaluateRunnable = Runnable {
+        contentEvalPending = false
+        evaluateActiveContext()
+    }
+
+    // One-shot settle re-check when IME / WebView resize animations complete cleanly without polling.
+    private val settleEvaluateRunnable = Runnable {
+        if (!isDestroyed && stateMachine.currentState != AssistantState.READY) {
+            evaluateActiveContext()
+        }
     }
 
     private val resetAfterSuccessRunnable = Runnable {
@@ -61,6 +88,7 @@ class SvaramAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         isDestroyed = false
         activeInstance = this
+        NativeSessionStore.ensureDefaultAutoBubbleIfUnset(this)
 
         if (!screenOffReceiverRegistered) {
             val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
@@ -85,12 +113,16 @@ class SvaramAccessibilityService : AccessibilityService() {
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
+                captureEventSourceCandidate(event, pkg)
+                scheduleUrgentEvaluation()
+            }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
-                scheduleEvaluation(delayMs = 70L)
+                scheduleUrgentEvaluation()
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                scheduleEvaluation(delayMs = 130L)
+                scheduleContentEvaluation()
             }
         }
     }
@@ -111,6 +143,8 @@ class SvaramAccessibilityService : AccessibilityService() {
 
     private fun teardownService() {
         isDestroyed = true
+        urgentEvalPending = false
+        contentEvalPending = false
         mainHandler.removeCallbacksAndMessages(null)
         if (screenOffReceiverRegistered) {
             try {
@@ -120,6 +154,7 @@ class SvaramAccessibilityService : AccessibilityService() {
             screenOffReceiverRegistered = false
         }
         clearFocusedNode()
+        clearEventInputNode()
         recordingTargetSession = null
         if (activeInstance === this) {
             activeInstance = null
@@ -127,18 +162,75 @@ class SvaramAccessibilityService : AccessibilityService() {
         SvaramOverlayService.hideAutomatic(this, force = true)
     }
 
-    private fun scheduleEvaluation(delayMs: Long) {
-        mainHandler.removeCallbacks(evaluateRunnable)
-        mainHandler.postDelayed(evaluateRunnable, delayMs)
+    /**
+     * Captures event.source (or immediate editable ancestor) on focus/click/selection events
+     * so Chrome omnibox, WebView inputs, and Jetpack Compose fields are never missed when
+     * AccessibilityNodeInfo.findFocus(FOCUS_INPUT) returns null.
+     */
+    private fun captureEventSourceCandidate(event: AccessibilityEvent, pkg: String?) {
+        val source = try {
+            event.source
+        } catch (_: Exception) {
+            null
+        } ?: return
+
+        var cursor: AccessibilityNodeInfo? = source
+        var depth = 0
+        while (cursor != null && depth <= 3) {
+            val (reason, _) = InputTargetInspector.inspectNode(cursor, packageName)
+            if (reason == TargetEligibilityReason.ELIGIBLE) {
+                replaceEventInputNode(cursor, pkg)
+                if (cursor !== source) safeRecycle(source, keep = cursor)
+                return
+            }
+            val nextParent = try {
+                cursor.parent
+            } catch (_: Exception) {
+                null
+            }
+            if (cursor !== source) {
+                safeRecycle(cursor, keep = null)
+            }
+            cursor = nextParent
+            depth++
+        }
+        if (cursor != null && cursor !== source) {
+            safeRecycle(cursor, keep = null)
+        }
+        safeRecycle(source, keep = null)
+    }
+
+    private fun scheduleUrgentEvaluation() {
+        // High-priority focus/window events run rapidly and are never starved by content changes.
+        if (contentEvalPending) {
+            contentEvalPending = false
+            mainHandler.removeCallbacks(contentEvaluateRunnable)
+        }
+        if (!urgentEvalPending) {
+            urgentEvalPending = true
+            mainHandler.postDelayed(urgentEvaluateRunnable, 30L)
+        }
+        // Schedule one-shot post-animation settle check for slower IME / WebView resize frames.
+        mainHandler.removeCallbacks(settleEvaluateRunnable)
+        mainHandler.postDelayed(settleEvaluateRunnable, 260L)
+    }
+
+    private fun scheduleContentEvaluation() {
+        // Never postpone an already-pending evaluation; otherwise live cursors/animations starve eval.
+        if (urgentEvalPending || contentEvalPending) return
+        contentEvalPending = true
+        mainHandler.postDelayed(contentEvaluateRunnable, 110L)
     }
 
     private fun handleScreenOff() {
-        mainHandler.removeCallbacks(evaluateRunnable)
-        mainHandler.removeCallbacks(resetAfterSuccessRunnable)
+        urgentEvalPending = false
+        contentEvalPending = false
+        mainHandler.removeCallbacksAndMessages(null)
         recordingTargetSession = null
         SvaramRecordingService.cancelActiveRecording(this)
         stateMachine.onScreenOff()
         clearFocusedNode()
+        clearEventInputNode()
         SvaramOverlayService.hideAutomatic(this, force = true)
         emitStateChanged()
     }
@@ -147,7 +239,7 @@ class SvaramAccessibilityService : AccessibilityService() {
         if (isDestroyed) return
 
         val (imeVisible, imeTopY) = detectInputMethodWindow()
-        val resolved = resolveFocusedInputNode()
+        val resolved = resolveFocusedInputNode(imeVisible = imeVisible)
         val eligibleMeta = resolved?.first
         val focusedNode = resolved?.second
 
@@ -192,9 +284,25 @@ class SvaramAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun realScreenSizePx(): Pair<Int, Int> {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = wm.maximumWindowMetrics.bounds
+            return b.width() to b.height()
+        }
+        if (wm != null) {
+            val pt = Point()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay?.getRealSize(pt)
+            if (pt.x > 0 && pt.y > 0) return pt.x to pt.y
+        }
+        val dm = resources.displayMetrics
+        return dm.widthPixels to (dm.heightPixels + (96 * dm.density).toInt())
+    }
+
     /**
      * Inspects system AccessibilityWindowInfo entries for an active TYPE_INPUT_METHOD
-     * window rather than relying on polling or hardcoded pixel heuristics.
+     * window using physical screen coordinates rather than polling or fixed keyboard heights.
      */
     private fun detectInputMethodWindow(): Pair<Boolean, Int> {
         val currentWindows = try {
@@ -203,36 +311,47 @@ class SvaramAccessibilityService : AccessibilityService() {
             null
         } ?: return false to 0
 
-        val minImeHeightPx = (48 * resources.displayMetrics.density).toInt()
-        val screenHeightPx = resources.displayMetrics.heightPixels
+        val minImeHeightPx = (40 * resources.displayMetrics.density).toInt()
+        val (screenW, screenH) = realScreenSizePx()
         val imeBounds = Rect()
 
-        var bestTopY = Int.MAX_VALUE
+        var bestDockedTopY = Int.MAX_VALUE
         var found = false
 
         for (win in currentWindows) {
             if (win.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
                 win.getBoundsInScreen(imeBounds)
-                if (imeBounds.height() >= minImeHeightPx &&
-                    imeBounds.top in 1 until screenHeightPx
-                ) {
+                val (visible, effectiveTopY) = InputTargetInspector.evaluateImeWindowBounds(
+                    imeLeft = imeBounds.left,
+                    imeTop = imeBounds.top,
+                    imeRight = imeBounds.right,
+                    imeBottom = imeBounds.bottom,
+                    realScreenWidthPx = screenW,
+                    realScreenHeightPx = screenH,
+                    minImeHeightPx = minImeHeightPx,
+                )
+                if (visible) {
                     found = true
-                    if (imeBounds.top < bestTopY) {
-                        bestTopY = imeBounds.top
+                    if (effectiveTopY in 1 until bestDockedTopY) {
+                        bestDockedTopY = effectiveTopY
                     }
                 }
             }
         }
 
-        return if (found) (true to bestTopY) else (false to 0)
+        val finalTopY = if (bestDockedTopY == Int.MAX_VALUE) 0 else bestDockedTopY
+        return if (found) (true to finalTopY) else (false to 0)
     }
 
-    private fun resolveFocusedInputNode(): Pair<InputTargetMetadata, AccessibilityNodeInfo>? {
+    private fun resolveFocusedInputNode(
+        imeVisible: Boolean,
+    ): Pair<InputTargetMetadata, AccessibilityNodeInfo>? {
         val root = try {
             rootInActiveWindow
         } catch (_: Exception) {
             null
         }
+        val activeAppPackage = root?.packageName?.toString()?.takeIf { it != packageName }
 
         val focusedFromRoot = try {
             root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
@@ -249,20 +368,32 @@ class SvaramAccessibilityService : AccessibilityService() {
             safeRecycle(focusedFromRoot, keep = null)
         }
 
-        // Some WebViews and multi-window hosts expose FOCUS_INPUT only via windows list.
+        // Check active/focused application windows first (handles Chrome, dialogs, WebViews, split-screen).
         val currentWindows = try {
             windows
         } catch (_: Exception) {
             null
         }
+        var fallbackWindowPkg = activeAppPackage
         if (currentWindows != null) {
-            for (win in currentWindows) {
-                if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val ordered = currentWindows
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .sortedByDescending { (if (it.isActive) 2 else 0) + (if (it.isFocused) 1 else 0) }
+
+            for (win in ordered) {
                 val winRoot = try {
                     win.root
                 } catch (_: Exception) {
                     null
                 } ?: continue
+                val winPkg = winRoot.packageName?.toString()
+                if (fallbackWindowPkg == null && winPkg != null && winPkg != packageName) {
+                    fallbackWindowPkg = winPkg
+                }
+                if (winPkg == packageName) {
+                    safeRecycle(winRoot, keep = null)
+                    continue
+                }
                 val candidate = try {
                     winRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 } catch (_: Exception) {
@@ -282,7 +413,38 @@ class SvaramAccessibilityService : AccessibilityService() {
         }
 
         safeRecycle(root, keep = null)
+
+        // Fallback to the recently focused/clicked source node when OEM/WebView omits FOCUS_INPUT.
+        val cached = lastEventInputNode
+        val recentlyClicked = (SystemClock.uptimeMillis() - lastEventInputTimeMs) <= 2500L
+        if (cached != null) {
+            val refreshed = try {
+                cached.refresh()
+            } catch (_: Exception) {
+                false
+            }
+            if (refreshed) {
+                val (reason, meta) = InputTargetInspector.inspectNode(cached, packageName)
+                val sameActiveApp = fallbackWindowPkg == null ||
+                    meta?.packageName == fallbackWindowPkg ||
+                    lastEventInputPkg == fallbackWindowPkg
+                val holdsLiveFocus = meta != null && (cached.isFocused || (imeVisible && recentlyClicked))
+                if (reason == TargetEligibilityReason.ELIGIBLE && meta != null && sameActiveApp && holdsLiveFocus) {
+                    return meta to cloneNode(cached)
+                }
+            }
+        }
+
         return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun cloneNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            AccessibilityNodeInfo(node)
+        } else {
+            AccessibilityNodeInfo.obtain(node)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -314,6 +476,28 @@ class SvaramAccessibilityService : AccessibilityService() {
         }
     }
 
+    @Synchronized
+    private fun replaceEventInputNode(next: AccessibilityNodeInfo, pkg: String?) {
+        val old = lastEventInputNode
+        lastEventInputNode = next
+        lastEventInputPkg = pkg
+        lastEventInputTimeMs = SystemClock.uptimeMillis()
+        if (old != null && old !== next) {
+            safeRecycle(old, keep = next)
+        }
+    }
+
+    @Synchronized
+    private fun clearEventInputNode() {
+        val old = lastEventInputNode
+        lastEventInputNode = null
+        lastEventInputPkg = null
+        lastEventInputTimeMs = 0L
+        if (old != null) {
+            safeRecycle(old, keep = null)
+        }
+    }
+
     private fun emitStateChanged() {
         RecordingEventBus.emit(
             "assistant_state",
@@ -328,7 +512,7 @@ class SvaramAccessibilityService : AccessibilityService() {
 
     fun captureTargetSessionForRecording() {
         mainHandler.removeCallbacks(resetAfterSuccessRunnable)
-        val live = resolveFocusedInputNode()
+        val live = resolveFocusedInputNode(imeVisible = stateMachine.keyboardVisible)
         if (live != null) {
             recordingTargetSession = live.first
             replaceFocusedNode(live.second)
@@ -344,7 +528,7 @@ class SvaramAccessibilityService : AccessibilityService() {
         val autoEnabled = NativeSessionStore.isFloatingBubbleEnabled(this)
         val next = stateMachine.onRecordingCancelled(autoEnabled)
         emitStateChanged()
-        if (next == AssistantState.HIDDEN) {
+        if (next != AssistantState.READY) {
             SvaramOverlayService.hideAutomatic(this)
         }
     }
@@ -371,7 +555,7 @@ class SvaramAccessibilityService : AccessibilityService() {
         val expectedSession = recordingTargetSession ?: stateMachine.activeTarget
         recordingTargetSession = null
 
-        val liveResolved = resolveFocusedInputNode()
+        val liveResolved = resolveFocusedInputNode(imeVisible = true)
         val candidateNode = liveResolved?.second ?: currentFocusedNode
         if (liveResolved != null) {
             replaceFocusedNode(liveResolved.second)

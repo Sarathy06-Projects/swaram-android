@@ -91,6 +91,7 @@ class SvaramOverlayService : Service() {
     private var lastErrorMessage: String = ""
     private var currentImeTopY: Int = 0
     private var currentTargetRect: Rect? = null
+    private var lastStartId: Int = 0
 
     private var timerTextView: TextView? = null
     private var pauseBtnView: TextView? = null
@@ -152,6 +153,7 @@ class SvaramOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         when (intent?.action) {
             ACTION_SHOW -> {
                 currentImeTopY = 0
@@ -204,7 +206,7 @@ class SvaramOverlayService : Service() {
                 }
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -278,7 +280,7 @@ class SvaramOverlayService : Service() {
             if (persistEnabled) {
                 NativeSessionStore.setFloatingBubbleEnabled(this, false)
             }
-            stopSelf()
+            stopSelfResult(lastStartId)
             return
         }
 
@@ -342,13 +344,28 @@ class SvaramOverlayService : Service() {
                 return super.dispatchTouchEvent(ev)
             }
         }
-        rootContainer = container
-        layoutParams = params
-
-        renderBubbleContent()
-        windowManager.addView(container, params)
-        clampAndUpdateLayout(snapToEdge = true)
-        RecordingEventBus.emit("overlay_shown")
+        try {
+            rootContainer = container
+            layoutParams = params
+            renderBubbleContent()
+            windowManager.addView(container, params)
+            clampAndUpdateLayout(snapToEdge = true)
+            RecordingEventBus.emit("overlay_shown")
+        } catch (e: Exception) {
+            rootContainer = null
+            layoutParams = null
+            timerTextView = null
+            pauseBtnView = null
+            statusBadgeDot = null
+            RecordingEventBus.emit(
+                "error",
+                mapOf(
+                    "code" to "OVERLAY_ADD_FAILED",
+                    "message" to (e.message ?: "Unable to display floating bubble"),
+                ),
+            )
+            stopSelfResult(lastStartId)
+        }
     }
 
     private fun isDismissibleMenuMode(mode: BubbleMode): Boolean {
@@ -1133,7 +1150,10 @@ class SvaramOverlayService : Service() {
             }
         }
 
-        windowManager.updateViewLayout(view, params)
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (_: Exception) {
+        }
         if (bubbleMode == BubbleMode.IDLE && persistPosition) {
             anchorBubbleX = params.x
             anchorBubbleY = params.y
@@ -1344,22 +1364,25 @@ class SvaramOverlayService : Service() {
         NativeSessionStore.setFloatingBubbleEnabled(this, false)
         hideCloseTargetOverlay()
         removeBubbleView()
-        RecordingEventBus.emit("overlay_hidden")
-        stopSelf()
+        RecordingEventBus.emit("overlay_disabled")
+        stopSelfResult(lastStartId)
     }
 
     private fun hideBubbleTemporarily() {
         mainHandler.removeCallbacksAndMessages(null)
         hideCloseTargetOverlay()
         removeBubbleView()
-        RecordingEventBus.emit("overlay_hidden")
-        stopSelf()
+        RecordingEventBus.emit("overlay_temporarily_hidden")
+        stopSelfResult(lastStartId)
     }
 
     private fun removeBubbleView() {
         val view: View? = rootContainer
         if (view != null && view.isAttachedToWindow) {
-            windowManager.removeViewImmediate(view)
+            try {
+                windowManager.removeViewImmediate(view)
+            } catch (_: Exception) {
+            }
         }
         rootContainer = null
         layoutParams = null

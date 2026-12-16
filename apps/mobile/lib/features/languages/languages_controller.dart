@@ -36,7 +36,7 @@ class LanguagePreferencesState {
     this.customKeyterms = const [],
     this.historyEnabled = true,
     this.hapticFeedback = true,
-    this.floatingEnabled = false,
+    this.floatingEnabled = true,
     this.settingsUpdatedAt,
     this.hasPendingCloudSync = false,
     this.syncStatus = SpeechSyncStatus.idle,
@@ -199,10 +199,8 @@ class LanguagePreferencesController
     _eventSub = _bridge.recordingEvents.listen((event) {
       if (!mounted) return;
       final type = event['type'];
-      if (type == 'overlay_hidden' && state.floatingEnabled) {
+      if (type == 'overlay_disabled' && state.floatingEnabled) {
         state = state.copyWith(floatingEnabled: false);
-      } else if (type == 'overlay_shown' && !state.floatingEnabled) {
-        state = state.copyWith(floatingEnabled: true);
       }
     });
     if (autoInitialize) {

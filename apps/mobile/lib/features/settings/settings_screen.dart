@@ -32,9 +32,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _overlaySub = ref.read(nativeBridgeProvider).recordingEvents.listen((event) {
       final type = event['type'];
       if (!mounted) return;
-      if (type == 'overlay_shown') {
-        setState(() => _bubbleActive = true);
-      } else if (type == 'overlay_hidden') {
+      if (type == 'overlay_disabled') {
         setState(() => _bubbleActive = false);
       }
     });

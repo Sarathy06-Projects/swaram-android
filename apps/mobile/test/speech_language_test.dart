@@ -917,7 +917,7 @@ void main() {
       await subB.cancel();
     });
 
-    test('overlay_hidden event updates floatingEnabled and overlay completion keeps Home ready', () async {
+    test('overlay_temporarily_hidden preserves floatingEnabled while overlay_disabled disables it', () async {
       final bridge = _MemoryNativeBridge();
       final storage = _MemorySessionStorage();
       final api = _ConfigurableApiClient(storage);
@@ -939,10 +939,13 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await container.read(languagePreferencesProvider.notifier).setFloatingEnabled(true);
       expect(container.read(languagePreferencesProvider).floatingEnabled, isTrue);
 
-      bridge.emit({'type': 'overlay_hidden'});
+      bridge.emit({'type': 'overlay_temporarily_hidden'});
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(languagePreferencesProvider).floatingEnabled, isTrue);
+
+      bridge.emit({'type': 'overlay_disabled'});
       await Future<void>.delayed(Duration.zero);
       expect(container.read(languagePreferencesProvider).floatingEnabled, isFalse);
 

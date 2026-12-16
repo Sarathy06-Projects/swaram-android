@@ -465,6 +465,16 @@ class SvaramNativeLogicTest {
             imeTopY = 0,
         )
         assertEquals(AssistantState.INPUT_DETECTED, dismissed.current)
+        assertTrue(dismissed.shouldHideBubble)
+
+        val reopened = sm.onContextChanged(
+            autoBubbleEnabled = true,
+            target = target,
+            keyboardVisible = true,
+            imeTopY = 1280,
+        )
+        assertEquals(AssistantState.READY, reopened.current)
+        assertTrue(reopened.shouldShowBubble)
 
         val lostAll = sm.onContextChanged(
             autoBubbleEnabled = true,
@@ -479,6 +489,96 @@ class SvaramNativeLogicTest {
         val off = sm.onScreenOff()
         assertEquals(AssistantState.HIDDEN, off.current)
         assertTrue(off.shouldHideBubble)
+    }
+
+    @Test
+    fun evaluatesImeWindowBoundsAcrossDockedOverhangAndFullscreenContainers() {
+        // Normal docked Gboard
+        val docked = InputTargetInspector.evaluateImeWindowBounds(
+            imeLeft = 0,
+            imeTop = 1480,
+            imeRight = 1080,
+            imeBottom = 2400,
+            realScreenWidthPx = 1080,
+            realScreenHeightPx = 2400,
+            minImeHeightPx = 120,
+        )
+        assertTrue(docked.first)
+        assertEquals(1480, docked.second)
+
+        // Edge/nav-bar docked IME near bottom edge
+        val edgeIme = InputTargetInspector.evaluateImeWindowBounds(
+            imeLeft = 0,
+            imeTop = 2250,
+            imeRight = 1080,
+            imeBottom = 2400,
+            realScreenWidthPx = 1080,
+            realScreenHeightPx = 2400,
+            minImeHeightPx = 120,
+        )
+        assertTrue(edgeIme.first)
+        assertEquals(2250, edgeIme.second)
+
+        // Fullscreen transparent IME container (imeTop == 0) must still detect visible without pushing bubble offscreen
+        val fullscreenIme = InputTargetInspector.evaluateImeWindowBounds(
+            imeLeft = 0,
+            imeTop = 0,
+            imeRight = 1080,
+            imeBottom = 2400,
+            realScreenWidthPx = 1080,
+            realScreenHeightPx = 2400,
+            minImeHeightPx = 120,
+        )
+        assertTrue(fullscreenIme.first)
+        assertEquals(0, fullscreenIme.second)
+
+        // Hidden / zero-height IME
+        val hiddenIme = InputTargetInspector.evaluateImeWindowBounds(
+            imeLeft = 0,
+            imeTop = 2400,
+            imeRight = 1080,
+            imeBottom = 2400,
+            realScreenWidthPx = 1080,
+            realScreenHeightPx = 2400,
+            minImeHeightPx = 120,
+        )
+        assertFalse(hiddenIme.first)
+    }
+
+    @Test
+    fun acceptsFocusedCustomEditorsSupportingSetTextWhileRejectingPasswords() {
+        assertEquals(
+            TargetEligibilityReason.ELIGIBLE,
+            InputTargetInspector.evaluateEligibility(
+                packageName = "com.instagram.android",
+                ownPackageName = "com.svaram.app",
+                isEditable = false,
+                isEnabled = true,
+                isVisibleToUser = true,
+                isPassword = false,
+                inputType = 1,
+                boundsWidth = 500,
+                boundsHeight = 90,
+                supportsSetText = true,
+                isFocused = true,
+            ),
+        )
+        assertEquals(
+            TargetEligibilityReason.PASSWORD_OR_PIN,
+            InputTargetInspector.evaluateEligibility(
+                packageName = "com.instagram.android",
+                ownPackageName = "com.svaram.app",
+                isEditable = false,
+                isEnabled = true,
+                isVisibleToUser = true,
+                isPassword = true,
+                inputType = 1,
+                boundsWidth = 500,
+                boundsHeight = 90,
+                supportsSetText = true,
+                isFocused = true,
+            ),
+        )
     }
 
     @Test

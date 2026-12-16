@@ -58,7 +58,7 @@ export const userPreferences = pgTable(
     autoCapitalization: boolean("auto_capitalization").notNull().default(true),
     historyEnabled: boolean("history_enabled").notNull().default(true),
     hapticFeedback: boolean("haptic_feedback").notNull().default(true),
-    floatingEnabled: boolean("floating_enabled").notNull().default(false),
+    floatingEnabled: boolean("floating_enabled").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

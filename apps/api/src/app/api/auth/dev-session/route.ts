@@ -50,6 +50,7 @@ export async function POST() {
         preferredLanguage: "en",
         preferredLanguageHints: ["en"],
         transcriptionLanguageMode: "specific",
+        floatingEnabled: true,
         autoPunctuation: true,
         autoCapitalization: true,
       })

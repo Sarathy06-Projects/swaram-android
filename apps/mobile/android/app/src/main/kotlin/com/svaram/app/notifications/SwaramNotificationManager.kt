@@ -63,8 +63,7 @@ object SwaramNotificationManager {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS_ID)
-            .setSmallIcon(R.drawable.ic_swaram_stat)
-            .setColor(0xFF4697CF.toInt())
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title.ifBlank { context.getString(R.string.app_name) })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

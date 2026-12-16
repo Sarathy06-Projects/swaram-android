@@ -601,8 +601,7 @@ class SvaramRecordingService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_swaram_stat)
-            .setColor(0xFF4697CF.toInt())
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(
                 if (isPaused) "Swaram dictation paused" else getString(R.string.recording_notification_title),
             )

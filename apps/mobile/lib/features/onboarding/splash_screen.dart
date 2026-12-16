@@ -69,28 +69,23 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               const Spacer(),
               Center(
                 child: Container(
-                  width: 88,
-                  height: 88,
-                  padding: const EdgeInsets.all(15),
+                  width: 92,
+                  height: 92,
                   decoration: BoxDecoration(
-                    color: isDark ? SvaramTheme.darkSurface : Colors.white,
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(
-                      color: isDark
-                          ? SvaramTheme.darkBorder
-                          : SvaramTheme.borderNeutral,
-                    ),
+                    shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: SvaramTheme.primaryBlue.withValues(alpha: 0.16),
-                        blurRadius: 26,
+                        color: SvaramTheme.primaryBlue.withValues(alpha: 0.22),
+                        blurRadius: 28,
                         offset: const Offset(0, 12),
                       ),
                     ],
                   ),
-                  child: Image.asset(
-                    'assets/images/swaram_logo_nobg.png',
-                    fit: BoxFit.contain,
+                  child: ClipOval(
+                    child: Image.asset(
+                      'assets/images/swaram_logo.png',
+                      fit: BoxFit.cover,
+                    ),
                   ),
                 ),
               ),

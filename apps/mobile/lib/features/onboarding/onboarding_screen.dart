@@ -50,13 +50,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Swaram',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: textPrimary,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ClipOval(
+                            child: Image.asset(
+                              'assets/images/swaram_logo.png',
+                              width: 28,
+                              height: 28,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Text(
+                            'Swaram',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: textPrimary,
+                            ),
+                          ),
+                        ],
                       ),
                       TextButton(
                         onPressed: () => context.go('/sign-in'),
@@ -207,10 +221,13 @@ class _SpeakIllustration extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircleAvatar(
-                radius: 26,
-                backgroundColor: SvaramTheme.primaryBlue,
-                child: Icon(Icons.mic_rounded, color: Colors.white, size: 26),
+              ClipOval(
+                child: Image.asset(
+                  'assets/images/swaram_logo.png',
+                  width: 56,
+                  height: 56,
+                  fit: BoxFit.cover,
+                ),
               ),
               const SizedBox(width: 12),
               Icon(
@@ -448,7 +465,6 @@ class _EverywhereIllustration extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: SvaramTheme.primaryBlue,
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
@@ -458,7 +474,12 @@ class _EverywhereIllustration extends StatelessWidget {
                   ),
                 ],
               ),
-              child: const Icon(Icons.mic_rounded, color: Colors.white, size: 24),
+              child: ClipOval(
+                child: Image.asset(
+                  'assets/images/swaram_logo.png',
+                  fit: BoxFit.cover,
+                ),
+              ),
             ),
           ),
         ],

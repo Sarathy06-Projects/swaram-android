@@ -18,6 +18,7 @@ dependencies:
   google_sign_in: ^6.2.2
   in_app_purchase: ^3.2.1
   intl: ^0.20.2
+  lucide_icons_flutter: ^4.0.5
 
 dev_dependencies:
   flutter_test:
@@ -29,7 +30,24 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: DMSans
+      fonts:
+        - asset: assets/fonts/DMSans.ttf
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans.ttf
+    - family: Rubik
+      fonts:
+        - asset: assets/fonts/Rubik.ttf
+    - family: DMSerifDisplay
+      fonts:
+        - asset: assets/fonts/DMSerifDisplay.ttf
   assets:
+    - assets/fonts/DMSans-OFL.txt
+    - assets/fonts/PlusJakartaSans-OFL.txt
+    - assets/fonts/Rubik-OFL.txt
+    - assets/fonts/DMSerifDisplay-OFL.txt
     - assets/images/home_sky_card.png
     - assets/images/home_sky_dark_card.png
     - assets/images/swaram_logo.png

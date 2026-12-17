@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/theme/svaram_theme.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../shared/widgets/menu_style.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
 import 'snippets_controller.dart';
 
@@ -25,216 +26,196 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
         ? snippets
         : snippets.where((s) => s.category == _selectedCategory).toList();
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
-    final borderColor =
-        isDark ? SvaramTheme.darkBorder : SvaramTheme.borderNeutral;
-    final textPrimary =
-        isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
-    final textSecondary =
-        isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
-
-    return SvaramAmbientScaffold(
-      appBar: AppBar(
-        title: const Text('Notes'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: TextButton.icon(
-              key: const Key('notes_new_button'),
-              onPressed: () => context.push('/notes/new'),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('New'),
-            ),
-          ),
-        ],
-      ),
+    void create() => context.push('/notes/new');
+    return MenuScaffold(
+      tab: SvaramNavTab.notes,
+      action: TextButton.icon(
+          key: const Key('notes_new_button'),
+          onPressed: create,
+          style: TextButton.styleFrom(
+              backgroundColor: context.ink,
+              foregroundColor: context.surface,
+              minimumSize: const Size(81, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              textStyle: menuText(12, FontWeight.w600)),
+          icon: const Icon(LucideIcons.plus, size: 16),
+          label: const Text('New')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(
-            'Saved snippets',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Repeated text ready in your floating assistant',
-            style: TextStyle(fontSize: 13, color: textSecondary),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: SvaramTheme.primaryBlue.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: SvaramTheme.primaryBlue.withValues(alpha: 0.2),
-              ),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.push_pin_rounded,
-                  size: 18,
-                  color: SvaramTheme.primaryBlue,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    pinnedCount == 1
-                        ? '1 pinned snippet active in floating bubble'
-                        : '$pinnedCount pinned snippets active in floating bubble',
-                    style: const TextStyle(
-                      color: SvaramTheme.primaryBlue,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: _categories.map((cat) {
-                final selected = cat == _selectedCategory;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(cat),
-                    selected: selected,
-                    onSelected: (_) => setState(() => _selectedCategory = cat),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (filtered.isEmpty)
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: borderColor),
-              ),
-              child: Column(
-                children: [
-                  Icon(
-                    Icons.sticky_note_2_outlined,
-                    size: 30,
-                    color: textSecondary,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    snippets.isEmpty
-                        ? 'No notes saved yet'
-                        : 'No notes in $_selectedCategory',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Create a note and pin it to access quick inserts from the floating bubble.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.4,
-                      color: textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    key: const Key('notes_empty_create_button'),
-                    onPressed: () => context.push('/notes/new'),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Create note'),
-                  ),
-                ],
-              ),
-            )
-          else
-            ...filtered.map(
-            (snippet) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Container(
-                padding: const EdgeInsets.all(16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: cardColor,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: borderColor),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            snippet.title,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 15,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(
-                            snippet.pinned
-                                ? Icons.push_pin_rounded
-                                : Icons.push_pin_outlined,
-                            size: 18,
-                            color: snippet.pinned
-                                ? SvaramTheme.primaryBlue
-                                : textSecondary,
-                          ),
-                          onPressed: () => ref
-                              .read(snippetsControllerProvider.notifier)
-                              .togglePin(snippet.id),
-                        ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(Icons.copy_rounded, size: 18, color: textSecondary),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: snippet.body));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Snippet copied')),
-                            );
-                          },
-                        ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(Icons.delete_outline_rounded,
-                              size: 18, color: textSecondary),
-                          onPressed: () => ref
-                              .read(snippetsControllerProvider.notifier)
-                              .deleteSnippet(snippet.id),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
+                    color: MenuTone.blue.background,
+                    borderRadius: BorderRadius.circular(24)),
+                child: Row(children: [
+                  Icon(LucideIcons.pin,
+                      size: 18, color: MenuTone.blue.foreground),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: Text(
+                          pinnedCount == 1
+                              ? '1 pinned snippet active in floating bubble'
+                              : '$pinnedCount pinned snippets active in floating bubble',
+                          style: menuText(12, FontWeight.w600,
+                              color: MenuTone.blue.foreground))),
+                ])),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, children: [
+              for (final category in _categories)
+                ChoiceChip(
+                    label: Text(category),
+                    selected: category == _selectedCategory,
+                    labelStyle: menuText(12, FontWeight.w600,
+                        color: category == _selectedCategory
+                            ? context.surface
+                            : context.ink),
+                    checkmarkColor: context.surface,
+                    showCheckmark: true,
+                    shape: const StadiumBorder(),
+                    side: BorderSide(
+                        color: category == _selectedCategory
+                            ? context.ink
+                            : context.line),
+                    backgroundColor: context.surface,
+                    selectedColor: context.ink,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+                    onSelected: (_) =>
+                        setState(() => _selectedCategory = category)),
+            ]),
+            const SizedBox(height: 14),
+            if (filtered.isEmpty)
+              MenuCard(
+                  radius: 28,
+                  color: MenuTone.purple.background,
+                  child: Column(children: [
+                    SizedBox(
+                        height: 176,
+                        child: Center(
+                            child: Icon(LucideIcons.notebookPen,
+                                color: MenuTone.purple.foreground, size: 72))),
                     Text(
-                      snippet.body,
-                      style: TextStyle(fontSize: 13, height: 1.45, color: textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: const SvaramBottomNav(currentTab: SvaramNavTab.notes),
+                        snippets.isEmpty
+                            ? 'No notes saved yet'
+                            : 'No notes in $_selectedCategory',
+                        style: menuText(18, FontWeight.w700,
+                            color: MenuTone.purple.foreground)),
+                    const SizedBox(height: 4),
+                    Text(
+                        'Create a note and pin it to access quick inserts from the floating bubble.',
+                        textAlign: TextAlign.center,
+                        style: menuText(14, FontWeight.w500,
+                            color: MenuTone.purple.foreground)),
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                        key: const Key('notes_empty_create_button'),
+                        onPressed: create,
+                        style: menuButton(context).copyWith(
+                            backgroundColor:
+                                const WidgetStatePropertyAll(menuInk),
+                            foregroundColor:
+                                const WidgetStatePropertyAll(Colors.white)),
+                        icon: const Icon(LucideIcons.plus, size: 18),
+                        label: const Text('Create note')),
+                  ]))
+            else
+              for (final (i, snippet) in filtered.indexed)
+                Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _NoteCard(snippet: snippet, index: i)),
+          ]),
     );
   }
+}
+
+class _NoteCard extends ConsumerWidget {
+  const _NoteCard({required this.snippet, required this.index});
+  final SavedSnippet snippet;
+  final int index;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tone = switch (snippet.category) {
+      'Quick replies' => MenuTone.gold,
+      'Work' => MenuTone.blue,
+      _ => index.isEven ? MenuTone.purple : MenuTone.green,
+    };
+    final controller = ref.read(snippetsControllerProvider.notifier);
+    return MenuCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Flexible(
+            child: PopupMenuButton<String>(
+          tooltip: 'Note options',
+          onSelected: (_) => controller.deleteSnippet(snippet.id),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'delete', child: Text('Delete note'))
+          ],
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: Alignment.centerLeft,
+            child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                    color: tone.background,
+                    borderRadius: BorderRadius.circular(16)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(
+                      child: Text(snippet.category,
+                          style: menuText(12, FontWeight.w600,
+                              color: tone.foreground))),
+                  const SizedBox(width: 4),
+                  Icon(LucideIcons.chevronDown,
+                      size: 12, color: tone.foreground),
+                ])),
+          ),
+        )),
+        _NoteButton(
+            icon: LucideIcons.pin,
+            active: snippet.pinned,
+            tooltip: snippet.pinned ? 'Unpin snippet' : 'Pin snippet',
+            onTap: () => controller.togglePin(snippet.id)),
+        _NoteButton(
+            icon: LucideIcons.copy,
+            tooltip: 'Copy snippet',
+            onTap: () async {
+              await Clipboard.setData(ClipboardData(text: snippet.body));
+              if (context.mounted)
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Snippet copied')));
+            }),
+      ]),
+      const SizedBox(height: 6),
+      Text(snippet.title,
+          style: menuText(16, FontWeight.w600, color: context.ink)),
+      const SizedBox(height: 4),
+      Text(snippet.body,
+          style: menuText(14, FontWeight.w500, color: context.muted)),
+    ]));
+  }
+}
+
+class _NoteButton extends StatelessWidget {
+  const _NoteButton(
+      {required this.icon,
+      required this.tooltip,
+      required this.onTap,
+      this.active = false});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool active;
+  @override
+  Widget build(BuildContext context) => IconButton(
+      onPressed: onTap,
+      tooltip: tooltip,
+      style: IconButton.styleFrom(
+          minimumSize: const Size.square(36),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.padded,
+          backgroundColor: active ? MenuTone.blue.background : context.subtle,
+          foregroundColor: active ? menuBlue : context.muted),
+      icon: Icon(icon, size: 17));
 }

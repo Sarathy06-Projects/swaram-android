@@ -22,6 +22,7 @@ import 'package:svaram/features/notifications/notifications_screen.dart';
 import 'package:svaram/features/onboarding/onboarding_screen.dart';
 import 'package:svaram/features/permissions/permissions_screen.dart';
 import 'package:svaram/features/recording/dictation_controller.dart';
+import 'package:svaram/features/recording/recording_screen.dart';
 import 'package:svaram/features/settings/settings_screen.dart';
 import 'package:svaram/features/snippets/new_note_screen.dart';
 import 'package:svaram/features/snippets/snippets_screen.dart';
@@ -282,6 +283,21 @@ class _FakeApiClient extends ApiClient {
 }
 
 void main() {
+  testWidgets('blue header appears on Home and all dark screens', (tester) async {
+    for (final brightness in Brightness.values) {
+      await tester.pumpWidget(Theme(
+        data: ThemeData(brightness: brightness),
+        child: const SizedBox(),
+      ));
+      final context = tester.element(find.byType(SizedBox));
+      expect(SvaramTheme.screenTopGlowDecoration(context, home: true).gradient,
+          isNotNull);
+      expect(SvaramTheme.screenTopGlowDecoration(context).gradient,
+          brightness == Brightness.dark ? isNotNull : isNull);
+    }
+  });
+
+
   test('only confirms current subscription entitlements', () {
     final now = DateTime.utc(2026, 12, 17);
     final result = {
@@ -436,7 +452,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.widgetWithText(AppBar, 'Notes'), findsOneWidget);
-      expect(find.text('Saved snippets'), findsOneWidget);
+      expect(find.text('Quick replies'), findsOneWidget);
       expect(find.text('0 pinned snippets active in floating bubble'), findsOneWidget);
       expect(find.text('No notes saved yet'), findsOneWidget);
       expect(find.text('Meeting link'), findsNothing);
@@ -479,13 +495,13 @@ void main() {
 
       expect(find.text('2 pinned snippets active in floating bubble'), findsOneWidget);
       expect(find.text('Office link'), findsOneWidget);
-      await tester.tap(find.text('Personal'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Personal'));
       await tester.pumpAndSettle();
       expect(find.text('Gate code'), findsOneWidget);
       expect(find.text('Office link'), findsNothing);
 
       // Unpin Gate code and verify syncedPinnedSnippets updates to only Office link.
-      await tester.tap(find.byIcon(Icons.push_pin_rounded).last);
+      await tester.tap(find.byTooltip('Unpin snippet').last);
       await tester.pumpAndSettle();
       expect(fakeBridge.syncedPinnedSnippets.map((e) => e['title']).toList(), ['Office link']);
     });
@@ -578,6 +594,50 @@ void main() {
         darkTheme.switchTheme.thumbColor?.resolve({WidgetState.selected}),
         Colors.white,
       );
+    });
+
+    testWidgets('Settings keeps long account details and controls accessible at large text sizes',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 568));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final storage = _InMemorySessionStorage();
+      const email = 'asha.devika.subramaniam@example.com';
+      await storage.saveSession(const StoredSession(
+        token: 'preview',
+        expiresAt: '2099-01-01T00:00:00Z',
+        userId: 'sample',
+        displayName: 'Asha Devika Subramaniam',
+        email: email,
+      ));
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          nativeBridgeProvider.overrideWithValue(
+            _FakeNativeBridge(const PermissionSnapshot.empty()),
+          ),
+          sessionStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+          usageSummaryProvider.overrideWith(
+            (ref) async => const UsageSummaryModel.freeDefaults(),
+          ),
+        ],
+        child: MaterialApp(
+          theme: SvaramTheme.light(),
+          home: const MediaQuery(
+            data: MediaQueryData(
+              size: Size(320, 568),
+              textScaler: TextScaler.linear(1.6),
+            ),
+            child: SettingsScreen(),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text(email), findsOneWidget);
+      for (final title in ['Multilingual mode', 'Accessibility assistant', 'Theme', 'Delete account']) {
+        await tester.scrollUntilVisible(find.text(title), 180);
+        await tester.pumpAndSettle();
+        expect(find.text(title).hitTestable(), findsOneWidget);
+      }
     });
 
     testWidgets('SettingsScreen switches inherit theme without per-widget color overrides',
@@ -805,22 +865,19 @@ void main() {
       final headline = tester.widget<Text>(find.text('Say more. Type less.'));
       expect(headline.maxLines, 1);
       expect(headline.softWrap, isFalse);
-      expect(find.text('PRO'), findsOneWidget);
+      expect(find.text('Total Words'), findsOneWidget);
+      expect(find.text('Pro'), findsOneWidget);
       expect(find.text('180 Minutes/month'), findsOneWidget);
-      expect(find.text('50+ language support'), findsOneWidget);
-      expect(find.text('Full multilingual transcription'), findsOneWidget);
-      expect(find.text('No restriction for continuous recording'), findsOneWidget);
-      expect(find.text('Full transcription history'), findsOneWidget);
-      expect(find.text('Priority support'), findsOneWidget);
-      expect(find.text('No ads'), findsOneWidget);
-      expect(find.text('Advanced preferences'), findsNothing);
+      expect(find.text('50+ language support & multilingual mode'), findsOneWidget);
+      expect(find.text('Continuous recording & full history'), findsOneWidget);
+      expect(find.text('Priority support & no ads'), findsOneWidget);
       expect(find.text('Upgrade to Pro'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Max unavailable'), 200);
+      final max = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Max unavailable'));
+      expect(max.onPressed, isNull);
       await tester.scrollUntilVisible(find.text('Restore purchases'), 200);
-      expect(find.text('FREE'), findsOneWidget);
-      expect(find.text('15 minutes/month'), findsOneWidget);
-      expect(find.text('Limited languages'), findsOneWidget);
-      expect(find.text('Basic history'), findsOneWidget);
-      expect(find.text('Floating assistant'), findsNothing);
+      expect(find.text('Free'), findsOneWidget);
+      expect(find.text('15 Minutes/month · 2-min recording limit'), findsOneWidget);
       expect(find.text('Restore purchases'), findsOneWidget);
     });
   });
@@ -1146,6 +1203,44 @@ void main() {
     });
   });
 
+  testWidgets('Listening animation settles on pause and resumes without resetting time',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final bridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+    final storage = _InMemorySessionStorage();
+    final controller = _TestDictationController(fakeBridge: bridge, storage: storage);
+    const live = DictationState(
+      phase: DictationPhase.recording,
+      amplitude: .7,
+      durationMs: 8200,
+    );
+    controller.setTestState(live);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        nativeBridgeProvider.overrideWithValue(bridge),
+        sessionStorageProvider.overrideWithValue(storage),
+        apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+        usageSummaryProvider.overrideWith((ref) async => const UsageSummaryModel.freeDefaults()),
+        dictationControllerProvider.overrideWith((ref) => controller),
+      ],
+      child: MaterialApp(theme: SvaramTheme.dark(), home: const RecordingScreen()),
+    ));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Pause'), findsOneWidget);
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    controller.setTestState(live.copyWith(phase: DictationPhase.paused));
+    await tester.pumpAndSettle();
+    expect(find.text('Resume'), findsOneWidget);
+    expect(find.text('00:08'), findsOneWidget);
+    controller.setTestState(live);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('00:08'), findsOneWidget);
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   group('DictationState & amplitude stability', () {
     test('copyWith updates duration while preserving phase', () {
       const initial = DictationState(phase: DictationPhase.recording, durationMs: 0);
@@ -1358,17 +1453,71 @@ void main() {
           child: MaterialApp(home: OnboardingScreen()),
         ),
       );
-      await tester.pumpAndSettle();
+      final bar = find.byKey(const Key('speech_bar_3'));
+      final initialHeight = tester.getSize(bar).height;
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(tester.getSize(bar).height, isNot(closeTo(initialHeight, 0.1)));
+      await tester.pump(const Duration(milliseconds: 3840));
+      expect(tester.getSize(bar).height, closeTo(initialHeight, 0.01));
 
-      // Advance from slide 1 -> slide 2
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
 
-      expect(find.text('103 supported languages'), findsOneWidget);
       expect(find.byKey(const Key('onboarding_languages_scroll')), findsOneWidget);
+      expect(find.text('Tamil'), findsOneWidget);
+      expect(find.text('தமிழ்'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^\+\d+ more$')), findsNothing);
       for (final lang in kSpeechLanguages) {
         expect(find.byKey(Key('onboarding_lang_pill_${lang.code}')), findsOneWidget);
       }
+      final chip = find.byKey(const Key('onboarding_lang_pill_en'));
+      final rows = find.byKey(const Key('onboarding_languages_scroll'));
+      double x() => tester.getTopLeft(chip).dx;
+      final start = x();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(x(), lessThan(start));
+      await tester.tap(rows);
+      await tester.pump();
+      final paused = x();
+      await tester.pump(const Duration(seconds: 1));
+      expect(x(), paused);
+      await tester.tap(rows);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 65));
+      expect(x(), closeTo(paused, 0.01));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(x(), lessThan(paused));
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ready wherever\nyou type.'), findsOneWidget);
+    });
+
+    testWidgets('respects reduced motion on small screens', (tester) async {
+      tester.view.physicalSize = const Size(320, 550);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: true),
+          child: OnboardingScreen(),
+        ),
+      ));
+      final bar = find.byKey(const Key('speech_bar_3'));
+      final initialHeight = tester.getSize(bar).height;
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(tester.getSize(bar).height, initialHeight);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      final chip = find.byKey(const Key('onboarding_lang_pill_en'));
+      final start = tester.getTopLeft(chip);
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.getTopLeft(chip), start);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Speak instead of type.'), findsOneWidget);
     });
   });
 }

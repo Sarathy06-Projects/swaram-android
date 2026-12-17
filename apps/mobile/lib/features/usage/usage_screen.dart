@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/theme/svaram_theme.dart';
+import 'package:intl/intl.dart';
+import '../../shared/widgets/menu_style.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
 import '../../shared/widgets/svaram_loaders.dart';
 import '../subscription/subscription_plans_section.dart';
@@ -8,192 +9,107 @@ import 'usage_controller.dart';
 
 class UsageScreen extends ConsumerWidget {
   const UsageScreen({super.key});
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final usageAsync = ref.watch(usageSummaryProvider);
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
-    final borderColor =
-        isDark ? SvaramTheme.darkBorder : SvaramTheme.borderNeutral;
-    final textPrimary =
-        isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
-    final textSecondary =
-        isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
-
-    final usage = usageAsync.valueOrNull ?? const UsageSummaryModel.freeDefaults();
-    final remainingPct = (usage.remainingRatio * 100).round();
-
-    return SvaramAmbientScaffold(
-      appBar: AppBar(
-        title: const Text('Usage'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  color: SvaramTheme.primaryBlue.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  '${usage.planName} Plan',
-                  style: const TextStyle(
-                    color: SvaramTheme.primaryBlue,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        children: [
-          if (usageAsync.isLoading && !usageAsync.hasValue) ...[
-            const SvaramSyncBanner(
-              message: 'Syncing monthly balance and plan details...',
-            ),
-            const SizedBox(height: 14),
-          ],
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: cardColor,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: borderColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Remaining balance',
-                            style: TextStyle(fontSize: 13, color: textSecondary),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${usage.remainingMinutes} min',
-                            style: TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w700,
-                              color: textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${usage.monthlyAllowanceMinutes} minutes monthly allowance',
-                            style: TextStyle(fontSize: 12, color: textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      width: 72,
-                      height: 72,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          SizedBox(
-                            width: 72,
-                            height: 72,
-                            child: CircularProgressIndicator(
-                              value: usage.remainingRatio,
-                              strokeWidth: 7,
-                              backgroundColor: SvaramTheme.primaryBlue
-                                  .withValues(alpha: 0.15),
-                              color: SvaramTheme.primaryBlue,
-                            ),
-                          ),
-                          Text(
-                            '$remainingPct%',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                              color: textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                Divider(height: 1, color: borderColor),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _UsageStat(
-                      label: 'Used',
-                      value: '${usage.usedMinutes} min',
-                      textPrimary: textPrimary,
-                      textSecondary: textSecondary,
-                    ),
-                    _UsageStat(
-                      label: 'Remaining',
-                      value: '${usage.remainingMinutes} min',
-                      textPrimary: textPrimary,
-                      textSecondary: textSecondary,
-                    ),
-                    _UsageStat(
-                      label: 'Status',
-                      value: usage.subscriptionStatus,
-                      textPrimary: textPrimary,
-                      textSecondary: textSecondary,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
-          const SubscriptionPlansSection(),
-        ],
-      ),
-      bottomNavigationBar: const SvaramBottomNav(currentTab: SvaramNavTab.usage),
-    );
+    final summary = ref.watch(usageSummaryProvider);
+    final usage = summary.valueOrNull;
+    return MenuScaffold(
+        tab: SvaramNavTab.usage,
+        action: usage == null
+            ? null
+            : MenuBadge('${usage.planName} Plan', tone: MenuTone.blue, pad: 12),
+        body: ListView(
+            padding: const EdgeInsets.only(top: 8, bottom: 24),
+            children: [
+              if (usage != null)
+                _Balance(usage)
+              else if (summary.hasError)
+                TextButton(
+                    onPressed: () => ref.invalidate(usageSummaryProvider),
+                    child: const Text('Retry loading usage'))
+              else
+                const SvaramSyncBanner(
+                    message: 'Syncing monthly balance and plan details...'),
+              const SizedBox(height: 14),
+              const SubscriptionPlansSection(),
+            ]));
   }
 }
 
-class _UsageStat extends StatelessWidget {
-  const _UsageStat({
-    required this.label,
-    required this.value,
-    required this.textPrimary,
-    required this.textSecondary,
-  });
-
-  final String label;
-  final String value;
-  final Color textPrimary;
-  final Color textSecondary;
-
+class _Balance extends ConsumerWidget {
+  const _Balance(this.usage);
+  final UsageSummaryModel usage;
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: TextStyle(fontSize: 11, color: textSecondary)),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: textPrimary,
-          ),
-        ),
-      ],
-    );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final words = ref.watch(transcriptHistoryProvider.select((value) =>
+        value.valueOrNull?.fold<int>(
+            0,
+            (count, item) =>
+                count +
+                RegExp(r'\S+').allMatches(item.transcriptText).length)));
+    final summary =
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Remaining balance',
+          style: menuText(12, FontWeight.w600, color: context.muted)),
+      const SizedBox(height: 4),
+      Text('${usage.remainingMinutes} min',
+          style: menuText(30, FontWeight.w700,
+              family: 'Rubik', color: context.ink, height: 1.2)),
+      const SizedBox(height: 4),
+      Text('${usage.monthlyAllowanceMinutes} minutes monthly allowance',
+          style: menuText(14, FontWeight.w500, color: context.muted)),
+    ]);
+    final ring = SizedBox.square(
+        dimension: 80,
+        child: Stack(alignment: Alignment.center, children: [
+          SizedBox.square(
+              dimension: 64,
+              child: CircularProgressIndicator(
+                  value: usage.remainingRatio,
+                  strokeCap: StrokeCap.round,
+                  strokeWidth: 8,
+                  backgroundColor: context.menuDark
+                      ? context.line
+                      : MenuTone.gray.background,
+                  color: context.action)),
+          SizedBox(
+              width: 50,
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('${(usage.remainingRatio * 100).round()}%',
+                      style: menuText(14, FontWeight.w700,
+                          family: 'Rubik', color: context.ink)))),
+        ]));
+    return MenuCard(
+        child: Column(children: [
+      Row(children: [
+        Expanded(child: summary),
+        const SizedBox(width: 10),
+        ring
+      ]),
+      const SizedBox(height: 16),
+      Divider(height: 1, color: context.line),
+      const SizedBox(height: 12),
+      Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+              color: context.subtle, borderRadius: BorderRadius.circular(10)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(alignment: WrapAlignment.spaceBetween, spacing: 8, children: [
+              Text('Total Words',
+                  style: menuText(12, FontWeight.w600, color: context.muted)),
+              Text('Recent saved transcripts',
+                  style: menuText(12, FontWeight.w500, color: context.muted)),
+            ]),
+            const SizedBox(height: 6),
+            Text(
+                words == null
+                    ? '—'
+                    : NumberFormat.decimalPattern('en_US').format(words),
+                style: menuText(20, FontWeight.w700,
+                    family: 'Rubik', color: context.ink)),
+          ])),
+    ]));
   }
 }

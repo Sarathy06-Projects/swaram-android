@@ -140,28 +140,31 @@ class _FluidNavPillItem extends StatelessWidget {
                   ),
                 ),
               ),
-              AnimatedSize(
+              Flexible(
+                  child: AnimatedSize(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
                 clipBehavior: Clip.hardEdge,
                 child: active
                     ? Padding(
                         padding: const EdgeInsets.only(left: 6),
-                        child: Text(
-                          tab.label,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.fade,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.1,
-                          ),
-                        ),
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              tab.label,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.fade,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.1,
+                              ),
+                            )),
                       )
                     : const SizedBox.shrink(),
-              ),
+              )),
             ],
           ),
         ),

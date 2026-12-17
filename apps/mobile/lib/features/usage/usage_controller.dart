@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../authentication/auth_controller.dart';
@@ -16,21 +19,14 @@ class WeeklyActivityDay {
   final int seconds;
   final int minutes;
   final bool isToday;
-
-  factory WeeklyActivityDay.fromJson(Map<String, dynamic> json) {
-    return WeeklyActivityDay(
-      dayLabel: (json['dayLabel'] as String?) ?? 'M',
-      date: (json['date'] as String?) ?? '',
-      seconds: (json['seconds'] as int?) ?? 0,
-      minutes: (json['minutes'] as int?) ?? 0,
-      isToday: (json['isToday'] as bool?) ?? false,
-    );
-  }
 }
+
+int _activityMinutes(int seconds) =>
+    seconds == 0 ? 0 : math.max(1, (seconds / 60).round());
 
 List<WeeklyActivityDay> defaultWeeklyActivity() {
   const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-  final todayIdx = DateTime.now().weekday - 1;
+  final todayIdx = DateTime.now().toUtc().weekday - 1;
   return List.generate(7, (idx) {
     return WeeklyActivityDay(
       dayLabel: labels[idx],
@@ -40,6 +36,36 @@ List<WeeklyActivityDay> defaultWeeklyActivity() {
       isToday: idx == todayIdx,
     );
   }, growable: false);
+}
+
+/// The usage ledger reports Monday through Sunday in UTC. Keep these calendar
+/// dates in UTC even when the device is west of Greenwich.
+List<WeeklyActivityDay> parseWeeklyActivity(Object? raw) {
+  if (raw is! List || raw.length != 7) return const [];
+  final days = <WeeklyActivityDay>[];
+  DateTime? expected;
+  for (final row in raw) {
+    if (row is! Map<String, dynamic>) return const [];
+    final date = row['date'];
+    final seconds = row['seconds'];
+    if (date is! String || seconds is! int || seconds < 0) return const [];
+    final utc = DateTime.tryParse('${date}T00:00:00Z');
+    if (utc == null ||
+        utc.toIso8601String().split('T').first != date ||
+        utc.weekday != days.length + 1 ||
+        (expected != null && utc != expected)) {
+      return const [];
+    }
+    expected = utc.add(const Duration(days: 1));
+    days.add(WeeklyActivityDay(
+      date: date,
+      dayLabel: 'MTWTFSS'[days.length],
+      seconds: seconds,
+      minutes: _activityMinutes(seconds),
+      isToday: row['isToday'] == true,
+    ));
+  }
+  return days;
 }
 
 class UsageSummaryModel {
@@ -105,6 +131,8 @@ class UsageSummaryModel {
   }
 
   factory UsageSummaryModel.fromJson(Map<String, dynamic> json) {
+    final days = parseWeeklyActivity(json['weeklyActivity']);
+    final seconds = days.fold<int>(0, (sum, day) => sum + day.seconds);
     return UsageSummaryModel(
       planName: (json['planName'] as String?) ?? 'Free',
       productId: (json['productId'] as String?) ?? 'svaram_free',
@@ -117,10 +145,10 @@ class UsageSummaryModel {
       remainingMinutes: (json['remainingMinutes'] as int?) ?? 15,
       periodStart: (json['periodStart'] as String?) ?? '',
       periodEnd: (json['periodEnd'] as String?) ?? '',
-      weeklyTotalMinutes: (json['weeklyTotalMinutes'] as int?) ?? 0,
-      weeklyActivity: ((json['weeklyActivity'] as List<dynamic>?) ?? const [])
-          .map((e) => WeeklyActivityDay.fromJson(e as Map<String, dynamic>))
-          .toList(growable: false),
+      weeklyTotalMinutes: days.isEmpty
+          ? (json['weeklyTotalMinutes'] as int?) ?? 0
+          : _activityMinutes(seconds),
+      weeklyActivity: days,
     );
   }
 }
@@ -132,16 +160,24 @@ final usageSummaryProvider = FutureProvider<UsageSummaryModel>((ref) async {
   }
   final api = ref.watch(apiClientProvider);
   final bridge = ref.watch(nativeBridgeProvider);
+  // Overlay dictation can finish while Flutter is in the background.
+  final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+  final now = DateTime.now().toUtc();
+  final midnight = DateTime.utc(now.year, now.month, now.day + 1);
+  final rollover = Timer(midnight.difference(now), ref.invalidateSelf);
+  ref.onDispose(() {
+    lifecycle.dispose();
+    rollover.cancel();
+  });
+
+  final model = UsageSummaryModel.fromJson(await api.get('/api/usage'));
   try {
-    final data = await api.get('/api/usage');
-    final model = UsageSummaryModel.fromJson(data);
     await bridge.syncNativeState(
-      maxRecordingSeconds: model.recordingLimitSeconds,
-    );
-    return model;
+        maxRecordingSeconds: model.recordingLimitSeconds);
   } catch (_) {
-    return const UsageSummaryModel.freeDefaults();
+    // A native sync failure does not invalidate the server's usage data.
   }
+  return model;
 });
 
 class TranscriptItem {

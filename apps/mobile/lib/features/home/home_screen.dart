@@ -152,7 +152,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             height: 410,
             child: IgnorePointer(
               child: DecoratedBox(
-                decoration: SvaramTheme.screenTopGlowDecoration(context),
+                decoration: SvaramTheme.screenTopGlowDecoration(context, home: true),
               ),
             ),
           ),

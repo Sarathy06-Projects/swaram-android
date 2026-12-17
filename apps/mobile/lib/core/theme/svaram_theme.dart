@@ -38,7 +38,7 @@ class SvaramTheme {
   static const Color warningOrange = Color(0xFFEA580C);
   static const Color infoBlue = Color(0xFF4697CF);
 
-  static BoxDecoration screenTopGlowDecoration(BuildContext context) {
+  static BoxDecoration screenTopGlowDecoration(BuildContext context, {bool home = false}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     if (isDark) {
       return BoxDecoration(
@@ -55,6 +55,7 @@ class SvaramTheme {
         ),
       );
     }
+    if (!home) return const BoxDecoration();
     return BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topCenter,
@@ -223,6 +224,7 @@ class SvaramAmbientScaffold extends StatelessWidget {
     this.bottomNavigationBar,
     this.floatingActionButton,
     this.glowHeight = 360,
+    this.backgroundColor,
     this.wrapBodyInSafeArea = true,
   });
 
@@ -231,6 +233,7 @@ class SvaramAmbientScaffold extends StatelessWidget {
   final Widget? bottomNavigationBar;
   final Widget? floatingActionButton;
   final double glowHeight;
+  final Color? backgroundColor;
   final bool wrapBodyInSafeArea;
 
   @override
@@ -240,7 +243,7 @@ class SvaramAmbientScaffold extends StatelessWidget {
         isDark ? SvaramTheme.darkBackground : SvaramTheme.backgroundNeutral;
 
     return Scaffold(
-      backgroundColor: bgColor,
+      backgroundColor: backgroundColor ?? bgColor,
       extendBodyBehindAppBar: appBar != null,
       appBar: appBar,
       bottomNavigationBar: bottomNavigationBar,

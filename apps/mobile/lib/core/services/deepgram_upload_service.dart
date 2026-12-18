@@ -1,93 +1,10 @@
 import 'dart:io';
+import 'deepgram_response.dart';
+export 'deepgram_response.dart';
 import 'package:dio/dio.dart';
 import '../config/app_config.dart';
 import 'speech_diagnostics.dart';
 import '../errors/app_exception.dart';
-
-class DeepgramTranscriptionResponse {
-  const DeepgramTranscriptionResponse({
-    required this.requestId,
-    required this.transcript,
-    required this.durationSeconds,
-    this.detectedLanguage,
-    this.detectedLanguages = const [],
-    this.englishWords = const {},
-    this.confidence,
-    this.languagesHinted = const [],
-    this.words = const [],
-  });
-
-  final String requestId;
-  final String transcript;
-  final double durationSeconds;
-  final String? detectedLanguage;
-  final List<String> detectedLanguages;
-  final Set<String> englishWords;
-  final double? confidence;
-  final List<String> languagesHinted;
-  final List<Map<String, dynamic>> words;
-
-  // Swaram records a single mono channel. Alternatives are competing hypotheses.
-  static DeepgramTranscriptionResponse parse(Map<String, dynamic> data) {
-    const invalid = AppException(
-        code: 'INVALID_DEEPGRAM_RESPONSE',
-        message: 'Could not read the speech recognition response.');
-    final metadata = data['metadata'];
-    final results = data['results'];
-    final channels = results is Map ? results['channels'] : null;
-    if (channels is! List || channels.length != 1 || channels.first is! Map)
-      throw invalid;
-    final channel = channels.first as Map;
-    final alternatives = channel['alternatives'];
-    if (alternatives is! List ||
-        alternatives.isEmpty ||
-        alternatives.first is! Map) throw invalid;
-    final alt = alternatives.first as Map;
-    final transcript = alt['transcript'];
-    if (transcript is! String) throw invalid;
-    List<String> tags(dynamic values) => values is List
-        ? values
-            .whereType<String>()
-            .map((s) => s.trim())
-            .where((s) => s.isNotEmpty)
-            .toList()
-        : [];
-    final words = alt['words'] is List
-        ? (alt['words'] as List)
-            .whereType<Map<String, dynamic>>()
-            .toList(growable: false)
-        : const <Map<String, dynamic>>[];
-    final detected = <String>{
-      ...tags([channel['detected_language']]),
-      ...tags(alt['languages']),
-      ...tags(words.map((w) => w['language']).toList()),
-    };
-    final english = <String>{
-      for (final word in words)
-        if (word['language'] is String &&
-            (word['language'] as String).split('-').first == 'en' &&
-            word['word'] is String)
-          (word['word'] as String).toLowerCase(),
-    };
-    return DeepgramTranscriptionResponse(
-      requestId: metadata is Map && metadata['request_id'] is String
-          ? metadata['request_id'] as String
-          : '',
-      durationSeconds: metadata is Map && metadata['duration'] is num
-          ? (metadata['duration'] as num).toDouble()
-          : 0,
-      transcript: transcript,
-      detectedLanguage: detected.firstOrNull,
-      detectedLanguages: detected.toList(),
-      confidence: alt['confidence'] is num
-          ? (alt['confidence'] as num).toDouble()
-          : null,
-      words: words,
-      languagesHinted: tags(alt['languages_hinted']),
-      englishWords: english,
-    );
-  }
-}
 
 class DeepgramUploadService {
   DeepgramUploadService({Dio? dio})
@@ -185,6 +102,12 @@ class DeepgramUploadService {
       'latencyMs': timer.elapsedMilliseconds
     });
     final result = DeepgramTranscriptionResponse.parse(response.data ?? {});
+    if (result.requestId.isEmpty || result.durationSeconds <= 0) {
+      throw const AppException(
+        code: 'INVALID_DEEPGRAM_RESPONSE',
+        message: 'Speech recognition returned incomplete recording metadata.',
+      );
+    }
     SpeechDiagnostics.record({
       'requestId': result.requestId,
       'detected': result.detectedLanguages,

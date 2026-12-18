@@ -1,14 +1,9 @@
 import "server-only";
-import { BadRequestError, UpstreamError } from "@/lib/errors/api-error";
-import {
-  resolveRecognition,
-  sanitizeCustomKeyterms,
-  type RecognitionMode,
-} from "@/lib/language/capabilities";
+import { UpstreamError } from "@/lib/errors/api-error";
 import { getOptionalEnv, requireEnv } from "@/lib/utils/env";
 
 const DEEPGRAM_AUTH_GRANT_URL = "https://api.deepgram.com/v1/auth/grant";
-const DEEPGRAM_LISTEN_URL = "https://api.deepgram.com/v1/listen";
+export { buildDeepgramUploadConfig, type DeepgramPrerecordedConfig } from "./configuration";
 const REQUEST_TIMEOUT_MS = 8000;
 const GRANT_TTL_SECONDS = 30;
 
@@ -27,21 +22,6 @@ function deepgramRequest(url: string, init: RequestInit) {
 export interface DeepgramGrantResult {
   accessToken: string;
   expiresIn: number;
-}
-
-export interface DeepgramPrerecordedConfig {
-  uploadUrl: string;
-  model: string;
-  recognitionMode: RecognitionMode;
-  language: string;
-  deepgramLanguage: string;
-  languageHints: string[];
-  excludedHints: string[];
-  codeSwitchActive: boolean;
-  keyterms: string[];
-  smartFormat: boolean;
-  numerals: boolean;
-  punctuate: boolean;
 }
 
 /**
@@ -101,63 +81,6 @@ export async function grantDeepgramTemporaryToken(): Promise<DeepgramGrantResult
     "Unable to reach Deepgram auth service",
     "DEEPGRAM_UNAVAILABLE",
   );
-}
-
-function buildBaseListenParams(
-  autoPunctuation: boolean,
-  keyterms: string[],
-): URLSearchParams {
-  const params = new URLSearchParams({
-    model: "nova-3",
-  });
-  if (autoPunctuation) {
-    params.set("smart_format", "true");
-    params.set("numerals", "true");
-  } else {
-    params.set("punctuate", "false");
-  }
-  for (const term of keyterms) {
-    params.append("keyterm", term);
-  }
-  if (keyterms.length > 0) {
-    params.set("redact_usage", "true");
-  }
-  return params;
-}
-
-export function buildDeepgramUploadConfig(options: {
-  recognitionMode?: RecognitionMode;
-  language?: string | null;
-  preferredLanguageHints?: string[] | null;
-  autoPunctuation: boolean;
-  codeSwitchEnglish?: boolean;
-  indianEnglishAccent?: boolean;
-  customKeyterms?: string[] | null;
-}): DeepgramPrerecordedConfig {
-  const rawLang = options.language?.trim() || null;
-  const inferredMode: RecognitionMode =
-    options.recognitionMode ??
-    (!rawLang || rawLang === "multi" ? "auto" : "fixed");
-
-  const keyterms = sanitizeCustomKeyterms(options.customKeyterms);
-  const params = buildBaseListenParams(options.autoPunctuation, keyterms);
-
-  const recognition = resolveRecognition(inferredMode, rawLang,
-    options.preferredLanguageHints ?? [], options.indianEnglishAccent);
-  params.set("language", recognition.deepgramLanguage);
-  for (const code of recognition.languageHints) params.append("language_hint", code);
-  return {
-    ...recognition,
-    uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params}`,
-    model: "nova-3",
-    recognitionMode: inferredMode,
-    excludedHints: [],
-    codeSwitchActive: inferredMode === "auto",
-    keyterms,
-    smartFormat: options.autoPunctuation,
-    numerals: options.autoPunctuation,
-    punctuate: options.autoPunctuation,
-  };
 }
 
 /**

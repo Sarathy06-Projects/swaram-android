@@ -204,7 +204,12 @@ object NativeTranscriptionClient {
 
             val metadata = dgRes.json.optJSONObject("metadata")
             val requestId = metadata?.optString("request_id").orEmpty().ifEmpty { null }
-            val dgDuration = metadata?.optDouble("duration", estimatedSec.toDouble()) ?: estimatedSec.toDouble()
+            val dgDuration = metadata?.optDouble("duration", Double.NaN) ?: Double.NaN
+            if (!dgDuration.isFinite() || dgDuration < 0) {
+                reportFailure(grant.baseUrl, grant.sessionToken, grant.jobId, "INVALID_DEEPGRAM_RESPONSE")
+                return NativeTranscriptionOutcome(ok = false, errorCode = "INVALID_DEEPGRAM_RESPONSE",
+                    errorMessage = "Speech recognition returned an invalid audio duration.")
+            }
 
             val channels = dgRes.json.optJSONObject("results")?.optJSONArray("channels")
             val firstChannel = if (channels != null && channels.length() > 0) channels.optJSONObject(0) else null
@@ -222,7 +227,7 @@ object NativeTranscriptionClient {
             }
             var detectedLanguages = extractLanguages(firstChannel, firstAlt)
             val detectedLang = detectedLanguages.firstOrNull()
-            val confidence = firstAlt?.optDouble("confidence")?.takeIf { it.isFinite() }
+            val confidence = firstAlt?.optDouble("confidence")?.takeIf { it.isFinite() && it in 0.0..1.0 }
             val transformStart = System.nanoTime()
             // 3. Apply deterministic Output Script formatting (Native / Romanized)
             val (formattedTranscript, recognized) = MixedSpeech.prepare(

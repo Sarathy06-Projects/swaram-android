@@ -115,7 +115,8 @@ describe("language capability registry and Deepgram parameter builder", () => {
     });
     const monoUrl = new URL(monoTa.uploadUrl);
     expect(monoUrl.searchParams.get("language")).toBe("ta");
-    expect(monoUrl.searchParams.get("smart_format")).toBeNull();
+    expect(monoUrl.searchParams.get("smart_format")).toBe("false");
+    expect(monoUrl.searchParams.get("numerals")).toBe("false");
     expect(monoUrl.searchParams.get("punctuate")).toBe("false");
 
     const enIn = buildDeepgramUploadConfig({

@@ -326,6 +326,7 @@ class DictationController extends StateNotifier<DictationState> {
   }) async {
     final selected = snapshot.recognitionLanguages;
     final fixed = snapshot.requestLanguage;
+    final keyterms = snapshot.recognitionKeyterms;
     buildDeepgramQuerySpec(
         recognitionMode: snapshot.recognitionMode,
         preferredLanguage: fixed,
@@ -340,8 +341,7 @@ class DictationController extends StateNotifier<DictationState> {
         'autoPunctuation': snapshot.autoPunctuation,
         if (fixed != null) 'codeSwitchEnglish': false,
         'indianEnglishAccent': fixed == 'en' && snapshot.indianEnglishAccent,
-        if (snapshot.customKeyterms.isNotEmpty)
-          'customKeyterms': snapshot.customKeyterms,
+        if (keyterms.isNotEmpty) 'customKeyterms': keyterms,
         'estimatedDurationSeconds': estimatedDurationSeconds.clamp(1, 10800),
       },
     );

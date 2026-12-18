@@ -29,6 +29,13 @@ data class SpeechConfigSnapshot(
     val requestLanguage: String?
         get() = if (recognitionMode == "fixed") preferredLanguage else null
 
+    val isTamilEnglishPair: Boolean
+        get() = recognitionMode == "auto" && recognitionLanguages.toSet() == setOf("ta", "en")
+
+    val recognitionKeyterms: List<String>
+        get() = if (isTamilEnglishPair) (customKeyterms + tamilEnglishPrompts)
+            .distinctBy { it.lowercase() }.take(50) else customKeyterms
+
     val mixEnglish: Boolean
         get() = "en" in recognitionLanguages && recognitionLanguages.any { it != "en" }
 }

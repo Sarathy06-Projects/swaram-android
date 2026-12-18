@@ -88,8 +88,9 @@ object NativeTranscriptionClient {
             put("autoPunctuation", sessionConfig.autoPunctuation)
             if (fixed != null) put("codeSwitchEnglish", false)
             put("indianEnglishAccent", fixed == "en" && sessionConfig.indianEnglishAccent)
-            if (sessionConfig.customKeyterms.isNotEmpty()) {
-                put("customKeyterms", JSONArray(sessionConfig.customKeyterms))
+            val keyterms = sessionConfig.recognitionKeyterms
+            if (keyterms.isNotEmpty()) {
+                put("customKeyterms", JSONArray(keyterms))
             }
             put("estimatedDurationSeconds", estimatedSec.coerceIn(1, 10_800))
         }

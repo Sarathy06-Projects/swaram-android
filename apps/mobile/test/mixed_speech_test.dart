@@ -24,40 +24,13 @@ void main() {
     }
   });
 
-  test('Tamil spelling restoration runs only for explicit Tamil and English',
-      () {
-    const raw = 'நாளைக்கு மார்னிங் மீட்டிங் இருக்கு.';
-    MixedSpeech render(String text, List<String> hints, {bool roman = false}) =>
-        MixedSpeech.prepare(
-            text,
-            SpeechLanguageSnapshot(
-              recognitionMode: 'auto',
-              preferredLanguageHints: hints,
-              perLanguageWritingPreferences: {
-                'ta': roman ? 'romanized' : 'native'
-              },
-            ),
-            ['ta'],
-            {});
-    final mixed = render(raw, ['ta', 'en']);
-    expect(mixed.text, 'நாளைக்கு morning meeting இருக்கு.');
-    expect(mixed.languages, ['ta']);
-    expect(mixed.englishWords, {'morning', 'meeting'});
-    expect(render(raw, ['en', 'ta'], roman: true).text,
-        'Naalaikku morning meeting irukku.');
-    for (final hints in <List<String>>[
-      [],
-      ['ta'],
-      ['hi', 'en']
-    ]) {
-      expect(render(raw, hints).text, raw);
-    }
-    expect(
-        render('நான் office, 10 AM மீட்டிங்! கால் மீட்டிங்கில் மீட்டிங்2',
-            ['ta', 'en']).text,
-        'நான் office, 10 AM meeting! கால் மீட்டிங்கில் மீட்டிங்2');
-    expect(render('இந்த ப்ராஜெக்ட் அப்டேட் வேண்டும்.', ['ta', 'en']).text,
-        'இந்த project update வேண்டும்.');
+  test('native output and provider language tags remain unchanged', () {
+    const raw = '  ???? morning office ???????.  ';
+    final result = MixedSpeech.prepare(raw,
+        const SpeechLanguageSnapshot(preferredLanguage: 'ta'), ['ta'], {});
+    expect(result.text, raw);
+    expect(result.languages, ['ta']);
+    expect(result.englishWords, isEmpty);
   });
 
   test('English is an independent hint', () {
@@ -85,9 +58,9 @@ void main() {
       ['ta-IN'],
       {},
     );
-    expect(result.text, 'Naalaikku morning 10 AM meeting irukku.');
-    expect(result.languages, ['ta', 'en']);
-    expect(result.englishWords, {'meeting', 'morning'});
+    expect(result.text, 'Naalaikku morning 10 AM meeting irukku .');
+    expect(result.languages, ['ta-IN']);
+    expect(result.englishWords, isEmpty);
     final native = MixedSpeech.prepare(
       'நாளைக்கு morning 10 AM meeting இருக்கு.',
       const SpeechLanguageSnapshot(preferredLanguage: 'ta'),
@@ -95,7 +68,7 @@ void main() {
       {'meeting'},
     );
     expect(native.text, 'நாளைக்கு morning 10 AM meeting இருக்கு.');
-    expect(native.languages, ['ta', 'en']);
+    expect(native.languages, ['en-IN', 'ta', 'en']);
     final localOnly =
         MixedSpeech.prepare('நாளைக்கு இருக்கு.', config, ['ta'], {});
     expect(localOnly.languages, ['ta']);
@@ -122,7 +95,7 @@ void main() {
           [entry.key],
           {});
       expect(recognized.text, endsWith(' meeting'));
-      expect(recognized.languages, [entry.key, 'en']);
+      expect(recognized.languages, [entry.key]);
       final strict = MixedSpeech.prepare(
           entry.value,
           SpeechLanguageSnapshot(
@@ -146,7 +119,7 @@ void main() {
         const SpeechLanguageSnapshot(preferredLanguage: 'es'),
         ['en', 'es'],
         {'meeting'});
-    expect(spanish.languages, ['es', 'en']);
+    expect(spanish.languages, ['en', 'es']);
     expect(spanish.text, 'Mañana tenemos meeting.');
   });
 

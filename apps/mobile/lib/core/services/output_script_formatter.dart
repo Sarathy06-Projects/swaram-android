@@ -621,29 +621,8 @@ class OutputScriptFormatter {
   static const _devanagariBilabials = {0x092A, 0x092B, 0x092C, 0x092D, 0x092E};
 
   static String format(String text, SpeechLanguageSnapshot config) {
-    final normalized = text
-        .replaceAll(RegExp(r'[ \t]+'), ' ')
-        .replaceAllMapped(RegExp(r' +([.,!?;:])'), (m) => m[1]!)
-        .trim();
-    if (normalized.isEmpty) return '';
-    final hasAnyRomanizedPref = config.perLanguageWritingPreferences.values
-        .any((style) => style == 'romanized');
-    if (config.recognitionMode == 'auto' &&
-        config.writingStyle == 'native' &&
-        !hasAnyRomanizedPref) {
-      return config.autoCapitalization
-          ? _capitalizeSentences(normalized)
-          : normalized;
-    }
-    if (config.recognitionMode == 'fixed' &&
-        findSpeechLanguage(config.preferredLanguage)?.supportsWritingStyle ==
-            false &&
-        !hasAnyRomanizedPref) {
-      return config.autoCapitalization
-          ? _capitalizeSentences(normalized)
-          : normalized;
-    }
-
+    final normalized = text;
+    if (text.isEmpty) return text;
     final runes = normalized.runes.toList(growable: false);
     final out = StringBuffer();
     var idx = 0;
@@ -663,16 +642,17 @@ class OutputScriptFormatter {
             break;
           }
         }
-        out.write(_transliterateSpan(span, table));
+        final converted = _transliterateSpan(span, table);
+        out.write(config.autoCapitalization && (out.isEmpty || RegExp(r'[.!?\n]\s*$').hasMatch(out.toString())) && converted.isNotEmpty
+            ? converted[0].toUpperCase() + converted.substring(1)
+            : converted);
       } else {
         out.writeCharCode(cp);
         idx++;
       }
     }
 
-    final cleaned =
-        out.toString().replaceAllMapped(RegExp(r' +([.,!?;:])'), (m) => m[1]!);
-    return config.autoCapitalization ? _capitalizeSentences(cleaned) : cleaned;
+    return out.toString();
   }
 
   static String _tamilContextConsonant(

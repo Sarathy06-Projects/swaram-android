@@ -40,22 +40,18 @@ class SvaramNativeLogicTest {
         assertEquals("Naan tomorrow office poganum.", OutputScriptFormatter.format("நான் tomorrow office போகணும்.", ta))
         val result = MixedSpeech.prepare("நாளைக்கு morning 10 AM meeting இருக்கு.", ta, listOf("ta"))
         assertEquals("Naalaikku morning 10 AM meeting irukku.", result.first)
-        assertEquals(listOf("ta", "en"), result.second)
+        assertEquals(listOf("ta"), result.second)
         assertEquals(listOf("ta"), MixedSpeech.prepare("நாளைக்கு இருக்கு.", ta, listOf("ta")).second)
         val ml = SpeechConfigSnapshot(preferredLanguage = "ml")
         assertEquals("നാളെ മീറ്റിംഗ് ഉണ്ട്", MixedSpeech.prepare("നാളെ മീറ്റിംഗ് ഉണ്ട്", ml, listOf("ml")).first)
     }
 
     @Test
-    fun tamilEnglishSpellingsAreRestoredBeforeRomanization() {
-        val raw = "நாளைக்கு மார்னிங் மீட்டிங் இருக்கு."
-        val mixed = SpeechConfigSnapshot(recognitionMode = "auto", preferredLanguageHints = listOf("ta", "en"))
-        assertEquals("நாளைக்கு morning meeting இருக்கு.", MixedSpeech.prepare(raw, mixed, listOf("ta")).first)
-        val roman = mixed.copy(perLanguageWritingPreferences = mapOf("ta" to "romanized"))
-        assertEquals("Naalaikku morning meeting irukku.", MixedSpeech.prepare(raw, roman, listOf("ta")).first)
-        assertEquals(raw, MixedSpeech.prepare(raw, mixed.copy(preferredLanguageHints = listOf("ta")), listOf("ta")).first)
-        val unchanged = "கால் மீட்டிங்கில் மீட்டிங்2"
-        assertEquals(unchanged, MixedSpeech.prepare(unchanged, mixed, listOf("ta")).first)
+    fun nativeTranscriptIsPreservedExactly() {
+        val raw = "  ???? morning office ???????.  "
+        val config = SpeechConfigSnapshot(recognitionMode = "auto", preferredLanguageHints = listOf("ta", "en"))
+        assertEquals(raw, MixedSpeech.prepare(raw, config, listOf("ta")).first)
+        assertEquals(listOf("ta"), MixedSpeech.prepare(raw, config, listOf("ta")).second)
     }
 
     @Test

@@ -262,18 +262,6 @@ object OutputScriptFormatter {
 
     fun format(text: String, config: SpeechConfigSnapshot): String {
         val normalized = text
-            .replace(Regex("[ \\t]+"), " ")
-            .replace(Regex(" +([.,!?;:])"), "$1")
-            .trim()
-        if (normalized.isEmpty()) return ""
-        val hasAnyRomanizedPref = config.perLanguageWritingPreferences.values.any { it == "romanized" }
-        if (config.recognitionMode == "auto" && config.writingStyle == "native" && !hasAnyRomanizedPref) {
-            return if (config.autoCapitalization) capitalizeSentenceStarts(normalized) else normalized
-        }
-        if (config.recognitionMode == "fixed" && config.preferredLanguage in setOf("en", "zh", "ja", "es", "de") && !hasAnyRomanizedPref) {
-            return if (config.autoCapitalization) capitalizeSentenceStarts(normalized) else normalized
-        }
-
         val sb = StringBuilder()
         var idx = 0
         while (idx < normalized.length) {
@@ -292,15 +280,16 @@ object OutputScriptFormatter {
                         break
                     }
                 }
-                sb.append(transliterateSpan(span, table))
+                val converted = transliterateSpan(span, table)
+                sb.append(if (config.autoCapitalization && (sb.isEmpty() || Regex("""[.!?\n]\s*$""").containsMatchIn(sb)))
+                    converted.replaceFirstChar { it.uppercase() } else converted)
             } else {
                 sb.appendCodePoint(cp)
                 idx += charLen
             }
         }
 
-        val cleaned = sb.toString().replace(Regex(" +([.,!?;:])"), "$1")
-        return if (config.autoCapitalization) capitalizeSentenceStarts(cleaned) else cleaned
+        return sb.toString()
     }
 
     private fun tamilContextConsonant(

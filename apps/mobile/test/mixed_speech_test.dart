@@ -8,9 +8,7 @@ import 'package:svaram/features/transcription/mixed_transcript_preview.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test(
-      'all selectable languages retain their primary model with English mixing',
-      () {
+  test('mode and explicit selection alone choose recognition', () {
     for (final language in kSpeechLanguages) {
       for (final mode in ['fixed', 'auto']) {
         final snapshot = SpeechLanguageSnapshot(
@@ -18,27 +16,57 @@ void main() {
           preferredLanguage: mode == 'fixed' ? language.code : null,
           preferredLanguageHints: [language.code],
         );
-        expect(snapshot.requestLanguage, language.code);
-        expect(snapshot.recognitionLanguages.toSet(), {language.code, 'en'});
-        expect(snapshot.mixEnglish, language.code != 'en');
+        expect(
+            snapshot.requestLanguage, mode == 'fixed' ? language.code : null);
+        expect(snapshot.recognitionLanguages.toSet(), {language.code});
+        expect(snapshot.mixEnglish, isFalse);
       }
     }
   });
 
-  test('multiple selections add English once and reject other languages', () {
+  test('Tamil spelling restoration runs only for explicit Tamil and English',
+      () {
+    const raw = 'நாளைக்கு மார்னிங் மீட்டிங் இருக்கு.';
+    MixedSpeech render(String text, List<String> hints, {bool roman = false}) =>
+        MixedSpeech.prepare(
+            text,
+            SpeechLanguageSnapshot(
+              recognitionMode: 'auto',
+              preferredLanguageHints: hints,
+              perLanguageWritingPreferences: {
+                'ta': roman ? 'romanized' : 'native'
+              },
+            ),
+            ['ta'],
+            {});
+    final mixed = render(raw, ['ta', 'en']);
+    expect(mixed.text, 'நாளைக்கு morning meeting இருக்கு.');
+    expect(mixed.languages, ['ta']);
+    expect(mixed.englishWords, {'morning', 'meeting'});
+    expect(render(raw, ['en', 'ta'], roman: true).text,
+        'Naalaikku morning meeting irukku.');
+    for (final hints in <List<String>>[
+      [],
+      ['ta'],
+      ['hi', 'en']
+    ]) {
+      expect(render(raw, hints).text, raw);
+    }
+    expect(
+        render('நான் office, 10 AM மீட்டிங்! கால் மீட்டிங்கில் மீட்டிங்2',
+            ['ta', 'en']).text,
+        'நான் office, 10 AM meeting! கால் மீட்டிங்கில் மீட்டிங்2');
+    expect(render('இந்த ப்ராஜெக்ட் அப்டேட் வேண்டும்.', ['ta', 'en']).text,
+        'இந்த project update வேண்டும்.');
+  });
+
+  test('English is an independent hint', () {
     const multi = SpeechLanguageSnapshot(
       recognitionMode: 'auto',
       preferredLanguageHints: ['ta', 'hi', 'te'],
     );
     expect(multi.requestLanguage, isNull);
-    expect(multi.recognitionLanguages, ['ta', 'hi', 'te', 'en']);
-    expect(
-        responseHasDisallowedLanguage(
-          transcript: 'ಕನ್ನಡ meeting',
-          detectedLanguages: ['kn', 'en'],
-          allowedLanguages: multi.recognitionLanguages,
-        ),
-        isTrue);
+    expect(multi.recognitionLanguages, ['ta', 'hi', 'te']);
     const unrestricted = SpeechLanguageSnapshot(
       recognitionMode: 'auto',
       preferredLanguageHints: [],

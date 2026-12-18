@@ -164,6 +164,9 @@ describe("usage calculation and transcription completion", () => {
         fn({
           select: () => ({
             from: () => ({
+              innerJoin: () => ({
+                where: () => ({ orderBy: () => ({ limit: async () => [] }) }),
+              }),
               where: () => ({
                 for(mode: string) {
                   expect(mode).toBe("update");
@@ -181,6 +184,7 @@ describe("usage calculation and transcription completion", () => {
                       },
                     ];
                   }
+                  if (selectCall === 2) return [{ id: "period-1", allocatedSeconds: 900 }];
                   return [{ historyEnabled: false }];
                 },
               }),

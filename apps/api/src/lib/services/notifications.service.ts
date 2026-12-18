@@ -54,13 +54,13 @@ export async function syncAndListNotifications(
     },
   ];
 
-  if (usage.planName === "Pro") {
+  if (usage.planName !== "Free") {
     seeds.push({
       userId,
       sourceKey: `pro_active_${monthKey}`,
       category: "plan",
-      title: "Swaram Pro active",
-      body: `You have ${usage.monthlyAllowanceMinutes} monthly minutes and unlimited cloud transcript history.`,
+      title: `Swaram ${usage.planName} active`,
+      body: `You have ${usage.monthlyAllowanceMinutes} monthly minutes and extended transcript history.`,
       actionRoute: "/usage",
     });
   } else {
@@ -83,8 +83,8 @@ export async function syncAndListNotifications(
       title: minsLeft === 0 ? "Monthly quota reached" : "Low monthly minutes",
       body:
         minsLeft === 0
-          ? "Your monthly allowance is used up. Upgrade to Pro to continue voice typing immediately."
-          : `Only ${minsLeft} min remaining in this billing cycle. Upgrade to Pro for 180 min/mo.`,
+          ? "Your monthly allowance is used up. Check Usage for your current plan."
+          : `Only ${minsLeft} min remaining in this billing cycle.`,
       actionRoute: "/subscription",
     });
   }

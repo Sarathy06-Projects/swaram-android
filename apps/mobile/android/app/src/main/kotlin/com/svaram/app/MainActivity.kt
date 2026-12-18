@@ -161,6 +161,15 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "manageSubscriptions" -> {
+                    val url = android.net.Uri.parse("https://play.google.com/store/account/subscriptions")
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, url))
+                        result.success(null)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.error("PLAY_UNAVAILABLE", "Google Play unavailable", null)
+                    }
+                }
                 "openAppSettings" -> {
                     PermissionManager.openAppSettings(this)
                     result.success(true)

@@ -15,7 +15,16 @@ export function getPlanConfig() {
   const proMinutes = Number.parseInt(process.env.PRO_PLAN_MONTHLY_MINUTES ?? "180", 10);
   const proProductId = getOptionalEnv("PRO_PLAN_PRODUCT_ID", "svaram_pro_monthly");
 
+  const maxProductId = getOptionalEnv("MAX_PLAN_PRODUCT_ID");
+  const maxMinutes = Number(getOptionalEnv("MAX_PLAN_MONTHLY_MINUTES", "200"));
+  const maxEnabled = maxProductId !== "" && maxProductId !== proProductId &&
+    maxProductId !== "svaram_free" && Number.isSafeInteger(maxMinutes) && maxMinutes > 0 &&
+    maxMinutes <= 1000000;
+
   return {
+    maxProductId: maxEnabled ? maxProductId : "",
+    maxMonthlyMinutes: maxEnabled ? maxMinutes : 0,
+    paidProductIds: maxEnabled ? [proProductId, maxProductId] : [proProductId],
     freeProductId: "svaram_free",
     freePlanName: "Free",
     freeMonthlyMinutes: Number.isFinite(freeMinutes) && freeMinutes >= 0 ? freeMinutes : 15,

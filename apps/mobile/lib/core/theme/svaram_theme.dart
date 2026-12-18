@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class SvaramTheme {
   const SvaramTheme._();
@@ -71,6 +72,12 @@ class SvaramTheme {
     );
   }
 
+  static const statusBar = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.dark,
+    statusBarBrightness: Brightness.light,
+  );
+
   static ThemeData light() {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: primaryBlue,
@@ -86,6 +93,7 @@ class SvaramTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: backgroundNeutral,
       appBarTheme: const AppBarTheme(
+        systemOverlayStyle: statusBar,
         backgroundColor: Colors.transparent,
         foregroundColor: textPrimary,
         elevation: 0,
@@ -142,76 +150,76 @@ class SvaramTheme {
     );
   }
 
-  static ThemeData dark() {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: primaryBlue,
-      primary: primaryBlue,
-      secondary: skyGlowDark,
-      surface: darkSurface,
-      error: dangerRed,
-      brightness: Brightness.dark,
-    );
+//   static ThemeData dark() {
+//     final colorScheme = ColorScheme.fromSeed(
+//       seedColor: primaryBlue,
+//       primary: primaryBlue,
+//       secondary: skyGlowDark,
+//       surface: darkSurface,
+//       error: dangerRed,
+//       brightness: Brightness.dark,
+//     );
 
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: darkBackground,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.transparent,
-        foregroundColor: darkTextPrimary,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-        titleTextStyle: TextStyle(
-          color: darkTextPrimary,
-          fontSize: 20,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.3,
-        ),
-      ),
-      cardTheme: CardThemeData(
-        color: darkSurface,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: darkBorder),
-        ),
-        margin: EdgeInsets.zero,
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: primaryBlue,
-          foregroundColor: Colors.white,
-          minimumSize: const Size.fromHeight(52),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-          textStyle: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: darkTextPrimary,
-          minimumSize: const Size.fromHeight(48),
-          side: const BorderSide(color: darkBorder),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-        ),
-      ),
-      switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.all(Colors.white),
-        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
-        trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return primaryBlue;
-          return darkSurfaceElevated;
-        }),
-      ),
-    );
-  }
+//     return ThemeData(
+//       useMaterial3: true,
+//       colorScheme: colorScheme,
+//       scaffoldBackgroundColor: darkBackground,
+//       appBarTheme: const AppBarTheme(
+//         backgroundColor: Colors.transparent,
+//         foregroundColor: darkTextPrimary,
+//         elevation: 0,
+//         scrolledUnderElevation: 0,
+//         centerTitle: false,
+//         titleTextStyle: TextStyle(
+//           color: darkTextPrimary,
+//           fontSize: 20,
+//           fontWeight: FontWeight.w600,
+//           letterSpacing: -0.3,
+//         ),
+//       ),
+//       cardTheme: CardThemeData(
+//         color: darkSurface,
+//         elevation: 0,
+//         shape: RoundedRectangleBorder(
+//           borderRadius: BorderRadius.circular(24),
+//           side: const BorderSide(color: darkBorder),
+//         ),
+//         margin: EdgeInsets.zero,
+//       ),
+//       filledButtonTheme: FilledButtonThemeData(
+//         style: FilledButton.styleFrom(
+//           backgroundColor: primaryBlue,
+//           foregroundColor: Colors.white,
+//           minimumSize: const Size.fromHeight(52),
+//           shape: RoundedRectangleBorder(
+//             borderRadius: BorderRadius.circular(28),
+//           ),
+//           textStyle: const TextStyle(
+//             fontSize: 15,
+//             fontWeight: FontWeight.w600,
+//           ),
+//         ),
+//       ),
+//       outlinedButtonTheme: OutlinedButtonThemeData(
+//         style: OutlinedButton.styleFrom(
+//           foregroundColor: darkTextPrimary,
+//           minimumSize: const Size.fromHeight(48),
+//           side: const BorderSide(color: darkBorder),
+//           shape: RoundedRectangleBorder(
+//             borderRadius: BorderRadius.circular(24),
+//           ),
+//         ),
+//       ),
+//       switchTheme: SwitchThemeData(
+//         thumbColor: WidgetStateProperty.all(Colors.white),
+//         trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+//         trackColor: WidgetStateProperty.resolveWith((states) {
+//           if (states.contains(WidgetState.selected)) return primaryBlue;
+//           return darkSurfaceElevated;
+//         }),
+//       ),
+//     );
+//   }
 }
 
 /// Shared Scaffold providing the ambient Light sky-blue and bright Dark horizon

@@ -1,5 +1,6 @@
 import '../constants/languages.dart';
 import 'output_script_formatter.dart';
+import 'english_spellings.dart';
 
 /// Work on the original script before romanization removes the distinction
 /// between an English word and a local word written in Latin letters.
@@ -11,6 +12,9 @@ class MixedSpeech {
   final Set<String> englishWords;
 
   static final _word = RegExp(r'[\p{L}\p{M}\u200C\u200D]+', unicode: true);
+  // Match whole tokens, including their combining marks, numbers and joiners.
+  static final _token =
+      RegExp(r'[\p{L}\p{M}\p{N}_\u200C\u200D]+', unicode: true);
   static final _latin = RegExp(r'^[a-zA-Z]{2,}$');
   static final _otherScript = RegExp(
       r'[\u0370-\u052F\u0590-\u0FFF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]');
@@ -27,10 +31,11 @@ class MixedSpeech {
           findSpeechLanguage(code)?.code ?? code,
     };
     final words = {...taggedEnglish};
-    // Only consider Latin text already present in the original transcript.
-    // Never rewrite a native-script word based on its pronunciation.
+    // Keep language metadata independent of local spelling corrections.
     final selected = config.recognitionLanguages;
-    if ((config.mixEnglish || selected.isEmpty) &&
+    if ((config.mixEnglish ||
+            selected.isEmpty ||
+            config.requestLanguage != null) &&
         (codes.length <= 1 || codes.contains('en')) &&
         _otherScript.hasMatch(raw)) {
       for (final match in _word.allMatches(raw)) {
@@ -43,7 +48,17 @@ class MixedSpeech {
       if (words.isNotEmpty) codes.add('en');
     }
     if (codes.remove('en')) codes.add('en');
+    var display = raw;
+    if (config.mixEnglish && selected.contains('ta')) {
+      display = raw.replaceAllMapped(_token, (match) {
+        final token = match[0]!;
+        final english = tamilEnglishSpellings[token];
+        if (english == null) return token;
+        words.add(english.toLowerCase());
+        return english;
+      });
+    }
     return MixedSpeech(
-        OutputScriptFormatter.format(raw, config), codes.toList(), words);
+        OutputScriptFormatter.format(display, config), codes.toList(), words);
   }
 }

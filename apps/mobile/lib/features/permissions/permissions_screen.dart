@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/permissions/permission_state.dart';
 import '../../core/theme/svaram_theme.dart';
 import 'permission_controller.dart';
+import 'accessibility_consent.dart';
 
 class PermissionsScreen extends ConsumerStatefulWidget {
   const PermissionsScreen({super.key});
@@ -120,7 +121,11 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                             isLoading: permState.activeAction ==
                                 PermissionActionType.accessibility,
                             isBusy: permState.isBusy,
-                            onEnable: controller.openAccessibilitySettings,
+                            onEnable: () async {
+                              if (await confirmAccessibility(context) && mounted) {
+                                await controller.openAccessibilitySettings();
+                              }
+                            },
                           ),
                         ],
                       ),
@@ -226,7 +231,7 @@ class _MicrophonePermissionCard extends StatelessWidget {
       iconColor: SvaramTheme.primaryBlue,
       iconBgLight: const Color(0xFFE3F3FF),
       title: 'Microphone access',
-      description: 'Required to capture your voice when you start recording.',
+      description: 'When you start recording, Swaram sends your audio to Deepgram for transcription. Swaram receives the text and saves it if history is enabled.',
       bottomRow: isGranted
           ? const _EnabledActiveRow()
           : _ActionStatusRow(

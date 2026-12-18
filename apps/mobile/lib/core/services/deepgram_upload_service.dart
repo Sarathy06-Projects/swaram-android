@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
 import '../config/app_config.dart';
-import '../constants/languages.dart';
+import 'speech_diagnostics.dart';
 import '../errors/app_exception.dart';
 
 class DeepgramTranscriptionResponse {
@@ -13,6 +13,8 @@ class DeepgramTranscriptionResponse {
     this.detectedLanguages = const [],
     this.englishWords = const {},
     this.confidence,
+    this.languagesHinted = const [],
+    this.words = const [],
   });
 
   final String requestId;
@@ -22,6 +24,69 @@ class DeepgramTranscriptionResponse {
   final List<String> detectedLanguages;
   final Set<String> englishWords;
   final double? confidence;
+  final List<String> languagesHinted;
+  final List<Map<String, dynamic>> words;
+
+  // Swaram records a single mono channel. Alternatives are competing hypotheses.
+  static DeepgramTranscriptionResponse parse(Map<String, dynamic> data) {
+    const invalid = AppException(
+        code: 'INVALID_DEEPGRAM_RESPONSE',
+        message: 'Could not read the speech recognition response.');
+    final metadata = data['metadata'];
+    final results = data['results'];
+    final channels = results is Map ? results['channels'] : null;
+    if (channels is! List || channels.length != 1 || channels.first is! Map)
+      throw invalid;
+    final channel = channels.first as Map;
+    final alternatives = channel['alternatives'];
+    if (alternatives is! List ||
+        alternatives.isEmpty ||
+        alternatives.first is! Map) throw invalid;
+    final alt = alternatives.first as Map;
+    final transcript = alt['transcript'];
+    if (transcript is! String) throw invalid;
+    List<String> tags(dynamic values) => values is List
+        ? values
+            .whereType<String>()
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList()
+        : [];
+    final words = alt['words'] is List
+        ? (alt['words'] as List)
+            .whereType<Map<String, dynamic>>()
+            .toList(growable: false)
+        : const <Map<String, dynamic>>[];
+    final detected = <String>{
+      ...tags([channel['detected_language']]),
+      ...tags(alt['languages']),
+      ...tags(words.map((w) => w['language']).toList()),
+    };
+    final english = <String>{
+      for (final word in words)
+        if (word['language'] is String &&
+            (word['language'] as String).split('-').first == 'en' &&
+            word['word'] is String)
+          (word['word'] as String).toLowerCase(),
+    };
+    return DeepgramTranscriptionResponse(
+      requestId: metadata is Map && metadata['request_id'] is String
+          ? metadata['request_id'] as String
+          : '',
+      durationSeconds: metadata is Map && metadata['duration'] is num
+          ? (metadata['duration'] as num).toDouble()
+          : 0,
+      transcript: transcript,
+      detectedLanguage: detected.firstOrNull,
+      detectedLanguages: detected.toList(),
+      confidence: alt['confidence'] is num
+          ? (alt['confidence'] as num).toDouble()
+          : null,
+      words: words,
+      languagesHinted: tags(alt['languages_hinted']),
+      englishWords: english,
+    );
+  }
 }
 
 class DeepgramUploadService {
@@ -45,7 +110,6 @@ class DeepgramUploadService {
     required String uploadUrl,
     required String accessToken,
     required String filePath,
-    List<String> allowedLanguages = const [],
   }) async {
     final file = File(filePath);
     if (!await file.exists()) {
@@ -56,30 +120,13 @@ class DeepgramUploadService {
     }
 
     try {
-      if (await file.length() <= 44) {
-        throw const AppException(
-          code: 'RECORDING_TOO_SHORT',
-          message: 'Recording was empty or too short. Speak clearly before stopping.',
-        );
-      }
-
+      await validateRecording(file);
       final result = await _postAndParse(uploadUrl, accessToken, file);
-      bool mismatched() => responseHasDisallowedLanguage(
-            transcript: result.transcript,
-            detectedLanguages: result.detectedLanguages,
-            allowedLanguages: allowedLanguages,
-          );
-
-      if (result.transcript.isEmpty) {
+      if (result.transcript.trim().isEmpty) {
         throw const AppException(
           code: 'NO_SPEECH',
-          message: 'No speech recognized. Move closer to the microphone and try again.',
-        );
-      }
-      if (mismatched()) {
-        throw const AppException(
-          code: 'LANGUAGE_MISMATCH',
-          message: 'Speech did not match your selected languages. Try again or choose a single language.',
+          message:
+              'No speech recognized. Move closer to the microphone and try again.',
         );
       }
       return result;
@@ -103,12 +150,21 @@ class DeepgramUploadService {
   ) async {
     // Validate the destination before sending any audio.
     if (uploadUrl.split('?').first != 'https://api.deepgram.com/v1/listen' ||
-        uploadUrl.contains('#') || accessToken.trim().isEmpty) {
+        uploadUrl.contains('#') ||
+        accessToken.trim().isEmpty) {
       throw const AppException(
         code: 'INVALID_UPLOAD_GRANT',
         message: 'Invalid transcription authorization. Please try again.',
       );
     }
+    final q = Uri.parse(uploadUrl).queryParametersAll;
+    SpeechDiagnostics.record({
+      'stage': 'recognition',
+      'model': q['model'],
+      'language': q['language'],
+      'hints': q['language_hint'] ?? []
+    });
+    final timer = Stopwatch()..start();
     final response = await _dio.post<Map<String, dynamic>>(
       uploadUrl,
       data: file.openRead(),
@@ -123,65 +179,18 @@ class DeepgramUploadService {
       ),
     );
 
-    final data = response.data ?? <String, dynamic>{};
-    final metadata = (data['metadata'] as Map<String, dynamic>?) ?? {};
-    final results = (data['results'] as Map<String, dynamic>?) ?? {};
-    final channels = (results['channels'] as List<dynamic>?) ?? const [];
-    final firstChannel =
-        channels.isNotEmpty ? channels.first as Map<String, dynamic> : <String, dynamic>{};
-    final alternatives = (firstChannel['alternatives'] as List<dynamic>?) ?? const [];
-    final firstAlt =
-        alternatives.isNotEmpty ? alternatives.first as Map<String, dynamic> : <String, dynamic>{};
-
-    final requestId = (metadata['request_id'] as String?) ?? '';
-    final duration = (metadata['duration'] as num?)?.toDouble() ?? 0.0;
-    final transcript = ((firstAlt['transcript'] as String?) ?? '').trim();
-
-    final detectedSet = <String>{};
-    final rawDetected = firstChannel['detected_language'] as String?;
-    if (rawDetected != null && rawDetected.trim().isNotEmpty) {
-      detectedSet.add(rawDetected.trim());
-    }
-    final altLangs = firstAlt['languages'];
-    if (altLangs is List) {
-      for (final entry in altLangs) {
-        final code = entry?.toString().trim();
-        if (code != null && code.isNotEmpty) detectedSet.add(code);
-      }
-    }
-    final englishWords = <String>{};
-    final words = firstAlt['words'];
-    if (words is List) {
-      for (final w in words) {
-        if (w is Map) {
-          final wl = w['language']?.toString().trim();
-          if (wl != null && wl.isNotEmpty) detectedSet.add(wl);
-          if (findSpeechLanguage(wl)?.code == 'en' && w['word'] is String) {
-            englishWords.add((w['word'] as String).toLowerCase());
-          }
-        }
-      }
-    }
-
-    final requested = Uri.parse(uploadUrl).queryParameters['language'];
-    if (detectedSet.isEmpty && requested != null && requested != 'multi') {
-      detectedSet.add(findSpeechLanguage(requested)?.code ?? requested);
-    }
-    final detectedLanguages = detectedSet.toList(growable: false);
-    final detectedLanguage =
-        (rawDetected != null && rawDetected.trim().isNotEmpty)
-            ? rawDetected.trim()
-            : (detectedLanguages.isNotEmpty ? detectedLanguages.first : null);
-    final confidence = (firstAlt['confidence'] as num?)?.toDouble();
-
-    return DeepgramTranscriptionResponse(
-      requestId: requestId,
-      transcript: transcript,
-      durationSeconds: duration,
-      detectedLanguage: detectedLanguage,
-      detectedLanguages: detectedLanguages,
-      englishWords: englishWords,
-      confidence: confidence,
-    );
+    SpeechDiagnostics.record({
+      'stage': 'parse',
+      'status': response.statusCode,
+      'latencyMs': timer.elapsedMilliseconds
+    });
+    final result = DeepgramTranscriptionResponse.parse(response.data ?? {});
+    SpeechDiagnostics.record({
+      'requestId': result.requestId,
+      'detected': result.detectedLanguages,
+      'returnedHints': result.languagesHinted,
+      'raw': result.transcript
+    });
+    return result;
   }
 }

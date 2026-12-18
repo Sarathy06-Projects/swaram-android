@@ -1,3 +1,4 @@
+import { refreshPlayEntitlements } from "@/lib/services/subscription.service";
 import { desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth/session";
@@ -21,10 +22,11 @@ export async function GET(request: Request) {
       limit: searchParams.get("limit") ?? undefined,
     });
 
+    await refreshPlayEntitlements(auth.userId);
     const db = getDb();
     const entitlement = await getActiveEntitlement(db, auth.userId);
     const planConfig = getPlanConfig();
-    const isPro = entitlement.productId === planConfig.proProductId;
+    const isPro = planConfig.paidProductIds.includes(entitlement.productId);
 
     if (!isPro) {
       await pruneFreeTierTranscripts(db, auth.userId, FREE_TRANSCRIPT_HISTORY_LIMIT);

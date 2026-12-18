@@ -21,7 +21,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final historyAsync = ref.watch(transcriptHistoryProvider);
     final usage = ref.watch(usageSummaryProvider).valueOrNull ??
         const UsageSummaryModel.freeDefaults();
-    final isFreePlan = usage.planName != 'Pro';
+    final isFreePlan = !usage.isPaid;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = isDark ? SvaramTheme.darkSurface : Colors.white;
     final borderColor =

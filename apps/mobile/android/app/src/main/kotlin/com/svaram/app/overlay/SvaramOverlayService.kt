@@ -85,7 +85,6 @@ class SvaramOverlayService : Service() {
     private var anchorBubbleX: Int = -1
     private var anchorBubbleY: Int = -1
     private var hasAnchorBubblePosition: Boolean = false
-    private var recordingDurationMs: Long = 0L
     private var lastTranscriptText: String = ""
     private var lastInsertStatus: String = ""
     private var lastErrorMessage: String = ""
@@ -93,8 +92,7 @@ class SvaramOverlayService : Service() {
     private var currentTargetRect: Rect? = null
     private var lastStartId: Int = 0
 
-    private var timerTextView: TextView? = null
-    private var pauseBtnView: TextView? = null
+    private var recordingWave: RecordingWaveView? = null
     private var statusBadgeDot: View? = null
 
     private val autoResetRunnable = Runnable {
@@ -106,41 +104,13 @@ class SvaramOverlayService : Service() {
         }
     }
 
-    private val recordingStatusListener = SvaramRecordingService.StatusListener { status ->
-        mainHandler.post {
-            if (rootContainer == null) return@post
-            recordingDurationMs = status.durationMs
-            when (status.phase) {
-                SvaramRecordingService.Phase.RECORDING -> {
-                    if (bubbleMode != BubbleMode.RECORDING) {
-                        setMode(BubbleMode.RECORDING)
-                    } else {
-                        timerTextView?.text = formatDuration(status.durationMs)
-                    }
-                }
-                SvaramRecordingService.Phase.PAUSED -> {
-                    if (bubbleMode != BubbleMode.PAUSED) {
-                        setMode(BubbleMode.PAUSED)
-                    } else {
-                        timerTextView?.text = "Paused"
-                    }
-                }
-                SvaramRecordingService.Phase.PROCESSING -> {
-                    if (bubbleMode != BubbleMode.PROCESSING) {
-                        setMode(BubbleMode.PROCESSING)
-                    }
-                }
-                SvaramRecordingService.Phase.IDLE -> {
-                    if (bubbleMode == BubbleMode.RECORDING ||
-                        bubbleMode == BubbleMode.PAUSED ||
-                        bubbleMode == BubbleMode.PROCESSING
-                    ) {
-                        setMode(BubbleMode.IDLE)
-                    }
-                }
-                SvaramRecordingService.Phase.COMPLETED,
-                SvaramRecordingService.Phase.ERROR -> Unit
-            }
+    private val recordingStatusListener = object : SvaramRecordingService.StatusListener {
+        override fun onRecordingStatusChanged(status: SvaramRecordingService.ServiceStatus) {
+            mainHandler.post { handleSyncPhase(status.phase.name, status.durationMs) }
+        }
+
+        override fun onAmplitude(level: Double) {
+            mainHandler.post { recordingWave?.sample(level) }
         }
     }
 
@@ -216,24 +186,16 @@ class SvaramOverlayService : Service() {
 
     private fun handleSyncPhase(phaseName: String, durationMs: Long) {
         if (rootContainer == null) return
-        recordingDurationMs = durationMs
         when (phaseName) {
             SvaramRecordingService.Phase.RECORDING.name -> {
-                if (bubbleMode == BubbleMode.RECORDING && timerTextView != null) {
-                    timerTextView?.text = formatDuration(durationMs)
-                } else {
-                    setMode(BubbleMode.RECORDING)
-                }
+                if (bubbleMode != BubbleMode.RECORDING) setMode(BubbleMode.RECORDING)
+                recordingWave?.contentDescription = "Pause recording, ${formatDuration(durationMs)}"
             }
             SvaramRecordingService.Phase.PAUSED.name -> {
-                if (bubbleMode == BubbleMode.PAUSED && timerTextView != null) {
-                    timerTextView?.text = "Paused"
-                } else {
-                    setMode(BubbleMode.PAUSED)
-                }
+                if (bubbleMode != BubbleMode.PAUSED) setMode(BubbleMode.PAUSED)
             }
             SvaramRecordingService.Phase.PROCESSING.name -> {
-                setMode(BubbleMode.PROCESSING)
+                if (bubbleMode != BubbleMode.PROCESSING) setMode(BubbleMode.PROCESSING)
             }
             SvaramRecordingService.Phase.IDLE.name -> {
                 if (bubbleMode == BubbleMode.RECORDING ||
@@ -354,8 +316,7 @@ class SvaramOverlayService : Service() {
         } catch (e: Exception) {
             rootContainer = null
             layoutParams = null
-            timerTextView = null
-            pauseBtnView = null
+            recordingWave = null
             statusBadgeDot = null
             RecordingEventBus.emit(
                 "error",
@@ -415,8 +376,7 @@ class SvaramOverlayService : Service() {
     private fun renderBubbleContent() {
         val container = rootContainer ?: return
         container.removeAllViews()
-        timerTextView = null
-        pauseBtnView = null
+        recordingWave = null
         statusBadgeDot = null
 
         val content: View = when (bubbleMode) {
@@ -626,52 +586,59 @@ class SvaramOverlayService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildRecordingPillView(isPaused: Boolean): View {
-        val sizePx = dp(56)
-        val wrapper = FrameLayout(this).apply {
-            layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
+        val sizePx = dp(52)
+        val gap = dp(5)
+        val bounds = getUsableBounds()
+        val waveWidth = (bounds.maxX - bounds.minX - 2 * (sizePx + gap)).coerceIn(dp(48), dp(96))
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun action(icon: Int, label: String, run: () -> Unit) = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
+            contentDescription = label
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(if (isPaused) "#D97706" else "#DC2626"))
-                setStroke(dp(2), Color.parseColor("#E6FFFFFF"))
+                setColor(Color.BLACK)
             }
-            elevation = dp(10).toFloat()
-            contentDescription = if (isPaused) "Resume or stop recording" else "Stop recording"
+            scaleType = ImageView.ScaleType.CENTER
+            setImageResource(icon)
+            setOnClickListener {
+                if (!wrapper.isEnabled) return@setOnClickListener
+                wrapper.isEnabled = false
+                performHaptic()
+                run()
+            }
         }
 
-        // Crisp square white stop icon inside the circular bubble (nudged upward for timer badge)
-        val stopSquare = View(this).apply {
-            val iconSize = dp(18)
-            layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER).apply {
-                bottomMargin = dp(5)
+        wrapper.addView(action(R.drawable.ic_record_cancel, "Discard recording") {
+            SvaramRecordingService.cancelRecording(this)
+        })
+        val wave = RecordingWaveView(this, isPaused).apply {
+            layoutParams = LinearLayout.LayoutParams(waveWidth, sizePx).apply {
+                setMargins(gap, 0, gap, 0)
             }
             background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(4).toFloat()
-                setColor(Color.WHITE)
+                cornerRadius = sizePx / 2f
+                setColor(Color.BLACK)
+            }
+            contentDescription = if (isPaused) "Resume recording" else "Pause recording"
+            setOnClickListener {
+                if (!wrapper.isEnabled) return@setOnClickListener
+                performHaptic()
+                if (isPaused) {
+                    SvaramRecordingService.resumeRecording(this@SvaramOverlayService)
+                } else {
+                    SvaramRecordingService.pauseRecording(this@SvaramOverlayService)
+                }
             }
         }
-        wrapper.addView(stopSquare)
-
-        val timer = TextView(this).apply {
-            text = if (isPaused) "Paused" else formatDuration(recordingDurationMs)
-            setTextColor(Color.WHITE)
-            textSize = 9f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setPadding(dp(5), dp(1), dp(5), dp(1))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(8).toFloat()
-                setColor(Color.parseColor("#E618181B"))
-                setStroke(dp(1), Color.parseColor("#80FFFFFF"))
-            }
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-            )
-        }
-        timerTextView = timer
-        wrapper.addView(timer)
+        recordingWave = wave
+        wrapper.addView(wave)
+        wrapper.addView(action(R.drawable.ic_record_confirm, "Finish and transcribe") {
+            SvaramRecordingService.stopRecording(this)
+        })
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
         var startX = 0
@@ -680,7 +647,7 @@ class SvaramOverlayService : Service() {
         var downRawY = 0f
         var moved = false
 
-        wrapper.setOnTouchListener { v, event ->
+        wave.setOnTouchListener { v, event ->
             val params = layoutParams ?: return@setOnTouchListener false
             val view = rootContainer ?: return@setOnTouchListener false
             when (event.actionMasked) {
@@ -721,8 +688,7 @@ class SvaramOverlayService : Service() {
                     if (moved) {
                         clampAndUpdateLayout(snapToEdge = true, persistPosition = true)
                     } else {
-                        performHaptic()
-                        SvaramRecordingService.stopRecording(this)
+                        v.performClick()
                     }
                     true
                 }
@@ -746,8 +712,7 @@ class SvaramOverlayService : Service() {
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#181B22"))
-                setStroke(dp(2), Color.parseColor("#4697CF"))
+                setColor(Color.BLACK)
             }
             elevation = dp(10).toFloat()
             contentDescription = "Transcribing audio"
@@ -1134,7 +1099,7 @@ class SvaramOverlayService : Service() {
         params.y = params.y.coerceIn(bounds.minY, maxY)
 
         val avoid = currentTargetRect
-        if (avoid != null && (bubbleMode == BubbleMode.IDLE || bubbleMode == BubbleMode.RECORDING || bubbleMode == BubbleMode.PROCESSING)) {
+        if (avoid != null && (bubbleMode == BubbleMode.IDLE || bubbleMode == BubbleMode.RECORDING || bubbleMode == BubbleMode.PAUSED || bubbleMode == BubbleMode.PROCESSING)) {
             val bubbleRect = Rect(params.x, params.y, params.x + viewW, params.y + viewH)
             if (Rect.intersects(bubbleRect, avoid)) {
                 val aboveY = avoid.top - viewH - dp(8)
@@ -1386,8 +1351,7 @@ class SvaramOverlayService : Service() {
         }
         rootContainer = null
         layoutParams = null
-        timerTextView = null
-        pauseBtnView = null
+        recordingWave = null
         statusBadgeDot = null
     }
 

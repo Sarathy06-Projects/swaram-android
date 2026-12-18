@@ -16,7 +16,6 @@ import '../features/settings/settings_screen.dart';
 import '../features/snippets/new_note_screen.dart';
 import '../features/snippets/snippets_screen.dart';
 import '../features/subscription/subscription_screen.dart';
-import '../features/transcription/processing_screen.dart';
 import '../features/transcription/transcription_result_screen.dart';
 import '../features/usage/usage_controller.dart';
 import '../features/usage/usage_screen.dart';
@@ -129,11 +128,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/recording',
         pageBuilder: (_, state) =>
             _fluidPushPage(state, const RecordingScreen()),
-      ),
-      GoRoute(
-        path: '/processing',
-        pageBuilder: (_, state) =>
-            _fluidPushPage(state, const ProcessingScreen()),
       ),
       GoRoute(
         path: '/result',

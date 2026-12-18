@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildDeepgramUploadConfig } from "@/lib/deepgram/service";
 import { BadRequestError } from "@/lib/errors/api-error";
 import {
   DEFAULT_LANGUAGE_HINTS,
   LANGUAGE_CAPABILITIES,
+  REGISTRY_VERSION,
   resolveFixedLanguageOrThrow,
   sanitizeMultilingualHints,
 } from "@/lib/language/capabilities";
@@ -12,26 +14,25 @@ import { serializePreferences } from "@/lib/services/preferences.service";
 import { authorizeTranscriptionSchema } from "@/lib/validation/schemas";
 
 describe("language capability registry and Deepgram parameter builder", () => {
-  it("constrains auto recognition and keeps bilingual retry settings", () => {
-    const config = (preferredLanguageHints: string[]) => buildDeepgramUploadConfig({
-      recognitionMode: "auto", preferredLanguageHints, autoPunctuation: false,
-      indianEnglishAccent: true, customKeyterms: ["Swaram"],
-    });
-    expect(config(["ta"]).deepgramLanguage).toBe("ta");
-    expect(config(["en"]).deepgramLanguage).toBe("en-IN");
-    for (const code of ["te", "kn"]) {
-      expect(config([code]).deepgramLanguage).toBe("multi");
-      expect(config([code]).allowedLanguages).toEqual([code]);
+  it("shares a versioned registry contract with Flutter", () => {
+    const contract = JSON.parse(readFileSync("../mobile/test/nova3.json", "utf8"));
+    const entries = Object.values(LANGUAGE_CAPABILITIES);
+    expect(REGISTRY_VERSION).toBe(contract.version);
+    expect(entries.filter(c=>c.supportsNova3MultilingualHint).map(c=>c.code).sort()).toEqual(contract.hints);
+    expect(entries.filter(c=>c.supportsNova3Monolingual).map(c=>c.code).sort()).toEqual(contract.fixed);
+    expect(entries.filter(c=>c.supportsRomanized).map(c=>c.code).sort()).toEqual(contract.romanized);
+  });
+
+  it("uses repeated soft hints for every supported combination, including singletons", () => {
+    for (const hints of [["en"], ["ta"], ["ta","en"], ["hi","en"], ["te","en"], ["kn","en"], ["ta","te","en"]]) {
+      const config = buildDeepgramUploadConfig({ recognitionMode: "auto", preferredLanguageHints: hints,
+        indianEnglishAccent: true, autoPunctuation: false });
+      const q = new URL(config.uploadUrl).searchParams;
+      expect(q.get("language")).toBe("multi");
+      expect(q.getAll("language_hint")).toEqual(hints);
+      expect(q.has("version")).toBe(false);
+      expect(config).not.toHaveProperty("fallbackUploadUrl");
     }
-    const pair = config(["en", "hi"]);
-    expect(pair.allowedLanguages).toEqual(["en", "hi"]);
-    const strict = new URL(pair.fallbackUploadUrl!).searchParams;
-    expect(strict.get("language")).toBe("hi");
-    expect(strict.get("keyterm")).toBe("Swaram");
-    expect(strict.has("language_hint")).toBe(false);
-    expect(strict.get("punctuate")).toBe("false");
-    expect(config(["ta", "hi", "en"]).fallbackUploadUrl).toBeNull();
-    expect(() => config(["ml", "ur"])).toThrow(BadRequestError);
   });
 
   it("builds unrestricted Nova-3 auto config without language_hint", () => {
@@ -49,17 +50,12 @@ describe("language capability registry and Deepgram parameter builder", () => {
     expect(cfg.excludedHints).toEqual([]);
   });
 
-  it("includes supported multilingual hints and excludes Malayalam from multi hints", () => {
-    const cfg = buildDeepgramUploadConfig({
-      recognitionMode: "auto",
-      preferredLanguageHints: ["ta", "ml", "hi"],
-      autoPunctuation: true,
-    });
-
-    const url = new URL(cfg.uploadUrl);
-    expect(url.searchParams.get("language")).toBe("multi");
-    expect(url.searchParams.getAll("language_hint")).toEqual(["ta", "hi"]);
-    expect(cfg.excludedHints).toEqual(["ml"]);
+  it("rejects unsupported hints without silently dropping or switching models", () => {
+    for (const hints of [["ta","ml","hi"], ["ur"], ["xx"], ["ta,en"]]) {
+      expect(() => buildDeepgramUploadConfig({recognitionMode:"auto",
+        preferredLanguageHints:hints, autoPunctuation:true})).toThrow(BadRequestError);
+    }
+    expect(() => resolveFixedLanguageOrThrow("xh")).toThrow(BadRequestError);
   });
 
   it("uses dedicated Nova-3 monolingual configuration for Malayalam and fixed languages", () => {
@@ -94,7 +90,7 @@ describe("language capability registry and Deepgram parameter builder", () => {
     ).toThrow();
   });
 
-  it("enables bilingual code-switching, Indian English accent, keyterms, and numerals cleanly", () => {
+  it("keeps fixed recognition despite legacy English mixing, Indian English accent, keyterms, and numerals cleanly", () => {
     const bilingualTa = buildDeepgramUploadConfig({
       recognitionMode: "fixed",
       language: "ta",
@@ -104,18 +100,13 @@ describe("language capability registry and Deepgram parameter builder", () => {
       customKeyterms: ["Svaram", "Ananya Krishnan", "Svaram"],
     });
     const taUrl = new URL(bilingualTa.uploadUrl);
-    expect(taUrl.searchParams.get("language")).toBe("multi");
-    expect(taUrl.searchParams.getAll("language_hint")).toEqual(["ta", "en-IN"]);
+    expect(taUrl.searchParams.get("language")).toBe("ta");
+    expect(taUrl.searchParams.getAll("language_hint")).toEqual([]);
     expect(taUrl.searchParams.get("smart_format")).toBe("true");
     expect(taUrl.searchParams.get("numerals")).toBe("true");
     expect(taUrl.searchParams.getAll("keyterm")).toEqual(["Svaram", "Ananya Krishnan"]);
     expect(taUrl.searchParams.get("redact_usage")).toBe("true");
     expect(bilingualTa.language).toBe("ta");
-    expect(bilingualTa.allowedLanguages).toEqual(["ta", "en"]);
-    const strictTaUrl = new URL(bilingualTa.fallbackUploadUrl!);
-    expect(strictTaUrl.searchParams.get("language")).toBe("ta");
-    expect(strictTaUrl.searchParams.getAll("language_hint")).toEqual([]);
-
     const monoTa = buildDeepgramUploadConfig({
       recognitionMode: "fixed",
       language: "ta",
@@ -124,8 +115,6 @@ describe("language capability registry and Deepgram parameter builder", () => {
     });
     const monoUrl = new URL(monoTa.uploadUrl);
     expect(monoUrl.searchParams.get("language")).toBe("ta");
-    expect(monoTa.fallbackUploadUrl).toBeNull();
-    expect(monoTa.allowedLanguages).toEqual(["ta"]);
     expect(monoUrl.searchParams.get("smart_format")).toBeNull();
     expect(monoUrl.searchParams.get("punctuate")).toBe("false");
 
@@ -239,20 +228,10 @@ describe("deterministic Indic native and romanized transliteration", () => {
     expect(mixed).toContain("office");
   });
 
-  it("routes single-selected Malayalam in multilingual mode safely to monolingual Nova-3", () => {
-    const mlAuto = buildDeepgramUploadConfig({
-      recognitionMode: "auto",
-      preferredLanguageHints: ["ml"],
-      autoPunctuation: true,
-    });
-    expect(new URL(mlAuto.uploadUrl).searchParams.get("language")).toBe("ml");
-    expect(new URL(mlAuto.uploadUrl).searchParams.getAll("language_hint")).toEqual([]);
-  });
-
   it("supports all 9 Nova-3 multilingual hints simultaneously", () => {
     const allCfg = buildDeepgramUploadConfig({
       recognitionMode: "auto",
-      preferredLanguageHints: ["en", "ta", "te", "kn", "ml", "hi", "zh", "ja", "es", "de"],
+      preferredLanguageHints: ["en", "ta", "te", "kn", "hi", "zh", "ja", "es", "de"],
       autoPunctuation: true,
     });
     const url = new URL(allCfg.uploadUrl);
@@ -268,7 +247,7 @@ describe("deterministic Indic native and romanized transliteration", () => {
       "es",
       "de",
     ]);
-    expect(allCfg.excludedHints).toEqual(["ml"]);
+    expect(allCfg.excludedHints).toEqual([]);
   });
 
   it("includes all 103 Deepgram Nova-3 languages with English default and preserves regional variants", () => {
@@ -284,15 +263,7 @@ describe("deterministic Indic native and romanized transliteration", () => {
     expect(resolveFixedLanguageOrThrow("zh-CN").code).toBe("zh");
     expect(resolveFixedLanguageOrThrow("zh-Hant").code).toBe("zh-TW");
 
-    const urAuto = buildDeepgramUploadConfig({
-      recognitionMode: "auto",
-      preferredLanguageHints: ["ur"],
-      autoPunctuation: true,
-    });
-    expect(new URL(urAuto.uploadUrl).searchParams.get("language")).toBe("ur");
-    expect(new URL(urAuto.uploadUrl).searchParams.getAll("language_hint")).toEqual([]);
   });
-
   it("serializes default preferences with multilingual disabled and English selected", () => {
     const now = new Date("2026-12-16T00:00:00Z");
     const serialized = serializePreferences({

@@ -18,6 +18,6 @@
 
 ## 2. Android Release (`apps/mobile`)
 
-1. Configure release signing (`android/key.properties` — never commit keystores).
+1. Configure release signing using the local key instructions in [Play release](PLAY_RELEASE.md).
 2. Run `flutter build appbundle --release --dart-define=SVARAM_API_BASE_URL=https://your-api.vercel.app --dart-define=GOOGLE_SERVER_CLIENT_ID=your-web-client-id.apps.googleusercontent.com`.
 3. Upload the `.aab` to Google Play Console Internal Testing first to verify Google Sign-In and Play Billing.

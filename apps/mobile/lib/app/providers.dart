@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+// import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../core/config/app_config.dart';
@@ -32,4 +32,4 @@ final googleSignInProvider = Provider<GoogleSignIn>((ref) {
   );
 });
 
-final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.system);
+// final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.system);

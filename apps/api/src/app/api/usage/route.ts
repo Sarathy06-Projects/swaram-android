@@ -1,16 +1,18 @@
+import { refreshPlayEntitlements } from "@/lib/services/subscription.service";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth/session";
 import { getDb } from "@/lib/database/client";
 import { handleApiError } from "@/lib/errors/api-error";
-import { getUsageSummary } from "@/lib/services/usage.service";
+import { getPlanCatalog, getUsageSummary } from "@/lib/services/usage.service";
 
 export async function GET(request: Request) {
   try {
     const auth = await requireAuth(request);
+    await refreshPlayEntitlements(auth.userId);
     const db = getDb();
     const summary = await getUsageSummary(db, auth.userId);
 
-    return NextResponse.json(summary);
+    return NextResponse.json({ ...summary, plans: await getPlanCatalog(db) });
   } catch (error) {
     return handleApiError(error);
   }

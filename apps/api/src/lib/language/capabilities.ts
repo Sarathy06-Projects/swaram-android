@@ -1,5 +1,7 @@
 import { BadRequestError } from "@/lib/errors/api-error";
 
+// Deepgram hosted Nova-3, https://developers.deepgram.com/docs/nova-3-language-prompting
+export const REGISTRY_VERSION = "nova-3/2026-10-23";
 export type RecognitionMode = "auto" | "fixed";
 export type WritingStyle = "native" | "romanized";
 
@@ -152,7 +154,7 @@ function makeMultilingualEntry([
     overlayBadge: overlayBadge ?? code.toUpperCase(),
     supportsNova3Multilingual: true,
     supportsNova3MultilingualHint: true,
-    supportsNova3Monolingual: true,
+    supportsNova3Monolingual: code !== "xh",
     supportsEnglishCodeSwitching: code !== "en",
     supportsRomanized: false,
   };
@@ -413,6 +415,7 @@ export function normalizeBaseLanguageCode(raw?: string | null): string | null {
   if (!trimmed) return null;
   if (trimmed === "multi") return "multi";
 
+  if (!/^[a-z]{2,3}(-[a-z]{2,4})?$/.test(trimmed)) return null;
   const alias = CODE_ALIASES[trimmed];
   if (alias) return alias;
 
@@ -510,4 +513,19 @@ export function sanitizeCustomKeyterms(terms?: string[] | null): string[] {
     }
   }
   return cleaned;
+}
+
+// Sole resolver for native and Flutter authorizations. Script never enters ASR.
+export function resolveRecognition(mode: RecognitionMode, primary: string | null,
+  selected: string[] = [], indianEnglish = false) {
+  if (mode === "fixed") {
+    const language = resolveFixedLanguageOrThrow(primary).code;
+    return { language, deepgramLanguage: language === "en" && indianEnglish ? "en-IN" : language,
+      languageHints: [] as SupportedLanguageCode[] };
+  }
+  const { validHints, excludedHints } = sanitizeMultilingualHints(selected);
+  if (mode !== "auto" || excludedHints.length) {
+    throw new BadRequestError("This selection cannot be used with multilingual recognition. Use a supported hint or turn off multilingual mode.", "UNSUPPORTED_LANGUAGE");
+  }
+  return { language: "multi", deepgramLanguage: "multi", languageHints: validHints };
 }

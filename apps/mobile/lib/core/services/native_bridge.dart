@@ -101,6 +101,8 @@ class NativeBridge {
     await _method.invokeMethod('openOverlaySettings');
   }
 
+  Future<void> manageSubscriptions() => _method.invokeMethod<void>('manageSubscriptions');
+
   Future<void> openAccessibilitySettings() async {
     await _method.invokeMethod('openAccessibilitySettings');
   }

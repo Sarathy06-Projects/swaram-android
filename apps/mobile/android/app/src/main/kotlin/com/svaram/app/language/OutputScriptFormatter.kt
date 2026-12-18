@@ -23,21 +23,11 @@ data class SpeechConfigSnapshot(
     val customKeyterms: List<String> = emptyList(),
 ) {
     val recognitionLanguages: List<String>
-        get() {
-            val selected = if (recognitionMode == "auto") preferredLanguageHints.distinct()
-                else listOfNotNull(preferredLanguage)
-            return if (selected.isNotEmpty() && codeSwitchEnglish && "en" !in selected)
-                selected + "en" else selected
-        }
+        get() = if (recognitionMode == "auto") preferredLanguageHints.distinct()
+            else listOfNotNull(preferredLanguage)
 
     val requestLanguage: String?
-        get() {
-            if (recognitionMode == "fixed") return preferredLanguage
-            val languages = recognitionLanguages
-            val local = languages.singleOrNull { it != "en" }
-            if (local != null && "en" in languages) return local
-            return languages.singleOrNull()?.takeUnless { it == "te" || it == "kn" }
-        }
+        get() = if (recognitionMode == "fixed") preferredLanguage else null
 
     val mixEnglish: Boolean
         get() = "en" in recognitionLanguages && recognitionLanguages.any { it != "en" }
@@ -90,12 +80,12 @@ object OutputScriptFormatter {
         ),
         consonants = mapOf(
             0x0915 to "k", 0x0916 to "kh", 0x0917 to "g", 0x0918 to "gh", 0x0919 to "ng",
-            0x091A to "ch", 0x091B to "chh", 0x091C to "j", 0x091D to "jh", 0x091E to "nj",
+            0x091A to "ch", 0x091B to "chh", 0x091C to "j", 0x091D to "jh", 0x091E to "ny",
             0x091F to "t", 0x0920 to "th", 0x0921 to "d", 0x0922 to "dh", 0x0923 to "n",
             0x0924 to "t", 0x0925 to "th", 0x0926 to "d", 0x0927 to "dh", 0x0928 to "n",
             0x0929 to "n", 0x092A to "p", 0x092B to "ph", 0x092C to "b", 0x092D to "bh",
             0x092E to "m", 0x092F to "y", 0x0930 to "r", 0x0931 to "r", 0x0932 to "l",
-            0x0933 to "l", 0x0934 to "zh", 0x0935 to "v", 0x0936 to "sh", 0x0937 to "sh",
+            0x0933 to "l", 0x0934 to "l", 0x0935 to "v", 0x0936 to "sh", 0x0937 to "sh",
             0x0938 to "s", 0x0939 to "h",
             0x0958 to "q", 0x0959 to "kh", 0x095A to "gh", 0x095B to "z", 0x095C to "r",
             0x095D to "rh", 0x095E to "f", 0x095F to "y",
@@ -121,8 +111,8 @@ object OutputScriptFormatter {
         ),
         matras = mapOf(
             0x0BBE to "aa", 0x0BBF to "i", 0x0BC0 to "ee", 0x0BC1 to "u", 0x0BC2 to "oo",
-            0x0BC6 to "e", 0x0BC7 to "ae", 0x0BC8 to "ai", 0x0BCA to "o", 0x0BCB to "oo",
-            0x0BCC to "au",
+            0x0BC6 to "e", 0x0BC7 to "ae", 0x0BC8 to "ai", 0x0BCA to "o", 0x0BCB to "o",
+            0x0BCC to "au", 0x0BD7 to "au",
         ),
         consonants = mapOf(
             0x0B95 to "k", 0x0B99 to "ng", 0x0B9A to "s", 0x0B9C to "j", 0x0B9E to "nj",
@@ -147,17 +137,17 @@ object OutputScriptFormatter {
         chandrabindu = 0x0C01,
         independentVowels = mapOf(
             0x0C05 to "a", 0x0C06 to "aa", 0x0C07 to "i", 0x0C08 to "ee", 0x0C09 to "u",
-            0x0C0A to "oo", 0x0C0B to "ru", 0x0C0E to "e", 0x0C0F to "e", 0x0C10 to "ai",
-            0x0C12 to "o", 0x0C13 to "o", 0x0C14 to "au",
+            0x0C0A to "oo", 0x0C0B to "ru", 0x0C0E to "e", 0x0C0F to "ee", 0x0C10 to "ai",
+            0x0C12 to "o", 0x0C13 to "oo", 0x0C14 to "au",
         ),
         matras = mapOf(
             0x0C3E to "aa", 0x0C3F to "i", 0x0C40 to "ee", 0x0C41 to "u", 0x0C42 to "oo",
-            0x0C43 to "ru", 0x0C46 to "e", 0x0C47 to "e", 0x0C48 to "ai", 0x0C4A to "o",
-            0x0C4B to "o", 0x0C4C to "au",
+            0x0C43 to "ru", 0x0C46 to "e", 0x0C47 to "ee", 0x0C48 to "ai", 0x0C4A to "o",
+            0x0C4B to "oo", 0x0C4C to "au",
         ),
         consonants = mapOf(
             0x0C15 to "k", 0x0C16 to "kh", 0x0C17 to "g", 0x0C18 to "gh", 0x0C19 to "ng",
-            0x0C1A to "ch", 0x0C1B to "chh", 0x0C1C to "j", 0x0C1D to "jh", 0x0C1E to "nj",
+            0x0C1A to "ch", 0x0C1B to "chh", 0x0C1C to "j", 0x0C1D to "jh", 0x0C1E to "ny",
             0x0C1F to "t", 0x0C20 to "th", 0x0C21 to "d", 0x0C22 to "dh", 0x0C23 to "n",
             0x0C24 to "t", 0x0C25 to "th", 0x0C26 to "d", 0x0C27 to "dh", 0x0C28 to "n",
             0x0C2A to "p", 0x0C2B to "ph", 0x0C2C to "b", 0x0C2D to "bh", 0x0C2E to "m",
@@ -180,17 +170,17 @@ object OutputScriptFormatter {
         visarga = 0x0C83,
         independentVowels = mapOf(
             0x0C85 to "a", 0x0C86 to "aa", 0x0C87 to "i", 0x0C88 to "ee", 0x0C89 to "u",
-            0x0C8A to "oo", 0x0C8B to "ru", 0x0C8E to "e", 0x0C8F to "e", 0x0C90 to "ai",
-            0x0C92 to "o", 0x0C93 to "o", 0x0C94 to "au",
+            0x0C8A to "oo", 0x0C8B to "ru", 0x0C8E to "e", 0x0C8F to "ee", 0x0C90 to "ai",
+            0x0C92 to "o", 0x0C93 to "oo", 0x0C94 to "au",
         ),
         matras = mapOf(
             0x0CBE to "aa", 0x0CBF to "i", 0x0CC0 to "ee", 0x0CC1 to "u", 0x0CC2 to "oo",
-            0x0CC3 to "ru", 0x0CC6 to "e", 0x0CC7 to "e", 0x0CC8 to "ai", 0x0CCA to "o",
-            0x0CCB to "o", 0x0CCC to "au",
+            0x0CC3 to "ru", 0x0CC6 to "e", 0x0CC7 to "ee", 0x0CC8 to "ai", 0x0CCA to "o",
+            0x0CCB to "oo", 0x0CCC to "au",
         ),
         consonants = mapOf(
             0x0C95 to "k", 0x0C96 to "kh", 0x0C97 to "g", 0x0C98 to "gh", 0x0C99 to "ng",
-            0x0C9A to "ch", 0x0C9B to "chh", 0x0C9C to "j", 0x0C9D to "jh", 0x0C9E to "nj",
+            0x0C9A to "ch", 0x0C9B to "chh", 0x0C9C to "j", 0x0C9D to "jh", 0x0C9E to "ny",
             0x0C9F to "t", 0x0CA0 to "th", 0x0CA1 to "d", 0x0CA2 to "dh", 0x0CA3 to "n",
             0x0CA4 to "t", 0x0CA5 to "th", 0x0CA6 to "d", 0x0CA7 to "dh", 0x0CA8 to "n",
             0x0CAA to "p", 0x0CAB to "ph", 0x0CAC to "b", 0x0CAD to "bh", 0x0CAE to "m",
@@ -213,19 +203,19 @@ object OutputScriptFormatter {
         visarga = 0x0D03,
         independentVowels = mapOf(
             0x0D05 to "a", 0x0D06 to "aa", 0x0D07 to "i", 0x0D08 to "ee", 0x0D09 to "u",
-            0x0D0A to "oo", 0x0D0B to "ru", 0x0D0E to "e", 0x0D0F to "e", 0x0D10 to "ai",
-            0x0D12 to "o", 0x0D13 to "o", 0x0D14 to "au",
+            0x0D0A to "oo", 0x0D0B to "ru", 0x0D0E to "e", 0x0D0F to "ee", 0x0D10 to "ai",
+            0x0D12 to "o", 0x0D13 to "oo", 0x0D14 to "au",
         ),
         matras = mapOf(
             0x0D3E to "aa", 0x0D3F to "i", 0x0D40 to "ee", 0x0D41 to "u", 0x0D42 to "oo",
-            0x0D43 to "ru", 0x0D46 to "e", 0x0D47 to "e", 0x0D48 to "ai", 0x0D4A to "o",
-            0x0D4B to "o", 0x0D4C to "au", 0x0D57 to "au",
+            0x0D43 to "ru", 0x0D46 to "e", 0x0D47 to "ee", 0x0D48 to "ai", 0x0D4A to "o",
+            0x0D4B to "oo", 0x0D4C to "au", 0x0D57 to "au",
         ),
         consonants = mapOf(
             0x0D15 to "k", 0x0D16 to "kh", 0x0D17 to "g", 0x0D18 to "gh", 0x0D19 to "ng",
             0x0D1A to "ch", 0x0D1B to "chh", 0x0D1C to "j", 0x0D1D to "jh", 0x0D1E to "nj",
             0x0D1F to "t", 0x0D20 to "th", 0x0D21 to "d", 0x0D22 to "dh", 0x0D23 to "n",
-            0x0D24 to "t", 0x0D25 to "th", 0x0D26 to "d", 0x0D27 to "dh", 0x0D28 to "n",
+            0x0D24 to "th", 0x0D25 to "th", 0x0D26 to "d", 0x0D27 to "dh", 0x0D28 to "n",
             0x0D29 to "n", 0x0D2A to "p", 0x0D2B to "ph", 0x0D2C to "b", 0x0D2D to "bh",
             0x0D2E to "m", 0x0D2F to "y", 0x0D30 to "r", 0x0D31 to "r", 0x0D32 to "l",
             0x0D33 to "l", 0x0D34 to "zh", 0x0D35 to "v", 0x0D36 to "sh", 0x0D37 to "sh",
@@ -257,6 +247,7 @@ object OutputScriptFormatter {
         tables.firstOrNull { cp in it.start..it.end }
 
     private fun shouldTransliterate(table: ScriptTable, config: SpeechConfigSnapshot): Boolean {
+        if (table.code == "hi" && config.recognitionMode == "auto" && "mr" in config.preferredLanguageHints) return false
         if (table.code == "hi" && config.requestLanguage?.let { it != "hi" && it != "en" } == true) {
             return false
         }
@@ -271,7 +262,7 @@ object OutputScriptFormatter {
 
     fun format(text: String, config: SpeechConfigSnapshot): String {
         val normalized = text
-            .replace(Regex("\\s+"), " ")
+            .replace(Regex("[ \\t]+"), " ")
             .replace(Regex(" +([.,!?;:])"), "$1")
             .trim()
         if (normalized.isEmpty()) return ""
@@ -349,7 +340,7 @@ object OutputScriptFormatter {
             val cp = cps[i]
             val extra = table.extras[cp]
             if (extra != null) {
-                out.append(extra)
+                out.appendCodePoint(cp)
                 prevViramaBaseCp = -1
                 i++
                 continue
@@ -433,7 +424,9 @@ object OutputScriptFormatter {
                     continue
                 }
 
-                val effective = if (table.code == "ta") {
+                val voiced = cp == 0x0B95 && i > 0 && prevViramaBaseCp == -1 &&
+                    (cps[i-1] in table.matras || cps[i-1] in table.independentVowels || cps[i-1] in table.consonants)
+                val effective = if (voiced) "g" else if (table.code == "ta") {
                     tamilContextConsonant(cp, cons, prevViramaBaseCp, -1)
                 } else {
                     cons
@@ -483,78 +476,4 @@ object OutputScriptFormatter {
         }
     }
 
-    private data class ScriptGuard(val start: Int, val end: Int, val langs: Set<String>)
-
-    private val scriptGuards = listOf(
-        ScriptGuard(0x0900, 0x097F, setOf("hi", "mr", "ne", "kok", "brx", "ks", "sd")),
-        ScriptGuard(0x0980, 0x09FF, setOf("bn", "as")),
-        ScriptGuard(0x0A00, 0x0A7F, setOf("pa")),
-        ScriptGuard(0x0A80, 0x0AFF, setOf("gu")),
-        ScriptGuard(0x0B00, 0x0B7F, setOf("or")),
-        ScriptGuard(0x0B80, 0x0BFF, setOf("ta")),
-        ScriptGuard(0x0C00, 0x0C7F, setOf("te")),
-        ScriptGuard(0x0C80, 0x0CFF, setOf("kn")),
-        ScriptGuard(0x0D00, 0x0D7F, setOf("ml")),
-        ScriptGuard(0x0D80, 0x0DFF, setOf("si")),
-        ScriptGuard(0x0600, 0x06FF, setOf("ar", "fa", "ur", "ps", "ckb", "sd", "ug", "ks")),
-        ScriptGuard(0x0590, 0x05FF, setOf("he")),
-        ScriptGuard(0x0E00, 0x0E7F, setOf("th")),
-        ScriptGuard(
-            0x0400,
-            0x04FF,
-            setOf("ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "mn", "ab", "ady", "kbd", "mhr"),
-        ),
-        ScriptGuard(0x0370, 0x03FF, setOf("el")),
-        ScriptGuard(0xAC00, 0xD7AF, setOf("ko")),
-        ScriptGuard(0x3040, 0x30FF, setOf("ja")),
-        ScriptGuard(0x4E00, 0x9FFF, setOf("zh", "zh-hk", "zh-tw", "ja")),
-        ScriptGuard(0x1200, 0x137F, setOf("am")),
-        ScriptGuard(0x0530, 0x058F, setOf("hy")),
-        ScriptGuard(0x10A0, 0x10FF, setOf("ka")),
-    )
-
-    private fun normalizeCode(raw: String): String {
-        val lower = raw.trim().lowercase()
-        return when (lower) {
-            "zh-hk", "zh-tw", "nl-be" -> lower
-            "zh-cn", "zh-hans" -> "zh"
-            "zh-hant" -> "zh-tw"
-            else -> lower.substringBefore('-')
-        }
-    }
-
-    /**
-     * Returns true when Deepgram's multilingual response drifted into a language
-     * or script outside [allowedLanguages] (e.g. Telugu when Tamil + English is configured).
-     */
-    fun hasDisallowedLanguageOrScript(
-        transcript: String,
-        detectedLanguages: List<String>,
-        allowedLanguages: List<String>,
-    ): Boolean {
-        if (allowedLanguages.isEmpty()) return false
-        val allowed = allowedLanguages.map { normalizeCode(it) }.filter { it.isNotEmpty() }.toSet()
-        if (allowed.isEmpty()) return false
-
-        for (raw in detectedLanguages) {
-            if (raw.isBlank()) continue
-            val norm = normalizeCode(raw)
-            if (norm !in allowed) return true
-        }
-
-        var idx = 0
-        while (idx < transcript.length) {
-            val cp = transcript.codePointAt(idx)
-            idx += Character.charCount(cp)
-            for (guard in scriptGuards) {
-                if (cp in guard.start..guard.end) {
-                    if (guard.langs.none { it in allowed }) {
-                        return true
-                    }
-                    break
-                }
-            }
-        }
-        return false
-    }
 }

@@ -66,6 +66,7 @@ class SvaramRecordingService : Service() {
 
     fun interface StatusListener {
         fun onRecordingStatusChanged(status: ServiceStatus)
+        fun onAmplitude(level: Double) {}
     }
 
     private val recorder by lazy { WavAudioRecorder(context = applicationContext) }
@@ -77,6 +78,8 @@ class SvaramRecordingService : Service() {
     private var focusRequest: AudioFocusRequest? = null
     private var maxDurationSeconds: Int = 120
     private var isTranscribingNative = false
+    // Main-thread generation invalidates late callbacks on cancel, replacement or destroy.
+    private var generation = 0L
     private var activeSessionConfig = SpeechConfigSnapshot()
 
     private var lastOverlaySecSynced: Long = -1L
@@ -183,6 +186,7 @@ class SvaramRecordingService : Service() {
         activeSource = source
         maxDurationSeconds = NativeSessionStore.getMaxRecordingSeconds(this)
         // Capture speech configuration once per session so mid-recording edits apply only to the next session.
+        val captureGeneration = ++generation
         activeSessionConfig = NativeSessionStore.getSpeechPreferencesSnapshot(this)
 
         ensureNotificationChannel()
@@ -220,6 +224,7 @@ class SvaramRecordingService : Service() {
         recorder.start(
             targetFile = outFile,
             onAmplitude = { amp ->
+                listeners.forEach { it.onAmplitude(amp) }
                 RecordingEventBus.emit(
                     "amplitude",
                     mapOf("amplitude" to amp, "durationMs" to recorder.currentDurationMs()),
@@ -227,6 +232,9 @@ class SvaramRecordingService : Service() {
             },
             onError = { errorCode ->
                 mainHandler.post {
+                    if (generation != captureGeneration) return@post
+                    recorder.cancel()
+                    SvaramAccessibilityService.onRecordingCancelled()
                     abandonAudioFocus()
                     emitError(
                         source = activeSource,
@@ -284,6 +292,7 @@ class SvaramRecordingService : Service() {
     }
 
     private fun handleCancel() {
+        generation++
         hasRunningSession = false
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
@@ -300,7 +309,15 @@ class SvaramRecordingService : Service() {
     private fun handleStop() {
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
-        val result = recorder.stop()
+        if (isTranscribingNative) return
+        val result = try { recorder.stop() } catch (_: Exception) {
+            recorder.cancel()
+            SvaramAccessibilityService.onRecordingCancelled()
+            emitError(activeSource, "AUDIO_FINALIZE_FAILED", "Recording could not be saved safely.")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
         if (result == null) {
             hasRunningSession = false
             SvaramAccessibilityService.onRecordingCancelled()
@@ -360,6 +377,8 @@ class SvaramRecordingService : Service() {
         )
         updateOverlayIfActive(Phase.PROCESSING, result.durationMs)
 
+        val deliveryGeneration = generation
+        val snapshot = activeSessionConfig
         val deliveredEarly = AtomicBoolean(false)
         val deliveredStatusRef = AtomicReference<String?>(null)
         workerExecutor.execute {
@@ -367,16 +386,20 @@ class SvaramRecordingService : Service() {
                 context = applicationContext,
                 filePath = result.filePath,
                 durationMs = result.durationMs,
-                sessionConfig = activeSessionConfig,
+                sessionConfig = snapshot,
                 onTranscriptReady = { text, detectedLang, _ ->
                     if (deliveredEarly.compareAndSet(false, true)) {
                         mainHandler.post {
+                            if (deliveryGeneration != generation) return@post
                             val status = if (text.isNotEmpty()) {
                                 SvaramAccessibilityService.insertTextIntoActiveTarget(text).wireValue
                             } else {
                                 InsertionOutcome.EMPTY_TEXT.wireValue
                             }
                             deliveredStatusRef.set(status)
+                            if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                                android.util.Log.d("SwaramSpeech", "insertion=$status")
+                            }
                             if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext) || activeSource == SOURCE_OVERLAY) {
                                 SvaramOverlayService.deliverResult(
                                     applicationContext,
@@ -391,6 +414,7 @@ class SvaramRecordingService : Service() {
             )
 
             mainHandler.post {
+                if (deliveryGeneration != generation) return@post
                 hasRunningSession = false
                 isTranscribingNative = false
                 if (outcome.ok) {
@@ -499,6 +523,7 @@ class SvaramRecordingService : Service() {
     }
 
     override fun onDestroy() {
+        generation++
         hasRunningSession = false
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()

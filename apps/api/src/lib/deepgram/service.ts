@@ -1,10 +1,8 @@
 import "server-only";
 import { BadRequestError, UpstreamError } from "@/lib/errors/api-error";
 import {
-  getLanguageCapability,
-  resolveFixedLanguageOrThrow,
+  resolveRecognition,
   sanitizeCustomKeyterms,
-  sanitizeMultilingualHints,
   type RecognitionMode,
 } from "@/lib/language/capabilities";
 import { getOptionalEnv, requireEnv } from "@/lib/utils/env";
@@ -33,8 +31,6 @@ export interface DeepgramGrantResult {
 
 export interface DeepgramPrerecordedConfig {
   uploadUrl: string;
-  fallbackUploadUrl?: string | null;
-  allowedLanguages: string[];
   model: string;
   recognitionMode: RecognitionMode;
   language: string;
@@ -129,15 +125,6 @@ function buildBaseListenParams(
   return params;
 }
 
-/**
- * Builds the verified Nova-3 prerecorded upload URL using the centralized capability
- * registry:
- * - Automatic mode: `model=nova-3&language=multi`, appending repeated `language_hint`
- *   only when explicitly configured and supported in Nova-3 multilingual.
- * - Fixed-language mode: bilingual `language + English` when enabled, with a strict
- *   monolingual `fallbackUploadUrl` and `allowedLanguages` so accidental drift into
- *   other languages (e.g. Tamil misclassified as Telugu) is rejected and retried strictly.
- */
 export function buildDeepgramUploadConfig(options: {
   recognitionMode?: RecognitionMode;
   language?: string | null;
@@ -155,107 +142,17 @@ export function buildDeepgramUploadConfig(options: {
   const keyterms = sanitizeCustomKeyterms(options.customKeyterms);
   const params = buildBaseListenParams(options.autoPunctuation, keyterms);
 
-  if (inferredMode === "auto") {
-    const { validHints, excludedHints } = sanitizeMultilingualHints(
-      options.preferredLanguageHints,
-    );
-    // A single selection is a language constraint, not a detection hint.
-    const standalone = validHints.length === 1 ? validHints[0]
-      : validHints.length === 0 && excludedHints.length === 1
-        ? getLanguageCapability(excludedHints[0])?.code : undefined;
-    // Keep the multilingual decoder for Telugu and Kannada in auto mode:
-    // it preserved more words in our short-utterance benchmark.
-    if (standalone && !["te", "kn"].includes(standalone)) {
-      const mono = buildDeepgramUploadConfig({
-        ...options, recognitionMode: "fixed", language: standalone, codeSwitchEnglish: false,
-      });
-      return { ...mono, recognitionMode: "auto", excludedHints: validHints.length ? excludedHints : [] };
-    }
-    if (!validHints.length && excludedHints.length) {
-      throw new BadRequestError("Select one standalone language or supported multilingual languages.", "UNSUPPORTED_LANGUAGE");
-    }
-
-    // Only retry a bilingual pair if there is one unambiguous non-English target.
-    const other = validHints.filter((code) => code !== "en");
-    let fallbackUploadUrl: string | null = null;
-    if (validHints.length <= 2 && other.length === 1 && other[0]) {
-      const strict = buildBaseListenParams(options.autoPunctuation, keyterms);
-      strict.set("language", other[0]);
-      fallbackUploadUrl = `${DEEPGRAM_LISTEN_URL}?${strict}`;
-    }
-
-    params.set("language", "multi");
-    for (const hint of validHints) {
-      params.append(
-        "language_hint",
-        hint === "en" && options.indianEnglishAccent ? "en-IN" : hint,
-      );
-    }
-
-    return {
-      uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
-      fallbackUploadUrl,
-      allowedLanguages: validHints,
-      model: "nova-3",
-      recognitionMode: "auto",
-      language: "multi",
-      deepgramLanguage: "multi",
-      languageHints: validHints,
-      excludedHints,
-      codeSwitchActive: true,
-      keyterms,
-      smartFormat: options.autoPunctuation,
-      numerals: options.autoPunctuation,
-      punctuate: options.autoPunctuation,
-    };
-  }
-
-  const capability = resolveFixedLanguageOrThrow(rawLang);
-  const enableCodeSwitch =
-    options.codeSwitchEnglish !== false && capability.supportsEnglishCodeSwitching;
-
-  if (enableCodeSwitch) {
-    const enHint = options.indianEnglishAccent ? "en-IN" : "en";
-    params.set("language", "multi");
-    params.append("language_hint", capability.code);
-    params.append("language_hint", enHint);
-
-    const strictParams = buildBaseListenParams(options.autoPunctuation, keyterms);
-    strictParams.set("language", capability.code);
-
-    return {
-      uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
-      fallbackUploadUrl: `${DEEPGRAM_LISTEN_URL}?${strictParams.toString()}`,
-      allowedLanguages: [capability.code, "en"],
-      model: "nova-3",
-      recognitionMode: "fixed",
-      language: capability.code,
-      deepgramLanguage: "multi",
-      languageHints: [capability.code, enHint],
-      excludedHints: [],
-      codeSwitchActive: true,
-      keyterms,
-      smartFormat: options.autoPunctuation,
-      numerals: options.autoPunctuation,
-      punctuate: options.autoPunctuation,
-    };
-  }
-
-  const resolvedMonoLang =
-    capability.code === "en" && options.indianEnglishAccent ? "en-IN" : capability.code;
-  params.set("language", resolvedMonoLang);
-
+  const recognition = resolveRecognition(inferredMode, rawLang,
+    options.preferredLanguageHints ?? [], options.indianEnglishAccent);
+  params.set("language", recognition.deepgramLanguage);
+  for (const code of recognition.languageHints) params.append("language_hint", code);
   return {
-    uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params.toString()}`,
-    fallbackUploadUrl: null,
-    allowedLanguages: [capability.code],
+    ...recognition,
+    uploadUrl: `${DEEPGRAM_LISTEN_URL}?${params}`,
     model: "nova-3",
-    recognitionMode: "fixed",
-    language: capability.code,
-    deepgramLanguage: resolvedMonoLang,
-    languageHints: [],
+    recognitionMode: inferredMode,
     excludedHints: [],
-    codeSwitchActive: false,
+    codeSwitchActive: inferredMode === "auto",
     keyterms,
     smartFormat: options.autoPunctuation,
     numerals: options.autoPunctuation,

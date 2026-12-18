@@ -174,7 +174,6 @@ class _FakeDeepgramUploadService extends DeepgramUploadService {
     required String uploadUrl,
     required String accessToken,
     required String filePath,
-    List<String> allowedLanguages = const [],
   }) async {
     return nextResponse;
   }
@@ -206,9 +205,8 @@ void main() {
           recognitionMode: 'auto',
           preferredLanguageHints: [code],
         );
-        final multi = code == 'te' || code == 'kn';
-        expect(spec['language'], multi ? 'multi' : code);
-        expect(spec['languageHints'], multi ? [code] : isEmpty);
+        expect(spec['language'], 'multi');
+        expect(spec['languageHints'], [code]);
       }
     });
 
@@ -219,14 +217,9 @@ void main() {
       expect(spec['languageHints'], isEmpty);
     });
 
-    test('excludes Malayalam from Nova-3 multilingual hints cleanly', () {
-      final spec = buildDeepgramQuerySpec(
-        recognitionMode: 'auto',
-        preferredLanguageHints: ['ta', 'ml', 'en'],
-      );
-      expect(spec['language'], 'multi');
-      expect(spec['languageHints'], ['ta', 'en']);
-      expect(spec['excludedHints'], ['ml']);
+    test('unsupported selections cannot silently change recognition', () {
+      expect(() => buildDeepgramQuerySpec(recognitionMode: 'auto',
+          preferredLanguageHints: ['ta','ml','en']), throwsA(isA<UnsupportedSpeechLanguageException>()));
     });
 
     test('uses monolingual ml when Malayalam is chosen as fixed language', () {
@@ -268,47 +261,8 @@ void main() {
       expect(findSpeechLanguage('zh-Hant')?.code, 'zh-TW');
       expect(findSpeechLanguage('en-IN')?.code, 'en');
 
-      final urSpec = buildDeepgramQuerySpec(
-        recognitionMode: 'auto',
-        preferredLanguageHints: ['ur'],
-      );
-      expect(urSpec['language'], 'ur');
-      expect(urSpec['languageHints'], isEmpty);
-    });
-
-    test('flags cross-language drift such as Telugu when Tamil + English is configured', () {
-      expect(
-        responseHasDisallowedLanguage(
-          transcript: 'తెలుగు text',
-          detectedLanguages: ['te'],
-          allowedLanguages: ['ta', 'en'],
-        ),
-        isTrue,
-      );
-      expect(
-        responseHasDisallowedLanguage(
-          transcript: 'హలో మీటింగ్ ఉంది',
-          detectedLanguages: ['ta'],
-          allowedLanguages: ['ta', 'en'],
-        ),
-        isTrue,
-      );
-      expect(
-        responseHasDisallowedLanguage(
-          transcript: 'நாளைக்கு office meeting இருக்கு.',
-          detectedLanguages: ['ta', 'en'],
-          allowedLanguages: ['ta', 'en'],
-        ),
-        isFalse,
-      );
-      expect(
-        responseHasDisallowedLanguage(
-          transcript: 'Meeting tomorrow at 10 AM.',
-          detectedLanguages: ['en'],
-          allowedLanguages: ['ta', 'en'],
-        ),
-        isFalse,
-      );
+      expect(() => buildDeepgramQuerySpec(recognitionMode: 'auto',
+          preferredLanguageHints: ['ur']), throwsA(isA<UnsupportedSpeechLanguageException>()));
     });
   });
 
@@ -623,7 +577,15 @@ void main() {
       final c1 = makeContainer();
       addTearDown(c1.dispose);
       final ctrl1 = c1.read(languagePreferencesProvider.notifier);
+      await ctrl1.selectAutoMode();
+      await ctrl1.toggleSelectedLanguage('ta');
+      await ctrl1.toggleSelectedLanguage('te');
       await ctrl1.setCodeSwitchEnglish(false);
+      await ctrl1.setLanguageWritingStyle('ta', 'romanized');
+      await ctrl1.toggleSelectedLanguage('ml');
+      expect(c1.read(languagePreferencesProvider).preferredLanguageHints, ['ta','te']);
+      await ctrl1.setMultilingualMode(false);
+      await ctrl1.setMultilingualMode(true);
       await ctrl1.setIndianEnglishAccent(true);
       await ctrl1.addCustomKeyterm('  Svaram  ');
       await ctrl1.addCustomKeyterm('svaram');
@@ -635,6 +597,9 @@ void main() {
       addTearDown(c2.dispose);
       await c2.read(languagePreferencesProvider.notifier).initialize();
       final restored = c2.read(languagePreferencesProvider);
+      expect(restored.toSnapshot().recognitionLanguages, ['ta','te']);
+      expect(restored.isLanguageSelected('en'), isFalse);
+      expect(restored.styleForLanguage('ta'), 'romanized');
       expect(restored.codeSwitchEnglish, isFalse);
       expect(restored.indianEnglishAccent, isTrue);
       expect(restored.customKeyterms, ['Svaram', 'Indiranagar']);
@@ -705,9 +670,8 @@ void main() {
 
       // Verify authorize sent locked Tamil session and formatted Tamil text as Romanized
       expect(api.authorizeBodies.last['language'], 'ta');
-      expect(api.authorizeBodies.last['codeSwitchEnglish'], isTrue);
-      expect(api.authorizeBodies.last['preferredLanguageHints'], ['ta', 'en']);
-      expect(api.authorizeBodies.last['writingStyle'], 'romanized');
+      expect(api.authorizeBodies.last.containsKey('preferredLanguageHints'), isFalse);
+      expect(api.authorizeBodies.last.containsKey('writingStyle'), isFalse);
       final formatted = container.read(dictationControllerProvider).transcriptText ?? '';
       expect(formatted, contains('meeting'));
       expect(RegExp(r'[\u0B80-\u0BFF]').hasMatch(formatted), isFalse);
@@ -718,10 +682,8 @@ void main() {
   });
 
   group('Speech & Language screen UI', () {
-    testWidgets('renders Languages sections, toggles Multilingual mode, multi-selects, filters search, switches per-language styles & warns during active recording', (tester) async {
-      final bridge = _MemoryNativeBridge();
-      final storage = _MemorySessionStorage();
-      final api = _ConfigurableApiClient(storage);
+    Future<void> pumpLanguages(WidgetTester tester, _MemoryNativeBridge bridge,
+        _MemorySessionStorage storage, _ConfigurableApiClient api) async {
 
       await tester.pumpWidget(
         ProviderScope(
@@ -750,6 +712,38 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+    }
+
+    testWidgets('language rows align and allow larger text on narrow screens', (tester) async {
+      final storage = _MemorySessionStorage();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 1000);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpLanguages(tester, _MemoryNativeBridge(), storage, _ConfigurableApiClient(storage));
+      final tamil = find.byKey(const Key('lang_row_ta'));
+      final telugu = find.byKey(const Key('lang_row_te'));
+      final dropdown = find.byKey(const Key('style_dropdown_ta'));
+      expect(tester.getTopLeft(tamil).dx, 20);
+      expect(tester.getSize(tamil).height, tester.getSize(telugu).height);
+      expect(tester.getSize(dropdown).height, greaterThanOrEqualTo(48));
+      expect(tester.getTopRight(dropdown).dx, 354);
+      tester.view.physicalSize = const Size(320, 900);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(dropdown, 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(dropdown).dy, greaterThan(tester.getBottomLeft(find.text('Tamil')).dy));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('renders Languages sections, toggles Multilingual mode, multi-selects, filters search, switches per-language styles & warns during active recording', (tester) async {
+      final bridge = _MemoryNativeBridge();
+      final storage = _MemorySessionStorage();
+      final api = _ConfigurableApiClient(storage);
+
+      await pumpLanguages(tester, bridge, storage, api);
+
       expect(find.text('Languages'), findsOneWidget);
       expect(find.text('Multilingual mode'), findsOneWidget);
       // By default Multilingual mode is disabled and English is selected
@@ -758,11 +752,11 @@ void main() {
       expect(initialSwitch.value, isFalse);
       expect(
         find.text(
-          'Choose only the languages you speak. A standalone language replaces other non-English selections. English words are kept when recognized.',
+          'Writing style changes the text after recognition. Romanization is approximate. For single-language models such as Malayalam, turn off multilingual mode.',
         ),
         findsOneWidget,
       );
-      expect(find.text('Romanized Supported Language'), findsOneWidget);
+      expect(find.text('ROMANIZED SUPPORTED LANGUAGE'), findsOneWidget);
       expect(find.text('Tamil'), findsOneWidget);
       expect(find.text('Telugu'), findsOneWidget);
       expect(find.text('Kannada'), findsOneWidget);
@@ -792,11 +786,12 @@ void main() {
 
       // Scroll down to All Deepgram Supported Languages (including English default, Chinese, Japanese, Spanish, German)
       await tester.scrollUntilVisible(
-        find.text('All Deepgram Supported Languages'),
+        find.text('ALL DEEPGRAM SUPPORTED LANGUAGES'),
         250,
         scrollable: outerScroll,
       );
-      expect(find.text('All Deepgram Supported Languages'), findsOneWidget);
+      expect(find.text('ALL DEEPGRAM SUPPORTED LANGUAGES'), findsOneWidget);
+      await tester.scrollUntilVisible(find.byKey(const Key('lang_row_en')), 100, scrollable: outerScroll);
       expect(find.text('English'), findsAtLeastNWidgets(1));
       expect(find.text('Chinese (Mandarin, Simplified)'), findsOneWidget);
 
@@ -843,7 +838,7 @@ void main() {
       await tester.tap(find.byKey(const Key('switch_multilingual_mode')));
       await tester.pumpAndSettle();
       expect(api.patchBodies.last['recognitionMode'], 'fixed');
-      expect(find.textContaining('+ English only.'), findsOneWidget);
+      expect(find.textContaining('Single-language mode: Transcribing'), findsOneWidget);
 
       // Active recording banner appears
       bridge.emit({'type': 'started', 'maxDurationSeconds': 120});

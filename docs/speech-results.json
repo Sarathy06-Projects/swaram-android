@@ -1,0 +1,817 @@
+[
+  {
+    "id": "ta-en",
+    "language": "ta",
+    "files": [
+      "10339165458009681545.wav",
+      "10098964113747380446.wav"
+    ],
+    "speed": 1,
+    "noise": 0,
+    "seconds": 10.52,
+    "status": 200,
+    "ms": 3901,
+    "detected": [
+      "ta"
+    ],
+    "returnedHints": [
+      "ta",
+      "en"
+    ],
+    "duration": 10.52,
+    "requestHints": [
+      "ta",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        14,
+        19
+      ],
+      "cer": [
+        52,
+        130
+      ],
+      "native_wer": [
+        14,
+        19
+      ],
+      "english": [
+        0,
+        10
+      ],
+      "local": [
+        5,
+        9
+      ],
+      "latin_kept": [
+        0,
+        0
+      ],
+      "roman_formatter": [
+        7,
+        9
+      ],
+      "roman_matches": [
+        4,
+        9
+      ]
+    }
+  },
+  {
+    "id": "hi-en",
+    "language": "hi",
+    "files": [
+      "10211077472389368581.wav",
+      "10238777279729691182.wav"
+    ],
+    "speed": 1,
+    "noise": 0,
+    "seconds": 11.06,
+    "status": 200,
+    "ms": 1738,
+    "detected": [
+      "en",
+      "hi"
+    ],
+    "returnedHints": [
+      "hi",
+      "en"
+    ],
+    "duration": 11.06,
+    "requestHints": [
+      "hi",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        3,
+        26
+      ],
+      "cer": [
+        3,
+        106
+      ],
+      "native_wer": [
+        3,
+        26
+      ],
+      "english": [
+        14,
+        15
+      ],
+      "local": [
+        9,
+        11
+      ],
+      "latin_kept": [
+        15,
+        15
+      ],
+      "roman_formatter": [
+        5,
+        11
+      ],
+      "roman_matches": [
+        6,
+        11
+      ]
+    }
+  },
+  {
+    "id": "te-en",
+    "language": "te",
+    "files": [
+      "10153315959864382944.wav",
+      "10146705666908229607.wav"
+    ],
+    "speed": 1,
+    "noise": 0,
+    "seconds": 8.96,
+    "status": 200,
+    "ms": 1674,
+    "detected": [
+      "te"
+    ],
+    "returnedHints": [
+      "te",
+      "en"
+    ],
+    "duration": 8.96,
+    "requestHints": [
+      "te",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        10,
+        15
+      ],
+      "cer": [
+        47,
+        81
+      ],
+      "native_wer": [
+        10,
+        15
+      ],
+      "english": [
+        0,
+        8
+      ],
+      "local": [
+        5,
+        7
+      ],
+      "latin_kept": [
+        0,
+        0
+      ],
+      "roman_formatter": [
+        5,
+        7
+      ],
+      "roman_matches": [
+        4,
+        7
+      ]
+    }
+  },
+  {
+    "id": "kn-en",
+    "language": "kn",
+    "files": [
+      "1049002582663389751.wav",
+      "10010138729160973689.wav"
+    ],
+    "speed": 1,
+    "noise": 0,
+    "seconds": 12.14,
+    "status": 200,
+    "ms": 1869,
+    "detected": [
+      "kn"
+    ],
+    "returnedHints": [
+      "kn",
+      "en"
+    ],
+    "duration": 12.14,
+    "requestHints": [
+      "kn",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        1,
+        23
+      ],
+      "cer": [
+        1,
+        117
+      ],
+      "native_wer": [
+        1,
+        23
+      ],
+      "english": [
+        15,
+        15
+      ],
+      "local": [
+        7,
+        8
+      ],
+      "latin_kept": [
+        15,
+        15
+      ],
+      "roman_formatter": [
+        6,
+        8
+      ],
+      "roman_matches": [
+        6,
+        8
+      ]
+    }
+  },
+  {
+    "id": "ml-en",
+    "language": "ml",
+    "files": [
+      "10298982723747847977.wav",
+      "10280794863324544626.wav"
+    ],
+    "speed": 1,
+    "noise": 0,
+    "seconds": 14.48,
+    "status": 200,
+    "ms": 2482,
+    "detected": [],
+    "returnedHints": [],
+    "duration": 14.48,
+    "requestHints": [],
+    "scores": {
+      "wer": [
+        13,
+        19
+      ],
+      "cer": [
+        67,
+        123
+      ],
+      "native_wer": [
+        13,
+        19
+      ],
+      "english": [
+        0,
+        11
+      ],
+      "local": [
+        7,
+        8
+      ],
+      "latin_kept": [
+        0,
+        0
+      ],
+      "roman_formatter": [
+        3,
+        8
+      ],
+      "roman_matches": [
+        2,
+        8
+      ]
+    }
+  },
+  {
+    "id": "ta-only",
+    "language": "ta",
+    "files": [
+      "10601572088898104970.wav"
+    ],
+    "speed": 1,
+    "noise": 0,
+    "seconds": 7.26,
+    "status": 200,
+    "ms": 1079,
+    "detected": [
+      "ta"
+    ],
+    "returnedHints": [
+      "ta",
+      "en"
+    ],
+    "duration": 7.26,
+    "requestHints": [
+      "ta",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        5,
+        11
+      ],
+      "cer": [
+        1,
+        76
+      ],
+      "native_wer": [
+        5,
+        11
+      ],
+      "english": [
+        0,
+        0
+      ],
+      "local": [
+        6,
+        11
+      ],
+      "latin_kept": [
+        0,
+        0
+      ],
+      "roman_formatter": [
+        8,
+        11
+      ],
+      "roman_matches": [
+        4,
+        11
+      ]
+    }
+  },
+  {
+    "id": "en-only",
+    "language": "ta",
+    "files": [
+      "10238777279729691182.wav"
+    ],
+    "speed": 1,
+    "noise": 0,
+    "seconds": 4.44,
+    "status": 200,
+    "ms": 813,
+    "detected": [
+      "en"
+    ],
+    "returnedHints": [
+      "ta",
+      "en"
+    ],
+    "duration": 4.44,
+    "requestHints": [
+      "ta",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        0,
+        15
+      ],
+      "cer": [
+        0,
+        66
+      ],
+      "native_wer": [
+        0,
+        15
+      ],
+      "english": [
+        15,
+        15
+      ],
+      "local": [
+        0,
+        0
+      ],
+      "latin_kept": [
+        15,
+        15
+      ]
+    }
+  },
+  {
+    "id": "ta-fast",
+    "language": "ta",
+    "files": [
+      "10270431525105329521.wav",
+      "10098964113747380446.wav",
+      "10461942282842981790.wav"
+    ],
+    "speed": 1.12,
+    "noise": 0,
+    "seconds": 18.5178125,
+    "status": 200,
+    "ms": 2443,
+    "detected": [
+      "ta"
+    ],
+    "returnedHints": [
+      "ta",
+      "en"
+    ],
+    "duration": 18.517813,
+    "requestHints": [
+      "ta",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        15,
+        32
+      ],
+      "cer": [
+        57,
+        226
+      ],
+      "native_wer": [
+        15,
+        32
+      ],
+      "english": [
+        0,
+        10
+      ],
+      "local": [
+        17,
+        22
+      ],
+      "latin_kept": [
+        0,
+        0
+      ],
+      "roman_formatter": [
+        12,
+        22
+      ],
+      "roman_matches": [
+        11,
+        22
+      ]
+    }
+  },
+  {
+    "id": "ta-noise",
+    "language": "ta",
+    "files": [
+      "10409567983529131284.wav",
+      "10238777279729691182.wav"
+    ],
+    "speed": 1,
+    "noise": 120,
+    "seconds": 13.46,
+    "status": 200,
+    "ms": 2155,
+    "detected": [
+      "ta"
+    ],
+    "returnedHints": [
+      "ta",
+      "en"
+    ],
+    "duration": 13.46,
+    "requestHints": [
+      "ta",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        24,
+        32
+      ],
+      "cer": [
+        92,
+        204
+      ],
+      "native_wer": [
+        24,
+        32
+      ],
+      "english": [
+        0,
+        15
+      ],
+      "local": [
+        8,
+        17
+      ],
+      "latin_kept": [
+        0,
+        0
+      ],
+      "roman_formatter": [
+        7,
+        17
+      ],
+      "roman_matches": [
+        2,
+        17
+      ]
+    }
+  },
+  {
+    "id": "hi-slow",
+    "language": "hi",
+    "files": [
+      "10769152509110502346.wav",
+      "10098964113747380446.wav"
+    ],
+    "speed": 0.94,
+    "noise": 0,
+    "seconds": 12.02125,
+    "status": 200,
+    "ms": 1811,
+    "detected": [
+      "hi"
+    ],
+    "returnedHints": [
+      "hi",
+      "en"
+    ],
+    "duration": 12.02125,
+    "requestHints": [
+      "hi",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        12,
+        24
+      ],
+      "cer": [
+        51,
+        107
+      ],
+      "native_wer": [
+        12,
+        24
+      ],
+      "english": [
+        0,
+        10
+      ],
+      "local": [
+        12,
+        14
+      ],
+      "latin_kept": [
+        1,
+        1
+      ],
+      "roman_formatter": [
+        4,
+        14
+      ],
+      "roman_matches": [
+        5,
+        14
+      ]
+    }
+  },
+  {
+    "id": "ta-en",
+    "matched": true,
+    "language": "ta",
+    "files": [
+      "10339165458009681545.wav",
+      "10098964113747380446.wav"
+    ],
+    "speed": 1,
+    "noise": 0,
+    "seconds": 10.52,
+    "status": 200,
+    "ms": 2878,
+    "detected": [
+      "ta"
+    ],
+    "returnedHints": [
+      "ta",
+      "en"
+    ],
+    "duration": 10.52,
+    "requestHints": [
+      "ta",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        15,
+        19
+      ],
+      "cer": [
+        59,
+        130
+      ],
+      "native_wer": [
+        15,
+        19
+      ],
+      "english": [
+        0,
+        10
+      ],
+      "local": [
+        4,
+        9
+      ],
+      "latin_kept": [
+        0,
+        0
+      ],
+      "roman_formatter": [
+        7,
+        9
+      ],
+      "roman_matches": [
+        3,
+        9
+      ]
+    }
+  },
+  {
+    "id": "te-en",
+    "matched": true,
+    "language": "te",
+    "files": [
+      "10153315959864382944.wav",
+      "10146705666908229607.wav"
+    ],
+    "speed": 1,
+    "noise": 0,
+    "seconds": 8.96,
+    "status": 200,
+    "ms": 1132,
+    "detected": [
+      "te"
+    ],
+    "returnedHints": [
+      "te",
+      "en"
+    ],
+    "duration": 8.96,
+    "requestHints": [
+      "te",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        9,
+        15
+      ],
+      "cer": [
+        53,
+        81
+      ],
+      "native_wer": [
+        9,
+        15
+      ],
+      "english": [
+        0,
+        8
+      ],
+      "local": [
+        6,
+        7
+      ],
+      "latin_kept": [
+        0,
+        0
+      ],
+      "roman_formatter": [
+        5,
+        7
+      ],
+      "roman_matches": [
+        5,
+        7
+      ]
+    }
+  },
+  {
+    "id": "ta-fast",
+    "matched": true,
+    "language": "ta",
+    "files": [
+      "10270431525105329521.wav",
+      "10098964113747380446.wav",
+      "10461942282842981790.wav"
+    ],
+    "speed": 1.12,
+    "noise": 0,
+    "seconds": 18.5178125,
+    "status": 200,
+    "ms": 2277,
+    "detected": [
+      "ta"
+    ],
+    "returnedHints": [
+      "ta",
+      "en"
+    ],
+    "duration": 18.517813,
+    "requestHints": [
+      "ta",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        15,
+        32
+      ],
+      "cer": [
+        60,
+        226
+      ],
+      "native_wer": [
+        15,
+        32
+      ],
+      "english": [
+        0,
+        10
+      ],
+      "local": [
+        17,
+        22
+      ],
+      "latin_kept": [
+        0,
+        0
+      ],
+      "roman_formatter": [
+        12,
+        22
+      ],
+      "roman_matches": [
+        11,
+        22
+      ]
+    }
+  },
+  {
+    "id": "hi-slow",
+    "matched": true,
+    "language": "hi",
+    "files": [
+      "10769152509110502346.wav",
+      "10098964113747380446.wav"
+    ],
+    "speed": 0.94,
+    "noise": 0,
+    "seconds": 12.02125,
+    "status": 200,
+    "ms": 1308,
+    "detected": [
+      "hi"
+    ],
+    "returnedHints": [
+      "hi",
+      "en"
+    ],
+    "duration": 12.02125,
+    "requestHints": [
+      "hi",
+      "en"
+    ],
+    "scores": {
+      "wer": [
+        12,
+        24
+      ],
+      "cer": [
+        51,
+        107
+      ],
+      "native_wer": [
+        12,
+        24
+      ],
+      "english": [
+        0,
+        10
+      ],
+      "local": [
+        12,
+        14
+      ],
+      "latin_kept": [
+        1,
+        1
+      ],
+      "roman_formatter": [
+        4,
+        14
+      ],
+      "roman_matches": [
+        5,
+        14
+      ]
+    }
+  }
+]

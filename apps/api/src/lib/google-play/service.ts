@@ -18,15 +18,18 @@ export interface VerifiedPlaySubscription {
   startedAt: Date;
   expiresAt: Date;
   autoRenewing: boolean;
+  accountId?: string;
 }
 
 interface PlaySubscriptionV2Response {
   subscriptionState?: string;
   startTime?: string;
   latestOrderId?: string;
+  externalAccountIdentifiers?: { obfuscatedExternalAccountId?: string };
   lineItems?: Array<{
     productId?: string;
     expiryTime?: string;
+    latestSuccessfulOrderId?: string;
     autoRenewingPlan?: {
       autoRenewEnabled?: boolean;
     };
@@ -108,7 +111,7 @@ export async function verifyGooglePlaySubscription(options: {
     signal: AbortSignal.timeout(10_000),
   });
 
-  if (response.status === 404 || response.status === 400) {
+  if (response.status === 404 || response.status === 410 || response.status === 400) {
     throw new BadRequestError("Invalid Google Play purchase token", "INVALID_PURCHASE_TOKEN");
   }
 
@@ -120,24 +123,34 @@ export async function verifyGooglePlaySubscription(options: {
   }
 
   const data = (await response.json()) as PlaySubscriptionV2Response;
-  const lineItem = data.lineItems?.find((item) => item.productId === options.productId) ?? data.lineItems?.[0];
+  return parsePlaySubscription(data, options);
+}
+
+export function parsePlaySubscription(
+  data: PlaySubscriptionV2Response,
+  options: { productId: string; purchaseToken: string },
+): VerifiedPlaySubscription {
+  const lineItem = data.lineItems?.find((item) => item.productId === options.productId);
+  if (!lineItem) {
+    throw new BadRequestError("Subscription product mismatch", "PRODUCT_MISMATCH");
+  }
 
   if (!lineItem?.expiryTime) {
     throw new BadRequestError("Subscription line item missing expiry time", "INVALID_PURCHASE_DATA");
   }
 
-  if (lineItem.productId && lineItem.productId !== options.productId) {
-    throw new BadRequestError("Subscription productId mismatch", "PRODUCT_MISMATCH");
-  }
-
-  const startedAt = data.startTime ? new Date(data.startTime) : new Date();
+  const startedAt = new Date(data.startTime ?? "");
   const expiresAt = new Date(lineItem.expiryTime);
+  if (!Number.isFinite(startedAt.getTime()) || !Number.isFinite(expiresAt.getTime())) {
+    throw new BadRequestError("Invalid subscription dates", "INVALID_PURCHASE_DATA");
+  }
   const status = mapPlaySubscriptionState(data.subscriptionState);
 
   return {
     productId: options.productId,
     purchaseToken: options.purchaseToken,
-    orderId: data.latestOrderId ?? null,
+    orderId: lineItem.latestSuccessfulOrderId ?? data.latestOrderId ?? null,
+    accountId: data.externalAccountIdentifiers?.obfuscatedExternalAccountId,
     status,
     startedAt,
     expiresAt,

@@ -13,6 +13,8 @@ import 'package:svaram/core/permissions/permission_state.dart';
 import 'package:svaram/core/services/native_bridge.dart';
 import 'package:svaram/core/storage/secure_session_storage.dart';
 import 'package:svaram/core/theme/svaram_theme.dart';
+import 'package:svaram/main.dart' show SvaramApp;
+import 'package:svaram/routing/app_router.dart' show appRouterProvider;
 import 'package:svaram/features/authentication/auth_controller.dart';
 import 'package:svaram/features/authentication/sign_in_screen.dart';
 import 'package:svaram/features/history/history_screen.dart';
@@ -27,7 +29,6 @@ import 'package:svaram/features/settings/settings_screen.dart';
 import 'package:svaram/features/snippets/new_note_screen.dart';
 import 'package:svaram/features/snippets/snippets_screen.dart';
 import 'package:svaram/features/subscription/billing_controller.dart';
-import 'package:svaram/features/transcription/processing_screen.dart';
 import 'package:svaram/features/usage/usage_controller.dart';
 import 'package:svaram/features/usage/usage_screen.dart';
 import 'package:svaram/shared/widgets/svaram_bottom_nav.dart';
@@ -212,6 +213,33 @@ class _FakeInAppPurchase extends Fake implements InAppPurchase {
   Future<bool> isAvailable() async => false;
 }
 
+class _PurchaseStream extends _FakeInAppPurchase {
+  final updates = StreamController<List<PurchaseDetails>>.broadcast();
+  int acknowledgements = 0;
+
+  @override
+  Stream<List<PurchaseDetails>> get purchaseStream => updates.stream;
+
+  @override
+  Future<void> completePurchase(PurchaseDetails purchase) async {
+    acknowledgements++;
+  }
+}
+
+class _BillingApi extends _FakeApiClient {
+  _BillingApi(super.storage);
+  bool entitled = false;
+  String? lastPath;
+  int calls = 0;
+
+  @override
+  Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? data}) async {
+    calls++;
+    lastPath = path;
+    return {'isEntitled': entitled};
+  }
+}
+
 class _FakeApiClient extends ApiClient {
   _FakeApiClient(super.storage, {this.shouldFail = false});
 
@@ -298,6 +326,65 @@ void main() {
   });
 
 
+  testWidgets('pending and unverified payments are never acknowledged', (tester) async {
+    final play = _PurchaseStream();
+    final api = _BillingApi(_InMemorySessionStorage());
+    final container = ProviderContainer(overrides: [
+      apiClientProvider.overrideWithValue(api),
+      billingControllerProvider.overrideWith((ref) => BillingController(ref, iap: play)),
+    ]);
+    addTearDown(play.updates.close);
+    addTearDown(container.dispose);
+    container.read(billingControllerProvider);
+    await tester.pump();
+
+    void send(PurchaseStatus status) {
+      play.updates.add([
+        PurchaseDetails(
+          productID: 'test_annual',
+          verificationData: PurchaseVerificationData(
+            localVerificationData: '',
+            serverVerificationData: 'test-purchase',
+            source: 'google_play',
+          ),
+          transactionDate: null,
+          status: status,
+        )..pendingCompletePurchase = true,
+      ]);
+    }
+
+    send(PurchaseStatus.pending);
+    await tester.pump();
+    expect(api.calls, 0);
+    send(PurchaseStatus.purchased);
+    await tester.pump();
+    expect(api.calls, 1);
+    expect(play.acknowledgements, 0);
+    api.entitled = true;
+    send(PurchaseStatus.restored);
+    await tester.pump();
+    expect(api.calls, 2);
+    expect(api.lastPath, '/api/subscriptions/verify');
+    expect(container.read(billingControllerProvider).errorMessage, isNull);
+    expect(play.acknowledgements, 1);
+    await tester.pump(Duration.zero); // Flush Riverpod entitlement refresh.
+  });
+
+  test('Max grants monthly minutes and the paid recording cap', () {
+    final usage = UsageSummaryModel.fromJson({
+      'planName': 'Max',
+      'remainingSeconds': 12000,
+      'plans': [
+        {'productId':'test_annual','planName':'Max','billingPeriod':'yearly','monthlyMinutes':200},
+        {'productId':'invalid','planName':'Pro','billingPeriod':'yearly','monthlyMinutes':180},
+      ],
+    });
+    expect(usage.isPaid, isTrue);
+    expect(usage.recordingLimitSeconds, 10800);
+    expect(usage.plans['Max']?.minutes, 200);
+    expect(usage.plans.containsKey('Pro'), isFalse);
+  });
+
   test('only confirms current subscription entitlements', () {
     final now = DateTime.utc(2026, 12, 17);
     final result = {
@@ -382,6 +469,9 @@ void main() {
       final enableButtons = find.widgetWithText(FilledButton, 'Enable');
       await tester.tap(enableButtons.last);
       await tester.pumpAndSettle();
+      expect(fakeBridge.openAccessibilitySettingsCalls, 0);
+      await tester.tap(find.text('Agree and continue'));
+      await tester.pumpAndSettle();
       expect(fakeBridge.openAccessibilitySettingsCalls, 1);
     });
 
@@ -432,7 +522,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
-      expect(find.text('Your voice, everywhere.'), findsOneWidget);
+      expect(find.text('Start recording'), findsOneWidget);
     });
   });
 
@@ -574,9 +664,8 @@ void main() {
   });
 
   group('Switch theme consistency across light and dark modes', () {
-    test('SvaramTheme uses black switches in light mode and blue switches in dark mode', () {
+    test('SvaramTheme uses black switches in light mode', () {
       final lightTheme = SvaramTheme.light();
-      final darkTheme = SvaramTheme.dark();
 
       expect(
         lightTheme.switchTheme.trackColor?.resolve({WidgetState.selected}),
@@ -584,14 +673,6 @@ void main() {
       );
       expect(
         lightTheme.switchTheme.thumbColor?.resolve({WidgetState.selected}),
-        Colors.white,
-      );
-      expect(
-        darkTheme.switchTheme.trackColor?.resolve({WidgetState.selected}),
-        SvaramTheme.primaryBlue,
-      );
-      expect(
-        darkTheme.switchTheme.thumbColor?.resolve({WidgetState.selected}),
         Colors.white,
       );
     });
@@ -633,7 +714,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.text(email), findsOneWidget);
-      for (final title in ['Multilingual mode', 'Accessibility assistant', 'Theme', 'Delete account']) {
+      for (final title in ['Multilingual mode', 'Accessibility assistant', 'Delete account']) {
         await tester.scrollUntilVisible(find.text(title), 180);
         await tester.pumpAndSettle();
         expect(find.text(title).hitTestable(), findsOneWidget);
@@ -658,8 +739,6 @@ void main() {
           ],
           child: MaterialApp(
             theme: SvaramTheme.light(),
-            darkTheme: SvaramTheme.dark(),
-            themeMode: ThemeMode.dark,
             home: const SettingsScreen(),
           ),
         ),
@@ -868,13 +947,14 @@ void main() {
       expect(find.text('Total Words'), findsOneWidget);
       expect(find.text('Pro'), findsOneWidget);
       expect(find.text('180 Minutes/month'), findsOneWidget);
-      expect(find.text('50+ language support & multilingual mode'), findsOneWidget);
-      expect(find.text('Continuous recording & full history'), findsOneWidget);
-      expect(find.text('Priority support & no ads'), findsOneWidget);
-      expect(find.text('Upgrade to Pro'), findsOneWidget);
+      expect(find.text('Full saved transcript history'), findsWidgets);
+      expect(find.text('Pro unavailable'), findsOneWidget);
+      expect(find.textContaining(r'$19.99'), findsNothing);
+      expect(find.textContaining(r'$34.99'), findsNothing);
       await tester.scrollUntilVisible(find.text('Max unavailable'), 200);
       final max = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Max unavailable'));
       expect(max.onPressed, isNull);
+      expect(find.text('200 Minutes/month'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Restore purchases'), 200);
       expect(find.text('Free'), findsOneWidget);
       expect(find.text('15 Minutes/month · 2-min recording limit'), findsOneWidget);
@@ -882,8 +962,8 @@ void main() {
     });
   });
 
-  group('Revamped Figma Home, Dark Theme & Notifications flow', () {
-    testWidgets('HomeScreen renders exact Figma card elements without clutter and toggles dark theme', (tester) async {
+  group('Home and notifications flow', () {
+    testWidgets('HomeScreen renders exact Figma card elements without clutter or a theme toggle', (tester) async {
       final storage = _InMemorySessionStorage();
       final bridge = _FakeNativeBridge(const PermissionSnapshot(
         microphoneStatus: MicrophonePermissionStatus.granted,
@@ -893,7 +973,6 @@ void main() {
       ));
       final api = _FakeApiClient(storage);
 
-      late ProviderContainer capturedContainer;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -924,53 +1003,44 @@ void main() {
               }),
             ),
           ],
-          child: Consumer(
-            builder: (context, ref, _) {
-              capturedContainer = ProviderScope.containerOf(context);
-              final mode = ref.watch(themeModeProvider);
-              return MaterialApp(
-                theme: SvaramTheme.light(),
-                darkTheme: SvaramTheme.dark(),
-                themeMode: mode,
-                home: const HomeScreen(),
-              );
-            },
+          child: MaterialApp(
+            theme: SvaramTheme.light(),
+            home: const HomeScreen(),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
       // Exact Figma elements present
-      expect(find.text('Swaram.'), findsOneWidget);
+      expect(find.text('Swaram.', findRichText: true), findsOneWidget);
       expect(find.text('Svaram.'), findsNothing);
-      expect(find.text('Your voice, everywhere.'), findsOneWidget);
-      expect(find.text('Speak naturally. Get text instantly.'), findsOneWidget);
+      expect(find.text('Start recording'), findsOneWidget);
+      expect(find.text('Your voice, everywhere.'), findsNothing);
       expect(find.text('Tap to dictate anything.'), findsOneWidget);
-      expect(find.text('Start speaking'), findsOneWidget);
-      expect(find.text('Start recording'), findsNothing);
       expect(find.text('Weekly activity'), findsOneWidget);
       expect(find.text('Minutes dictated per day'), findsOneWidget);
       expect(find.text('42 min total'), findsOneWidget);
       expect(find.byKey(const Key('home_notifications_button')), findsOneWidget);
-      expect(find.byKey(const Key('home_theme_toggle_button')), findsOneWidget);
+      expect(find.byKey(const Key('home_theme_toggle_button')), findsNothing);
+
+      final monday = find.byKey(const ValueKey('home_day_0'));
+      await tester.ensureVisible(monday);
+      await tester.pumpAndSettle();
+      await tester.tap(monday);
+      await tester.pumpAndSettle();
+      expect(find.text('4 min'), findsOneWidget);
+      await tester.tap(monday);
+      await tester.pumpAndSettle();
+      expect(find.text('42 min total'), findsOneWidget);
 
       // Removed legacy KPI/banner cards must stay absent
       expect(find.text('Time saved'), findsNothing);
       expect(find.text('Words dictated'), findsNothing);
       expect(find.text('Voice accuracy'), findsNothing);
       expect(find.text('Complete device permissions setup'), findsNothing);
-
-      // Default themeMode is system; toggling switches light platform -> dark -> light
-      expect(capturedContainer.read(themeModeProvider), ThemeMode.system);
-      await tester.tap(find.byKey(const Key('home_theme_toggle_button')));
-      await tester.pumpAndSettle();
-      expect(capturedContainer.read(themeModeProvider), ThemeMode.dark);
-      await tester.tap(find.byKey(const Key('home_theme_toggle_button')));
-      await tester.pumpAndSettle();
-      expect(capturedContainer.read(themeModeProvider), ThemeMode.light);
     });
 
-    testWidgets('Home Start speaking requests mic permission on the spot when denied',
+    testWidgets('Home Start recording requests mic permission on the spot when denied',
         (tester) async {
       final fakeBridge = _FakeNativeBridge(
         const PermissionSnapshot(
@@ -993,8 +1063,6 @@ void main() {
           ],
           child: MaterialApp(
             theme: SvaramTheme.light(),
-            darkTheme: SvaramTheme.dark(),
-            themeMode: ThemeMode.dark,
             home: const HomeScreen(),
           ),
         ),
@@ -1036,8 +1104,6 @@ void main() {
           ],
           child: MaterialApp(
             theme: SvaramTheme.light(),
-            darkTheme: SvaramTheme.dark(),
-            themeMode: ThemeMode.dark,
             home: const NotificationsScreen(),
           ),
         ),
@@ -1224,7 +1290,7 @@ void main() {
         usageSummaryProvider.overrideWith((ref) async => const UsageSummaryModel.freeDefaults()),
         dictationControllerProvider.overrideWith((ref) => controller),
       ],
-      child: MaterialApp(theme: SvaramTheme.dark(), home: const RecordingScreen()),
+      child: MaterialApp(theme: SvaramTheme.light(), home: const RecordingScreen()),
     ));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Pause'), findsOneWidget);
@@ -1330,47 +1396,54 @@ void main() {
       expect(find.byType(PermissionsScreen), findsOneWidget);
     });
 
-    testWidgets('ProcessingScreen updates stepper loader cleanly across processing steps',
-        (tester) async {
-      final fakeBridge = _FakeNativeBridge(const PermissionSnapshot.empty());
-      final storage = _InMemorySessionStorage();
-      final controller = _TestDictationController(
-        fakeBridge: fakeBridge,
-        storage: storage,
-      );
+    for (final outcome in [DictationPhase.completed, DictationPhase.error]) {
+      testWidgets('Recording stays blurred until $outcome', (tester) async {
+        final bridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+        final storage = _InMemorySessionStorage();
+        final controller = _TestDictationController(
+          fakeBridge: bridge,
+          storage: storage,
+        )..setTestState(const DictationState(phase: DictationPhase.recording));
+        final router = GoRouter(initialLocation: '/recording', routes: [
+          GoRoute(path: '/recording', builder: (_, __) => const RecordingScreen()),
+          GoRoute(path: '/result', builder: (_, __) => const Text('Result')),
+        ]);
+        addTearDown(router.dispose);
 
-      await tester.pumpWidget(
-        ProviderScope(
+        await tester.pumpWidget(ProviderScope(
           overrides: [
-            nativeBridgeProvider.overrideWithValue(fakeBridge),
+            nativeBridgeProvider.overrideWithValue(bridge),
             sessionStorageProvider.overrideWithValue(storage),
             apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+            usageSummaryProvider.overrideWith((_) async => const UsageSummaryModel.freeDefaults()),
             dictationControllerProvider.overrideWith((_) => controller),
           ],
-          child: const MaterialApp(home: ProcessingScreen()),
-        ),
-      );
-      await tester.pump();
+          child: MaterialApp.router(routerConfig: router),
+        ));
+        await tester.pump();
+        final original = tester.element(find.byType(RecordingScreen));
+        expect(find.byType(CircularProgressIndicator), findsNothing);
 
-      expect(find.byKey(const Key('transcript_stepper_loader')), findsOneWidget);
-      expect(find.textContaining('Step 1 of 4'), findsOneWidget);
-      expect(find.text('Finalizing your audio.'), findsOneWidget);
-
-      controller.setTestState(
-        const DictationState(
-          phase: DictationPhase.processing,
-          processingStep: DictationProcessingStep.transcribing,
-          durationMs: 4000,
-        ),
-      );
-      await tester.pump();
-
-      expect(find.textContaining('Step 3 of 4'), findsOneWidget);
-      expect(find.text('Recognizing speech.'), findsOneWidget);
-      expect(find.text('Done'), findsNWidgets(2));
-      expect(find.text('In progress'), findsOneWidget);
-      expect(find.text('Waiting'), findsOneWidget);
-    });
+        for (final step in DictationProcessingStep.values) {
+          controller.setTestState(DictationState(
+            phase: DictationPhase.processing,
+            processingStep: step,
+          ));
+          await tester.pump();
+          expect(tester.element(find.byType(RecordingScreen)), same(original));
+          expect(find.byType(CircularProgressIndicator), findsOneWidget);
+          expect(find.byWidgetPredicate((w) => w is ImageFiltered && w.enabled), findsOneWidget);
+          expect(find.text('Cancel').hitTestable(), findsNothing);
+        }
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        controller.setTestState(DictationState(phase: outcome));
+        await tester.pumpAndSettle();
+        expect(find.text('Result'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      });
+    }
 
     testWidgets('HistoryScreen shows skeleton cards with meaningful loading banner',
         (tester) async {
@@ -1401,48 +1474,38 @@ void main() {
     });
   });
 
-  group('ThemeMode system default & user selection', () {
-    testWidgets('defaults to ThemeMode.system in Settings and persists user updates',
-        (tester) async {
-      final bridge = _FakeNativeBridge(const PermissionSnapshot.empty());
-      final storage = _InMemorySessionStorage();
-      final api = _FakeApiClient(storage);
-      late ProviderContainer container;
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            nativeBridgeProvider.overrideWithValue(bridge),
-            sessionStorageProvider.overrideWithValue(storage),
-            apiClientProvider.overrideWithValue(api),
-            transcriptHistoryProvider.overrideWith((_) async => const []),
-          ],
-          child: Consumer(
-            builder: (context, ref, _) {
-              container = ProviderScope.containerOf(context);
-              return MaterialApp(
-                theme: SvaramTheme.light(),
-                darkTheme: SvaramTheme.dark(),
-                themeMode: ref.watch(themeModeProvider),
-                home: const SettingsScreen(),
-              );
-            },
-          ),
+  testWidgets('Swaram ignores saved dark mode and platform brightness changes',
+      (tester) async {
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    final storage = _InMemorySessionStorage();
+    await storage.saveValue('theme_mode_v1', 'dark');
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, __) => const SettingsScreen()),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        appRouterProvider.overrideWithValue(router),
+        nativeBridgeProvider.overrideWithValue(
+          _FakeNativeBridge(const PermissionSnapshot.empty()),
         ),
-      );
+        sessionStorageProvider.overrideWithValue(storage),
+        apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+        transcriptHistoryProvider.overrideWith((_) async => const []),
+      ],
+      child: const SvaramApp(),
+    ));
+    for (final brightness in [Brightness.dark, Brightness.light, Brightness.dark]) {
+      platform.platformBrightnessTestValue = brightness;
       await tester.pumpAndSettle();
-
-      expect(container.read(themeModeProvider), ThemeMode.system);
-      await tester.scrollUntilVisible(find.text('Theme'), 200);
-      expect(find.text('System'), findsOneWidget);
-
-      await tester.tap(find.text('System'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Dark').last);
-      await tester.pumpAndSettle();
-
-      expect(container.read(themeModeProvider), ThemeMode.dark);
-    });
+      final context = tester.element(find.byType(SettingsScreen));
+      expect(Theme.of(context).brightness, Brightness.light);
+      expect(SvaramTheme.screenTopGlowDecoration(context).gradient, isNull);
+      expect(find.byType(DropdownButton<ThemeMode>), findsNothing);
+    }
+    expect(await storage.readValue('theme_mode_v1'), 'dark');
   });
 
   group('OnboardingScreen supported language pills', () {

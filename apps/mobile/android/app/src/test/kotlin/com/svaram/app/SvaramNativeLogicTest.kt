@@ -28,15 +28,16 @@ class SvaramNativeLogicTest {
             val prefs = SpeechConfigSnapshot(
                 recognitionMode = "auto", preferredLanguage = null, preferredLanguageHints = listOf(code),
             )
-            assertEquals(code, prefs.requestLanguage)
-            assertEquals(listOf(code, "en"), prefs.recognitionLanguages)
-            assertTrue(prefs.mixEnglish)
+            assertEquals(null, prefs.requestLanguage)
+            assertEquals(listOf(code), prefs.recognitionLanguages)
+            assertTrue(prefs.copy(preferredLanguageHints = listOf(code,"en")).mixEnglish)
             assertFalse(prefs.copy(codeSwitchEnglish = false).mixEnglish)
         }
         val ta = SpeechConfigSnapshot(
             preferredLanguage = "ta", writingStyle = "romanized",
             perLanguageWritingPreferences = mapOf("ta" to "romanized"),
         )
+        assertEquals("Naan tomorrow office poganum.", OutputScriptFormatter.format("நான் tomorrow office போகணும்.", ta))
         val result = MixedSpeech.prepare("நாளைக்கு morning 10 AM meeting இருக்கு.", ta, listOf("ta"))
         assertEquals("Naalaikku morning 10 AM meeting irukku.", result.first)
         assertEquals(listOf("ta", "en"), result.second)
@@ -46,7 +47,48 @@ class SvaramNativeLogicTest {
     }
 
     @Test
+    fun tamilEnglishSpellingsAreRestoredBeforeRomanization() {
+        val raw = "நாளைக்கு மார்னிங் மீட்டிங் இருக்கு."
+        val mixed = SpeechConfigSnapshot(recognitionMode = "auto", preferredLanguageHints = listOf("ta", "en"))
+        assertEquals("நாளைக்கு morning meeting இருக்கு.", MixedSpeech.prepare(raw, mixed, listOf("ta")).first)
+        val roman = mixed.copy(perLanguageWritingPreferences = mapOf("ta" to "romanized"))
+        assertEquals("Naalaikku morning meeting irukku.", MixedSpeech.prepare(raw, roman, listOf("ta")).first)
+        assertEquals(raw, MixedSpeech.prepare(raw, mixed.copy(preferredLanguageHints = listOf("ta")), listOf("ta")).first)
+        val unchanged = "கால் மீட்டிங்கில் மீட்டிங்2"
+        assertEquals(unchanged, MixedSpeech.prepare(unchanged, mixed, listOf("ta")).first)
+    }
+
+    @Test
+    fun publicCorpusMatchesFlutterOutput() {
+        val dirs = System.getenv("SWARAM_REPLAY_DIRS")
+        org.junit.Assume.assumeTrue(!dirs.isNullOrBlank())
+        for (dir in dirs!!.split(java.io.File.pathSeparator)) {
+            val lines = java.io.File(dir, "android.tsv").readLines()
+            assertTrue(lines.isNotEmpty())
+            for (line in lines) {
+                val (id, lang, raw, native, romanized) = line.split('\t')
+                fun decode(value: String) = String(java.util.Base64.getDecoder().decode(value), Charsets.UTF_8)
+                for ((style, expected) in mapOf("native" to native, "romanized" to romanized)) {
+                    val snapshot = SpeechConfigSnapshot(
+                        recognitionMode = if (lang == "ml") "fixed" else "auto",
+                        preferredLanguage = if (lang == "ml") lang else null,
+                        preferredLanguageHints = listOf(lang, "en"),
+                        perLanguageWritingPreferences = mapOf(lang to style),
+                    )
+                    val output = MixedSpeech.prepare(decode(raw), snapshot, emptyList()).first
+                    assertEquals("$id $style", decode(expected), output)
+                }
+            }
+        }
+    }
+
+    @Test
     fun uploadRequiresTheDeepgramListenEndpoint() {
+        val config = SpeechConfigSnapshot(recognitionMode = "auto", preferredLanguageHints = listOf("ta","en"))
+        val url = "https://api.deepgram.com/v1/listen?model=nova-3&language=multi"
+        assertTrue(NativeTranscriptionClient.matchesGrant("$url&language_hint=ta&language_hint=en",config))
+        assertFalse(NativeTranscriptionClient.matchesGrant("$url&language_hint=ta,en",config))
+        assertFalse(NativeTranscriptionClient.matchesGrant(url.replace("multi", "ta"),config))
         assertTrue(NativeTranscriptionClient.isDeepgramUploadUrl("https://api.deepgram.com/v1/listen?model=nova-3"))
         assertFalse(NativeTranscriptionClient.isDeepgramUploadUrl("https://example.invalid/v1/listen"))
         assertFalse(NativeTranscriptionClient.isDeepgramUploadUrl("http://api.deepgram.com/v1/listen"))
@@ -273,35 +315,15 @@ class SvaramNativeLogicTest {
     }
 
     @Test
-    fun flagsTeluguDriftWhenFixedModeIsTamilPlusEnglish() {
-        assertTrue(
-            OutputScriptFormatter.hasDisallowedLanguageOrScript(
-                transcript = "హలో మీటింగ్ ఉంది",
-                detectedLanguages = listOf("te"),
-                allowedLanguages = listOf("ta", "en"),
-            ),
-        )
-        assertTrue(
-            OutputScriptFormatter.hasDisallowedLanguageOrScript(
-                transcript = "మీటింగ్",
-                detectedLanguages = listOf("ta"),
-                allowedLanguages = listOf("ta", "en"),
-            ),
-        )
-        assertFalse(
-            OutputScriptFormatter.hasDisallowedLanguageOrScript(
-                transcript = "நாளைக்கு office meeting இருக்கு.",
-                detectedLanguages = listOf("ta", "en"),
-                allowedLanguages = listOf("ta", "en"),
-            ),
-        )
-        assertFalse(
-            OutputScriptFormatter.hasDisallowedLanguageOrScript(
-                transcript = "Tomorrow morning at 10 AM.",
-                detectedLanguages = listOf("en"),
-                allowedLanguages = listOf("ta", "en"),
-            ),
-        )
+    fun recordingHeaderRejectsTruncation() {
+        val file = java.io.File.createTempFile("swaram", ".wav")
+        try {
+            file.writeBytes(ByteArray(32044))
+            com.svaram.app.audio.WavAudioRecorder.finalizeWavHeader(file, 16000)
+            assertEquals(1.0, com.svaram.app.audio.RecordingHeader.read(file)?.seconds)
+            file.writeBytes(file.readBytes().copyOf(100))
+            assertEquals(null, com.svaram.app.audio.RecordingHeader.read(file))
+        } finally { file.delete() }
     }
 
     @Test

@@ -25,14 +25,16 @@ For routine rotation, create a replacement key in Deepgram, update the productio
 
 ## Language selection
 
-[Deepgram language hints](https://developers.deepgram.com/docs/nova-3-language-prompting) bias the multilingual decoder. Swaram checks the returned language tags and supported Unicode script ranges before formatting or inserting text. A language can be mislabeled, and scripts shared by several languages are ambiguous.
+The [speech audit and regression report](SPEECH_AUDIT.md) describes the 18 December 2026 implementation. Deploy the API and update both clients together. Previous releases may still use the older routing rules.
 
-- An empty selection explicitly requests unrestricted multilingual recognition.
-- With English mixing enabled, selecting one non-English language requests that language plus English where supported. Selecting multiple compatible languages adds English once. Turning off mixing removes English from mixed selections.
-- A standalone language keeps its dedicated model. It replaces other non-English selections. English words are preserved as returned by the model. There is no second English transcription or automatic translation.
-- With mixing disabled, a single selection normally requests a dedicated decoder. In multilingual mode Telugu and Kannada retain the multilingual decoder with a single hint for their short-utterance performance.
-- The app checks the response against the effective selection before formatting or insertion. If it detects an unselected language, it asks the speaker to try again. A fallback URL returned for compatibility with older clients is ignored.
-- Language labels use Deepgram's detected languages and word tags. The app also checks for Latin words embedded in non-Latin text before romanization. Names and acronyms can make that inference ambiguous. Short mixed results have an editable word preview. Copy, history and text insertion use plain text.
+- Fixed mode uses one monolingual decoder, without hints. English tuning selects en-IN only for fixed English.
+- Multilingual mode always uses hosted Nova-3 multi. A selection supplies soft hints, including English only when selected. Clear every selection for automatic detection.
+- Unsupported combinations return a configuration error before upload. Use fixed mode for Malayalam. The model may render English in local script. There is no fallback upload.
+- Writing style only changes the output. A nonempty transcript is never rejected for an unexpected language or script.
+
+### English spelling in mixed Tamil speech
+
+When both Tamil and English are selected, the app and bubble restore common English spellings such as morning and meeting before Romanization. This local vocabulary uses whole tokens and preserves the raw response and its language tags. A Tamil-only detection can therefore still yield mixed text. Unlisted phonetic spellings and Tamil suffixes remain untouched by this step. To extend the vocabulary, edit apps/mobile/tool/speech/english_spellings.py and run it from apps/mobile. Test both formatters with positive and negative examples before shipping.
 
 ## Synthetic speech check on 17 December 2026
 

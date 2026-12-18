@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/constants/languages.dart';
 import '../../core/theme/svaram_theme.dart';
+import '../../shared/widgets/menu_style.dart' show menuBackground;
 import '../languages/languages_controller.dart';
 import '../usage/usage_controller.dart';
 import 'dictation_controller.dart';
+import 'processing_overlay.dart';
 
 class RecordingScreen extends ConsumerWidget {
   const RecordingScreen({super.key});
@@ -22,9 +24,7 @@ class RecordingScreen extends ConsumerWidget {
 
     ref.listen<DictationState>(dictationControllerProvider, (previous, next) {
       if (previous?.phase == next.phase) return;
-      if (next.phase == DictationPhase.processing) {
-        context.go('/processing');
-      } else if (next.phase == DictationPhase.completed ||
+      if (next.phase == DictationPhase.completed ||
           next.phase == DictationPhase.error) {
         context.go('/result');
       } else if (next.phase == DictationPhase.idle) {
@@ -215,26 +215,29 @@ class RecordingScreen extends ConsumerWidget {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) close();
+        if (!didPop && phase != DictationPhase.processing) close();
       },
-      child: Scaffold(
-        backgroundColor: isDark ? Colors.black : Colors.white,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 410,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: SvaramTheme.screenTopGlowDecoration(context),
+      child: ProcessingOverlay(
+        active: phase == DictationPhase.processing,
+        child: Scaffold(
+          backgroundColor: menuBackground,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 410,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: SvaramTheme.screenTopGlowDecoration(context),
+                  ),
                 ),
               ),
-            ),
-            content,
-          ],
+              content,
+            ],
+          ),
         ),
       ),
     );

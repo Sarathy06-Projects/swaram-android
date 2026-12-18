@@ -261,10 +261,9 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> deleteAccount() async {
-    try {
-      await _apiClient.delete('/api/user');
-    } catch (_) {
-      // Clear local session regardless if offline in preview mode
+    final result = await _apiClient.delete('/api/user');
+    if (result['deleted'] != true) {
+      throw StateError('Account deletion was not confirmed.');
     }
     try {
       await _bridge.hideOverlayBubble();

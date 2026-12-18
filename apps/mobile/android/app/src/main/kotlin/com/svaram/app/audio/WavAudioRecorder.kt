@@ -83,6 +83,10 @@ class WavAudioRecorder(
         onAmplitude: (Double) -> Unit = {},
         onError: (String) -> Unit,
     ) {
+        if (workerThread?.isAlive == true && !isRecording.get()) {
+            onError("AUDIO_DEVICE_BUSY")
+            return
+        }
         if (!isRecording.compareAndSet(false, true)) {
             return
         }
@@ -188,7 +192,8 @@ class WavAudioRecorder(
                 } catch (_: Exception) {
                     null
                 }
-                if (recorder != null && recorder.state == AudioRecord.STATE_INITIALIZED) {
+                if (recorder != null && recorder.state == AudioRecord.STATE_INITIALIZED &&
+                    recorder.sampleRate == rateHz && recorder.channelCount == 1 && recorder.audioFormat == encoding) {
                     if (preferredDevice != null) {
                         try {
                             recorder.preferredDevice = preferredDevice
@@ -284,20 +289,25 @@ class WavAudioRecorder(
         isRecording.set(false)
 
         val file = outputFile
-        outputFile = null
         if (file == null || isCancelled.get()) {
             file?.delete()
             return null
         }
 
+        check(workerThread?.isAlive != true) { "PCM writer did not finish" }
         val dataBytes = (file.length() - 44L).coerceAtLeast(0L)
         // Ignore tail padding when deciding if at least 150 ms was captured.
         val minimumBytes = outputSampleRateHz * 2L * 150 / 1000
         if (dataBytes < minimumBytes) {
+            outputFile = null
             return RecordingResult(file.absolutePath, totalMs, file.length(), 0L, 0)
         }
         val enhancement = postProcessAndFinalizeWav(file, outputSampleRateHz)
+        if (context?.applicationInfo?.flags?.and(android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) {
+            android.util.Log.d("SwaramSpeech", "capture rate=$captureSampleRateHz out=$outputSampleRateHz pcmMs=${dataBytes*500/outputSampleRateHz} wallMs=$totalMs dsp=$enhancement")
+        }
         val byteSize = file.length()
+        outputFile = null
         return RecordingResult(
             filePath = file.absolutePath,
             durationMs = totalMs.coerceAtLeast(0L),
@@ -348,7 +358,7 @@ class WavAudioRecorder(
         releaseNoiseSuppressor()
         audioRecord?.release()
         audioRecord = null
-        workerThread = null
+        if (workerThread?.isAlive != true) workerThread = null
     }
 
     private fun writeWavStream(
@@ -370,6 +380,7 @@ class WavAudioRecorder(
         var hpPrevY = 0.0
         var lastAmpEmitMs = 0L
         var capturedSamples = 0L
+        var clippedSamples = 0L
 
         try {
             FileOutputStream(targetFile).use { fos ->
@@ -412,6 +423,9 @@ class WavAudioRecorder(
                     if (sampleReadCount > 0) {
                         if (!isPaused.get()) {
                             capturedSamples += sampleReadCount
+                            for (i in 0 until sampleReadCount) {
+                                if (kotlin.math.abs(workDoubles[i]) >= 32767) clippedSamples++
+                            }
                             val outShorts: ShortArray
                             val outLen: Int
                             if (decimator != null) {
@@ -471,6 +485,10 @@ class WavAudioRecorder(
         } catch (_: Exception) {
             if (isCapturing.get() && !isCancelled.get()) {
                 onError("AUDIO_WRITE_ERROR")
+            }
+        } finally {
+            if (context?.applicationInfo?.flags?.and(android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) {
+                android.util.Log.d("SwaramSpeech","inputFrames=$capturedSamples filteredPeaks=$clippedSamples")
             }
         }
     }

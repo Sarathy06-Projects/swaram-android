@@ -3,7 +3,7 @@ package com.svaram.app.network
 import android.content.Context
 import com.svaram.app.bridge.NativeSessionStore
 import com.svaram.app.language.MixedSpeech
-import com.svaram.app.language.OutputScriptFormatter
+import com.svaram.app.audio.RecordingHeader
 import com.svaram.app.language.SpeechConfigSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,7 +17,6 @@ private class NativeAuthGrant(
     val sessionToken: String = "",
     val jobId: String = "",
     val uploadUrl: String = "",
-    val allowedLanguages: List<String> = emptyList(),
     val accessToken: String = "",
     val errorCode: String? = null,
     val errorMessage: String? = null,
@@ -42,8 +41,27 @@ data class NativeTranscriptionOutcome(
  */
 object NativeTranscriptionClient {
 
+    // Inspect only with a debugger. No words, transcripts, keys or URLs in logcat.
+    @Volatile internal var latestDebugResult: Pair<JSONObject, String>? = null
+        private set
+    private fun trace(stage: String, detail: String) {
+        android.util.Log.d("SwaramSpeech", "$stage $detail")
+    }
+
     internal fun isDeepgramUploadUrl(url: String): Boolean =
         url.substringBefore('?') == "https://api.deepgram.com/v1/listen" && '#' !in url
+
+    internal fun matchesGrant(url: String, config: SpeechConfigSnapshot): Boolean {
+        if (!isDeepgramUploadUrl(url)) return false
+        val params = url.substringAfter('?', "").split('&').groupBy(
+            { it.substringBefore('=') }, { it.substringAfter('=', "") })
+        val fixed = config.requestLanguage
+        val language = if (fixed == "en" && config.indianEnglishAccent) "en-IN" else fixed ?: "multi"
+        val hints = if (fixed == null) config.recognitionLanguages else emptyList()
+        val sent = params["language_hint"].orEmpty()
+        return params["model"] == listOf("nova-3") && params["language"] == listOf(language) &&
+            sent.size == hints.size && sent.containsAll(hints) && "version" !in params
+    }
 
     private fun authorize(
         context: Context,
@@ -66,11 +84,10 @@ object NativeTranscriptionClient {
             put("recognitionMode", if (fixed == null) "auto" else "fixed")
             if (fixed != null) put("preferredLanguage", fixed)
             put("language", fixed ?: "multi")
-            put("preferredLanguageHints", JSONArray(selected))
-            put("writingStyle", sessionConfig.writingStyle)
+            if (fixed == null) put("preferredLanguageHints", JSONArray(selected))
             put("autoPunctuation", sessionConfig.autoPunctuation)
-            put("codeSwitchEnglish", sessionConfig.mixEnglish)
-            put("indianEnglishAccent", sessionConfig.indianEnglishAccent)
+            if (fixed != null) put("codeSwitchEnglish", false)
+            put("indianEnglishAccent", fixed == "en" && sessionConfig.indianEnglishAccent)
             if (sessionConfig.customKeyterms.isNotEmpty()) {
                 put("customKeyterms", JSONArray(sessionConfig.customKeyterms))
             }
@@ -112,7 +129,6 @@ object NativeTranscriptionClient {
             sessionToken = sessionToken,
             jobId = jobId,
             uploadUrl = uploadUrl,
-            allowedLanguages = selected,
             accessToken = dgAccessToken,
         )
     }
@@ -124,6 +140,8 @@ object NativeTranscriptionClient {
         sessionConfig: SpeechConfigSnapshot = NativeSessionStore.getSpeechPreferencesSnapshot(context),
         onTranscriptReady: ((transcriptText: String, detectedLanguage: String?, detectedLanguages: List<String>) -> Unit)? = null,
     ): NativeTranscriptionOutcome {
+        val debug = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (debug) latestDebugResult = null
         val file = File(filePath)
         try {
             if (!file.exists() || file.length() <= 44L) {
@@ -134,11 +152,15 @@ object NativeTranscriptionClient {
                 )
             }
 
+            val header = RecordingHeader.read(file) ?: return NativeTranscriptionOutcome(
+                ok = false, errorCode = "INVALID_WAV", errorMessage = "Incomplete or unsupported recording.")
+            if (debug) trace("audio", "format=wav/pcm16 rate=${header.rate} channels=1 seconds=${header.seconds} mode=${sessionConfig.recognitionMode} selected=${sessionConfig.recognitionLanguages} scripts=${sessionConfig.perLanguageWritingPreferences}")
             val estimatedSec = ((durationMs + 999L) / 1000L).toInt().coerceIn(1, 10_800)
 
             val grant = authorize(context, sessionConfig, estimatedSec)
 
             if (!grant.ok) {
+                if (debug) trace("authorization", grant.errorCode ?: "failed")
                 return NativeTranscriptionOutcome(
                     ok = false,
                     errorCode = grant.errorCode ?: "AUTHORIZE_FAILED",
@@ -146,8 +168,17 @@ object NativeTranscriptionClient {
                 )
             }
 
+            if (!matchesGrant(grant.uploadUrl, sessionConfig)) {
+                val code = "INVALID_RECOGNITION_CONFIG"
+                if (debug) trace("authorization", code)
+                reportFailure(grant.baseUrl, grant.sessionToken, grant.jobId, code)
+                return NativeTranscriptionOutcome(ok = false, errorCode = code,
+                    errorMessage = "The service returned different language settings. No audio was uploaded.")
+            }
+
             // 2. Read & upload WAV directly to Deepgram /v1/listen
 
+            val start = System.nanoTime()
             val dgRes = uploadWav(
                 url = grant.uploadUrl,
                 bearerToken = grant.accessToken,
@@ -156,6 +187,7 @@ object NativeTranscriptionClient {
                 timeoutMs = 120_000,
             )
 
+            if (debug) trace("recognition", "job=${grant.jobId} model=nova-3 hints=${if (sessionConfig.requestLanguage == null) sessionConfig.recognitionLanguages else emptyList()} status=${dgRes.status} error=${dgRes.errorCode} latencyMs=${(System.nanoTime()-start)/1000000}")
             if (!dgRes.ok || dgRes.json == null) {
                 reportFailure(
                     grant.baseUrl,
@@ -179,38 +211,27 @@ object NativeTranscriptionClient {
             val alternatives = firstChannel?.optJSONArray("alternatives")
             val firstAlt = if (alternatives != null && alternatives.length() > 0) alternatives.optJSONObject(0) else null
 
-            val rawTranscript = firstAlt?.optString("transcript").orEmpty().trim()
+            val rawTranscript = firstAlt?.opt("transcript") as? String
+            if (rawTranscript.isNullOrBlank() || channels?.length() != 1) {
+                val code = if (rawTranscript == null || channels?.length() != 1) "INVALID_DEEPGRAM_RESPONSE" else "NO_SPEECH"
+                if (debug) trace("parse", code)
+                reportFailure(grant.baseUrl, grant.sessionToken, grant.jobId, code)
+                return NativeTranscriptionOutcome(ok = false, errorCode = code,
+                    errorMessage = if (code == "NO_SPEECH") "No speech recognized. Please try again."
+                        else "Could not read the speech recognition response.")
+            }
             var detectedLanguages = extractLanguages(firstChannel, firstAlt)
             val detectedLang = detectedLanguages.firstOrNull()
-                ?: sessionConfig.requestLanguage ?: grant.allowedLanguages.singleOrNull()
-            val confidence = if (firstAlt != null && firstAlt.has("confidence")) {
-                firstAlt.optDouble("confidence")
-            } else {
-                null
-            }
-
-            if (detectedLanguages.isEmpty() && detectedLang != null) {
-                detectedLanguages = listOf(detectedLang)
-            }
-            val empty = rawTranscript.isBlank()
-            if (empty || OutputScriptFormatter.hasDisallowedLanguageOrScript(
-                    rawTranscript, detectedLanguages, grant.allowedLanguages,
-                )
-            ) {
-                val code = if (empty) "NO_SPEECH" else "LANGUAGE_MISMATCH"
-                reportFailure(grant.baseUrl, grant.sessionToken, grant.jobId, code)
-                return NativeTranscriptionOutcome(
-                    ok = false,
-                    errorCode = code,
-                    errorMessage = if (empty) "No speech recognized. Please try again."
-                        else "Speech did not match your selected languages. Try a single language.",
-                )
-            }
-
+            val confidence = firstAlt?.optDouble("confidence")?.takeIf { it.isFinite() }
+            val transformStart = System.nanoTime()
             // 3. Apply deterministic Output Script formatting (Native / Romanized)
             val (formattedTranscript, recognized) = MixedSpeech.prepare(
                 rawTranscript, sessionConfig, detectedLanguages,
             )
+            if (debug) {
+                latestDebugResult = dgRes.json to formattedTranscript
+                trace("transform", "id=$requestId detected=$detectedLanguages returnedHints=${firstAlt?.optJSONArray("languages_hinted")} transformUs=${(System.nanoTime()-transformStart)/1000}")
+            }
             detectedLanguages = recognized
 
             // Deliver text to UI/input field immediately before backend ledger round-trip
@@ -254,6 +275,7 @@ object NativeTranscriptionClient {
                 chargedSeconds = chargedSeconds,
             )
         } catch (e: Exception) {
+            if (debug) trace("failure", e.javaClass.simpleName)
             return NativeTranscriptionOutcome(
                 ok = false,
                 errorCode = "NATIVE_TRANSCRIBE_ERROR",
@@ -268,13 +290,13 @@ object NativeTranscriptionClient {
 
     private fun extractLanguages(channel: JSONObject?, alt: JSONObject?): List<String> {
         val list = mutableListOf<String>()
-        val channelLang = channel?.optString("detected_language").orEmpty().trim()
+        val channelLang = (channel?.opt("detected_language") as? String).orEmpty().trim()
         if (channelLang.isNotEmpty()) list.add(channelLang)
 
         val altLangs = alt?.optJSONArray("languages")
         if (altLangs != null) {
             for (i in 0 until altLangs.length()) {
-                val code = altLangs.optString(i).trim()
+                val code = (altLangs.opt(i) as? String).orEmpty().trim()
                 if (code.isNotEmpty() && code !in list) list.add(code)
             }
         }
@@ -282,7 +304,7 @@ object NativeTranscriptionClient {
         val words = alt?.optJSONArray("words")
         if (words != null) {
             for (i in 0 until words.length()) {
-                val wLang = words.optJSONObject(i)?.optString("language").orEmpty().trim()
+                val wLang = (words.optJSONObject(i)?.opt("language") as? String).orEmpty().trim()
                 if (wLang.isNotEmpty() && wLang !in list) list.add(wLang)
             }
         }
@@ -314,6 +336,7 @@ object NativeTranscriptionClient {
 
     private data class HttpJsonResult(
         val ok: Boolean,
+        val status: Int? = null,
         val json: JSONObject? = null,
         val errorCode: String? = null,
         val errorMessage: String? = null,
@@ -385,9 +408,9 @@ object NativeTranscriptionClient {
             }
 
             if (status in 200..299) {
-                HttpJsonResult(ok = true, json = parsed)
+                HttpJsonResult(ok = true, json = parsed, status = status)
             } else if (contentType == "audio/wav") {
-                HttpJsonResult(false, errorCode = "HTTP_$status",
+                HttpJsonResult(false, status = status, errorCode = "HTTP_$status",
                     errorMessage = "Transcription upload failed. Please try again.")
             } else {
                 val apiErr = parsed?.optJSONObject("error")

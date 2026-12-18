@@ -10,6 +10,7 @@ import '../../core/errors/app_exception.dart';
 import '../../core/network/api_client.dart';
 import '../../core/services/deepgram_upload_service.dart';
 import '../../core/services/native_bridge.dart';
+import '../../core/services/speech_diagnostics.dart';
 import '../../core/services/mixed_speech.dart';
 import '../../core/services/output_script_formatter.dart';
 import '../authentication/auth_controller.dart';
@@ -42,9 +43,30 @@ class DictationState {
     this.maxDurationSeconds = 120,
     this.amplitude = 0.0,
     this.waveform = const [
-      0.08, 0.10, 0.08, 0.12, 0.08, 0.10, 0.08, 0.12,
-      0.08, 0.10, 0.08, 0.12, 0.08, 0.10, 0.08, 0.12,
-      0.08, 0.10, 0.08, 0.12, 0.08, 0.10, 0.08, 0.12,
+      0.08,
+      0.10,
+      0.08,
+      0.12,
+      0.08,
+      0.10,
+      0.08,
+      0.12,
+      0.08,
+      0.10,
+      0.08,
+      0.12,
+      0.08,
+      0.10,
+      0.08,
+      0.12,
+      0.08,
+      0.10,
+      0.08,
+      0.12,
+      0.08,
+      0.10,
+      0.08,
+      0.12,
     ],
     this.transcriptId,
     this.transcriptText,
@@ -182,8 +204,8 @@ class DictationController extends StateNotifier<DictationState> {
         break;
       case 'amplitude':
         if (state.phase == DictationPhase.recording) {
-          final amp =
-              ((event['amplitude'] as num?)?.toDouble() ?? 0.0).clamp(0.05, 1.0);
+          final amp = ((event['amplitude'] as num?)?.toDouble() ?? 0.0)
+              .clamp(0.05, 1.0);
           final nextWave = [...state.waveform.skip(1), amp];
           state = state.copyWith(amplitude: amp, waveform: nextWave);
         }
@@ -259,6 +281,15 @@ class DictationController extends StateNotifier<DictationState> {
         state.phase == DictationPhase.processing) {
       return;
     }
+    final usage = _ref.read(usageSummaryProvider).valueOrNull;
+    if (usage != null && usage.remainingSeconds <= 0) {
+      state = const DictationState(
+        phase: DictationPhase.error,
+        errorMessage:
+            'No dictation time remains. Check Usage for your plan and allowance.',
+      );
+      return;
+    }
     if (state.phase == DictationPhase.completed ||
         state.phase == DictationPhase.error) {
       state = const DictationState.idle();
@@ -295,24 +326,20 @@ class DictationController extends StateNotifier<DictationState> {
   }) async {
     final selected = snapshot.recognitionLanguages;
     final fixed = snapshot.requestLanguage;
-    if (fixed == null && selected.isNotEmpty &&
-        sanitizeMultilingualHints(selected).acceptedHints.isEmpty) {
-      throw const AppException(
-        code: 'UNSUPPORTED_LANGUAGE',
-        message: 'Select one standalone language or supported multilingual languages.',
-      );
-    }
+    buildDeepgramQuerySpec(
+        recognitionMode: snapshot.recognitionMode,
+        preferredLanguage: fixed,
+        preferredLanguageHints: selected);
     return _api.post(
       '/api/transcription/authorize',
       data: {
         'recognitionMode': fixed == null ? 'auto' : 'fixed',
         'language': fixed ?? 'multi',
         if (fixed != null) 'preferredLanguage': fixed,
-        'writingStyle': snapshot.writingStyle,
-        'preferredLanguageHints': selected,
+        if (fixed == null) 'preferredLanguageHints': selected,
         'autoPunctuation': snapshot.autoPunctuation,
-        'codeSwitchEnglish': snapshot.mixEnglish,
-        'indianEnglishAccent': snapshot.indianEnglishAccent,
+        if (fixed != null) 'codeSwitchEnglish': false,
+        'indianEnglishAccent': fixed == 'en' && snapshot.indianEnglishAccent,
         if (snapshot.customKeyterms.isNotEmpty)
           'customKeyterms': snapshot.customKeyterms,
         'estimatedDurationSeconds': estimatedDurationSeconds.clamp(1, 10800),
@@ -382,8 +409,9 @@ class DictationController extends StateNotifier<DictationState> {
         AppConfig.apiBaseUrl.contains('localhost');
     if (auth.status != AuthStatus.authenticated) {
       if (kDebugMode && isLocalHost) {
-        final ok =
-            await _ref.read(authControllerProvider.notifier).enterTestingSession();
+        final ok = await _ref
+            .read(authControllerProvider.notifier)
+            .enterTestingSession();
         if (!ok) {
           state = const DictationState(
             phase: DictationPhase.error,
@@ -409,6 +437,12 @@ class DictationController extends StateNotifier<DictationState> {
         processingStep: DictationProcessingStep.authorizing,
       );
       final estimatedSec = ((durationMs + 999) ~/ 1000).clamp(1, 10800);
+      SpeechDiagnostics.record({
+        'stage': 'authorization',
+        'mode': sessionSnapshot.recognitionMode,
+        'selected': sessionSnapshot.recognitionLanguages,
+        'scripts': sessionSnapshot.perLanguageWritingPreferences
+      }, reset: true);
       // Request the short-lived grant only when the WAV file is ready.
       final authData = await _authorizeForSession(
         sessionSnapshot,
@@ -416,7 +450,13 @@ class DictationController extends StateNotifier<DictationState> {
       );
       jobId = authData['jobId'] as String;
       final uploadUrl = authData['uploadUrl'] as String;
-      final allowedLanguages = sessionSnapshot.recognitionLanguages;
+      if (!sessionSnapshot.matchesGrant(uploadUrl)) {
+        throw const AppException(
+            code: 'INVALID_RECOGNITION_CONFIG',
+            message:
+                'The transcription service returned different language settings. No audio was uploaded.');
+      }
+      SpeechDiagnostics.record({'stage': 'audio', 'job': jobId});
       final accessToken = authData['accessToken'] as String;
 
       if (mounted) {
@@ -430,7 +470,6 @@ class DictationController extends StateNotifier<DictationState> {
         uploadUrl: uploadUrl,
         accessToken: accessToken,
         filePath: filePath,
-        allowedLanguages: allowedLanguages,
       );
 
       if (mounted) {
@@ -440,13 +479,23 @@ class DictationController extends StateNotifier<DictationState> {
         );
       }
 
+      final transform = Stopwatch()..start();
+      SpeechDiagnostics.record({'stage': 'transform'});
       final mixed = MixedSpeech.prepare(
         dgResult.transcript,
         sessionSnapshot,
-        {...dgResult.detectedLanguages, if (dgResult.detectedLanguage != null) dgResult.detectedLanguage!},
+        {
+          ...dgResult.detectedLanguages,
+          if (dgResult.detectedLanguage != null) dgResult.detectedLanguage!
+        },
         dgResult.englishWords,
       );
       final formattedText = mixed.text;
+      SpeechDiagnostics.record({
+        'stage': 'result',
+        'final': formattedText,
+        'transformUs': transform.elapsedMicroseconds
+      });
 
       // In-app results are copied only when the user taps Copy.
       if (!mounted) return;
@@ -497,28 +546,29 @@ class DictationController extends StateNotifier<DictationState> {
         }).catchError((_) {}),
       );
     } on UnsupportedSpeechLanguageException catch (e) {
+      SpeechDiagnostics.record({'failure': 'UNSUPPORTED_LANGUAGE'});
       state = DictationState(
         phase: DictationPhase.error,
         errorMessage: e.message,
       );
     } on AppException catch (e) {
+      SpeechDiagnostics.record({'failure': e.code, 'status': e.statusCode});
       if (jobId != null) {
-        await _api
-            .post('/api/transcription/complete', data: {
-              'jobId': jobId,
-              'status': 'failed',
-              'errorCode': e.code,
-            })
-            .catchError((_) => <String, dynamic>{});
+        await _api.post('/api/transcription/complete', data: {
+          'jobId': jobId,
+          'status': 'failed',
+          'errorCode': e.code,
+        }).catchError((_) => <String, dynamic>{});
       }
       state = DictationState(
         phase: DictationPhase.error,
         errorMessage: e.message,
       );
     } catch (e) {
+      SpeechDiagnostics.record({'failure': e.runtimeType.toString()});
       state = DictationState(
         phase: DictationPhase.error,
-        errorMessage: 'Transcription failed: $e',
+        errorMessage: 'Transcription failed. Please try again.',
       );
     }
   }

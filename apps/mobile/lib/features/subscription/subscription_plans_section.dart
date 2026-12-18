@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/theme/svaram_theme.dart';
+import '../../app/providers.dart';
 import '../../shared/widgets/menu_style.dart';
 import '../usage/usage_controller.dart';
 import 'billing_controller.dart';
@@ -12,9 +13,66 @@ class SubscriptionPlansSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final billing = ref.watch(billingControllerProvider);
     final usage = ref.watch(usageSummaryProvider).valueOrNull;
-    final isPro = usage?.planName == 'Pro';
-    final priceAmount =
-        billing.products.isNotEmpty ? billing.products.first.price : r'$19.99';
+    Widget paidPlan(String name) {
+      final annual = name == 'Max';
+      final plan = usage?.plans[name];
+      final price = billing.productFor(plan)?.price;
+      final current = usage?.planName == name;
+      final minutes = plan?.minutes ?? (annual ? 200 : 180);
+      final purchasable = price != null &&
+          billing.isAvailable &&
+          usage != null &&
+          !usage.isPaid;
+      final period = annual ? 'year' : 'month';
+      return _Plan(
+        name: name,
+        tag: current
+            ? 'Current plan'
+            : annual
+                ? 'Annual'
+                : 'Monthly',
+        detail: annual ? 'Billed yearly' : 'Billed monthly',
+        price: price ?? '—',
+        icon: annual ? LucideIcons.sparkles : LucideIcons.crown,
+        features: [
+          '$minutes Minutes/month',
+          'Up to 3 hours per recording, within your balance',
+          'Full saved transcript history',
+          'Unused minutes reset monthly',
+        ],
+        action:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (purchasable)
+            Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'Automatically renews at $price per $period until canceled. Cancel in Google Play.',
+                  style: menuText(12, FontWeight.w500,
+                      color:
+                          annual ? MenuTone.purple.foreground : context.muted),
+                )),
+          FilledButton(
+            style: menuButton(context),
+            onPressed: !purchasable || billing.isLoading
+                ? null
+                : () =>
+                    ref.read(billingControllerProvider.notifier).purchase(name),
+            child: Text(
+                current
+                    ? 'Current plan'
+                    : billing.isLoading
+                        ? 'Checking Google Play…'
+                        : usage?.isPaid == true
+                            ? 'Manage in Google Play'
+                            : purchasable
+                                ? 'Upgrade to $name'
+                                : '$name unavailable',
+                textAlign: TextAlign.center),
+          ),
+        ]),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -28,62 +86,23 @@ class SubscriptionPlansSection extends ConsumerWidget {
                     family: 'DMSerifDisplay',
                     height: 1.25))),
         const SizedBox(height: 4),
-        Text('Unlock more voice typing with Swaram Pro.',
+        Text('Choose a plan for your voice typing.',
             textAlign: TextAlign.center,
             style: menuText(14, FontWeight.w500, color: context.muted)),
         const SizedBox(height: 16),
-        _Plan(
-            name: 'Pro',
-            tag: isPro ? 'Current plan' : 'Most popular',
-            detail: 'For daily voice productivity',
-            price: priceAmount,
-            icon: LucideIcons.crown,
-            features: const [
-              '180 Minutes/month',
-              '50+ language support & multilingual mode',
-              'Continuous recording & full history',
-              'Priority support & no ads'
-            ],
-            action: FilledButton(
-                style: menuButton(context),
-                onPressed: billing.isLoading || isPro
-                    ? null
-                    : () => ref
-                        .read(billingControllerProvider.notifier)
-                        .purchasePro(),
-                child: Text(
-                    isPro
-                        ? 'Current plan'
-                        : billing.isLoading
-                            ? 'Connecting to Play Store…'
-                            : 'Upgrade to Pro',
-                    textAlign: TextAlign.center))),
+        paidPlan('Pro'),
         const SizedBox(height: 12),
-        // The design includes Max. There is no matching Play product.
-        _Plan(
-            name: 'Max',
-            tag: 'Yearly Plan',
-            detail: 'For creators & power users',
-            price: r'$34.99',
-            icon: LucideIcons.sparkles,
-            features: const ['Everything from Pro', '2,500 Minutes/Year'],
-            action: FilledButton(
-                style: menuButton(context, white: true).copyWith(
-                    backgroundColor: const WidgetStatePropertyAll(Colors.white),
-                    foregroundColor:
-                        WidgetStatePropertyAll(MenuTone.purple.foreground)),
-                onPressed: null,
-                child: const Text('Max unavailable'))),
+        paidPlan('Max'),
         const SizedBox(height: 12),
         _Plan(
             name: 'Free',
             tag: usage?.planName == 'Free' ? 'Current plan' : null,
             detail: 'For casual daily notes',
-            price: r'$0',
+            price: 'Included',
             icon: LucideIcons.layers,
-            features: const [
-              '15 Minutes/month · 2-min recording limit',
-              'Tamil · Tanglish floating assistant'
+            features: [
+              '${usage?.plans['Free']?.minutes ?? 15} Minutes/month · 2-min recording limit',
+              '5 most recent saved transcripts',
             ]),
         if (billing.statusMessage != null) ...[
           const SizedBox(height: 12),
@@ -103,19 +122,29 @@ class SubscriptionPlansSection extends ConsumerWidget {
           ),
         ],
         const SizedBox(height: 18),
-        Text(
-          'Renews monthly at $priceAmount via Google Play. Cancel anytime in Play Store settings.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: context.muted,
-          ),
+        TextButton(
+          onPressed: () async {
+            try {
+              await ref.read(nativeBridgeProvider).manageSubscriptions();
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text(
+                      'Open Google Play → Payments & subscriptions → Subscriptions.'),
+                ));
+              }
+            }
+          },
+          child: const Text('Manage or cancel subscriptions'),
         ),
-        const SizedBox(height: 6),
+        if (!billing.isLoading &&
+            (billing.products.isEmpty || billing.errorMessage != null))
+          TextButton(
+              onPressed: () => ref.invalidate(billingControllerProvider),
+              child: const Text('Retry Google Play')),
         Center(
           child: TextButton(
-            onPressed: billing.isLoading
+            onPressed: billing.isLoading || !billing.isAvailable
                 ? null
                 : () => ref
                     .read(billingControllerProvider.notifier)
@@ -158,8 +187,9 @@ class _Plan extends StatelessWidget {
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
       Text(price,
           style: menuText(20, FontWeight.w600, family: 'Rubik', color: ink)),
-      Text(max ? '/Year' : '/month',
-          style: menuText(12, FontWeight.w600, color: muted)),
+      if (price != '—' && price != 'Included')
+        Text(max ? '/year' : '/month',
+            style: menuText(12, FontWeight.w600, color: muted)),
     ]);
     return MenuCard(
         radius: action == null ? 24 : 28,
@@ -216,7 +246,10 @@ class _Plan extends StatelessWidget {
                     if (compact)
                       Padding(
                           padding: const EdgeInsets.only(top: 6),
-                          child: Text('$price / ${max ? "year" : "month"}',
+                          child: Text(
+                              price == '—' || price == 'Included'
+                                  ? price
+                                  : '$price / ${max ? "year" : "month"}',
                               style: menuText(16, FontWeight.w600,
                                   color: ink, family: 'Rubik'))),
                   ])),

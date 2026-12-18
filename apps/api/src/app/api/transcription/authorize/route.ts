@@ -1,3 +1,4 @@
+import { refreshPlayEntitlements } from "@/lib/services/subscription.service";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth/session";
 import { getDb } from "@/lib/database/client";
@@ -17,6 +18,7 @@ export async function POST(request: Request) {
     });
     const input = authorizeTranscriptionSchema.parse(body);
 
+    await refreshPlayEntitlements(auth.userId);
     const db = getDb();
     const result = await authorizeTranscriptionJob(db, auth.userId, input);
 

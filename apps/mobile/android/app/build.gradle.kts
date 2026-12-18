@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Local Play upload key only. Without it Gradle produces an unsigned candidate.
+val signingFile = rootProject.file("key.properties").takeIf { it.isFile }
+    ?: file(System.getProperty("user.home") + "/.swaram-play/key.properties")
+val upload = Properties().apply {
+    if (signingFile.isFile) signingFile.inputStream().use { load(it) }
 }
 
 android {
@@ -17,19 +26,31 @@ android {
     defaultConfig {
         applicationId = "com.svaram.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 36
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    if (signingFile.isFile) {
+        signingConfigs.create("upload") {
+            fun required(name: String) = requireNotNull(upload.getProperty(name)?.takeIf { it.isNotBlank() }) {
+                "Missing $name in android/key.properties"
+            }
+            storeFile = rootProject.file(required("storeFile"))
+            storePassword = required("storePassword")
+            keyAlias = required("keyAlias")
+            keyPassword = required("keyPassword")
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("upload")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
             )
         }
     }

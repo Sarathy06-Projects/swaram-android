@@ -68,6 +68,34 @@ List<WeeklyActivityDay> parseWeeklyActivity(Object? raw) {
   return days;
 }
 
+class StorePlan {
+  const StorePlan(this.name, this.id, this.minutes, this.period);
+  final String name, id, period;
+  final int minutes;
+
+  static Map<String, StorePlan> parse(Object? raw) {
+    final plans = <String, StorePlan>{};
+    if (raw is List) {
+      for (final item in raw.whereType<Map>()) {
+        final id = item['productId'],
+            name = item['planName'],
+            minutes = item['monthlyMinutes'],
+            period = item['billingPeriod'];
+        if (id is! String || id.isEmpty || minutes is! int || minutes <= 0) {
+          continue;
+        }
+        if (name == 'Pro' && period == 'monthly' ||
+            name == 'Max' && period == 'yearly' ||
+            name == 'Free' && period == 'free') {
+          plans[name as String] =
+              StorePlan(name, id, minutes, period as String);
+        }
+      }
+    }
+    return plans;
+  }
+}
+
 class UsageSummaryModel {
   const UsageSummaryModel({
     required this.planName,
@@ -81,12 +109,14 @@ class UsageSummaryModel {
     required this.remainingMinutes,
     required this.periodStart,
     required this.periodEnd,
+    this.plans = const {},
     this.weeklyTotalMinutes = 0,
     this.weeklyActivity = const [],
   });
 
   const UsageSummaryModel.freeDefaults()
-      : planName = 'Free',
+      : plans = const {},
+        planName = 'Free',
         productId = 'svaram_free',
         subscriptionStatus = 'free',
         monthlyAllowanceMinutes = 15,
@@ -100,6 +130,8 @@ class UsageSummaryModel {
         weeklyTotalMinutes = 0,
         weeklyActivity = const [];
 
+  final Map<String, StorePlan> plans;
+  bool get isPaid => planName == 'Pro' || planName == 'Max';
   final String planName;
   final String productId;
   final String subscriptionStatus;
@@ -109,7 +141,7 @@ class UsageSummaryModel {
   final int remainingSeconds;
 
   int get recordingLimitSeconds =>
-      remainingSeconds.clamp(1, planName == 'Pro' ? 10800 : 120);
+      remainingSeconds.clamp(1, isPaid ? 10800 : 120);
   final int usedMinutes;
   final int remainingMinutes;
   final String periodStart;
@@ -134,6 +166,7 @@ class UsageSummaryModel {
     final days = parseWeeklyActivity(json['weeklyActivity']);
     final seconds = days.fold<int>(0, (sum, day) => sum + day.seconds);
     return UsageSummaryModel(
+      plans: StorePlan.parse(json['plans']),
       planName: (json['planName'] as String?) ?? 'Free',
       productId: (json['productId'] as String?) ?? 'svaram_free',
       subscriptionStatus: (json['subscriptionStatus'] as String?) ?? 'free',
@@ -215,9 +248,11 @@ class TranscriptItem {
   }
 }
 
-final localPreviewHistoryProvider = StateProvider<List<TranscriptItem>>((ref) => const []);
+final localPreviewHistoryProvider =
+    StateProvider<List<TranscriptItem>>((ref) => const []);
 
-final transcriptHistoryProvider = FutureProvider<List<TranscriptItem>>((ref) async {
+final transcriptHistoryProvider =
+    FutureProvider<List<TranscriptItem>>((ref) async {
   final auth = ref.watch(authControllerProvider);
   final localItems = ref.watch(localPreviewHistoryProvider);
   if (auth.status != AuthStatus.authenticated) {

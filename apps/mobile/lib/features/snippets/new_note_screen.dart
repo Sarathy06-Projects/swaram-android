@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/svaram_theme.dart';
+import '../../shared/widgets/menu_style.dart' show menuBackground;
 import 'snippets_controller.dart';
 
 class NewNoteScreen extends ConsumerStatefulWidget {
@@ -73,6 +74,7 @@ class _NewNoteScreenState extends ConsumerState<NewNoteScreen> {
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
     return SvaramAmbientScaffold(
+      backgroundColor: menuBackground,
       body: LayoutBuilder(
         builder: (context, viewport) => SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),

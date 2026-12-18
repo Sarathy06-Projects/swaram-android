@@ -11,6 +11,7 @@ import '../../shared/widgets/menu_style.dart';
 import '../authentication/auth_controller.dart';
 import '../languages/languages_controller.dart';
 import '../permissions/permission_controller.dart';
+import '../permissions/accessibility_consent.dart';
 import '../usage/usage_controller.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -74,6 +75,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     super.dispose();
   }
 
+  Future<void> _accessibilitySettings({bool enableBubble = false}) async {
+    final enabled = ref.read(permissionControllerProvider).snapshot.accessibility;
+    if (!enabled && !await confirmAccessibility(context)) return;
+    if (!mounted) return;
+    _pendingEnableBubbleAfterResume = enableBubble;
+    await ref.read(permissionControllerProvider.notifier).openAccessibilitySettings();
+  }
+
   Future<void> _loadBubbleState() async {
     try {
       final active = await ref.read(nativeBridgeProvider).isOverlayActive();
@@ -133,13 +142,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final perms = permState.snapshot;
     final usage = ref.watch(usageSummaryProvider).valueOrNull ??
         const UsageSummaryModel.freeDefaults();
-    final themeMode = ref.watch(themeModeProvider);
+    // final themeMode = ref.watch(themeModeProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? SvaramTheme.skyBorder : SvaramTheme.primaryBlueDark;
     final textSecondary = context.muted;
     final maxDurationText =
-        usage.planName == 'Pro' ? 'Unlimited (Pro)' : '2 min (Free)';
+        usage.isPaid ? 'Up to 3 hours' : '2 min (Free)';
 
     return MenuScaffold(
         tab: SvaramNavTab.settings,
@@ -232,10 +241,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         return;
                       }
                       if (value && !perms.accessibility) {
-                        _pendingEnableBubbleAfterResume = true;
-                        await ref
-                            .read(permissionControllerProvider.notifier)
-                            .openAccessibilitySettings();
+                        await _accessibilitySettings(enableBubble: true);
                         return;
                       }
                       if (!value) {
@@ -261,12 +267,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         : 'Optional. Some payment apps may block payments when this is enabled.'),
                     trailing: Switch(
                         value: perms.accessibility,
-                        onChanged: (_) => ref
-                            .read(permissionControllerProvider.notifier)
-                            .openAccessibilitySettings()),
-                    onTap: () => ref
-                        .read(permissionControllerProvider.notifier)
-                        .openAccessibilitySettings(),
+                        onChanged: (_) => _accessibilitySettings()),
+                    onTap: () => _accessibilitySettings(),
                   ),
                   SwitchListTile(
                     secondary: narrow
@@ -321,42 +323,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ),
                 ],
               ),
-              _SectionLabel('APPEARANCE', textSecondary),
-              _SettingsGroup(
-                narrow: narrow,
-                children: [
-                  ListTile(
-                    leading: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.contrast, MenuTone.blue),
-                    title: const Text('Theme'),
-                    trailing: DropdownButton<ThemeMode>(
-                      value: themeMode,
-                      borderRadius: BorderRadius.circular(16),
-                      style: Theme.of(context).textTheme.labelLarge!.copyWith(
-                          color: accent,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14),
-                      icon: Icon(LucideIcons.chevronDown,
-                          color: accent, size: 20),
-                      underline: const SizedBox.shrink(),
-                      items: const [
-                        DropdownMenuItem(
-                            value: ThemeMode.system, child: Text('System')),
-                        DropdownMenuItem(
-                            value: ThemeMode.light, child: Text('Light')),
-                        DropdownMenuItem(
-                            value: ThemeMode.dark, child: Text('Dark')),
-                      ],
-                      onChanged: (mode) {
-                        if (mode != null) {
-                          ref.read(themeModeProvider.notifier).state = mode;
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
+//               _SectionLabel('APPEARANCE', textSecondary),
+//               _SettingsGroup(
+//                 narrow: narrow,
+//                 children: [
+//                   ListTile(
+//                     leading: narrow
+//                         ? null
+//                         : const MenuIcon(LucideIcons.contrast, MenuTone.blue),
+//                     title: const Text('Theme'),
+//                     trailing: DropdownButton<ThemeMode>(
+//                       value: themeMode,
+//                       borderRadius: BorderRadius.circular(16),
+//                       style: Theme.of(context).textTheme.labelLarge!.copyWith(
+//                           color: accent,
+//                           fontWeight: FontWeight.w600,
+//                           fontSize: 14),
+//                       icon: Icon(LucideIcons.chevronDown,
+//                           color: accent, size: 20),
+//                       underline: const SizedBox.shrink(),
+//                       items: const [
+//                         DropdownMenuItem(
+//                             value: ThemeMode.system, child: Text('System')),
+//                         DropdownMenuItem(
+//                             value: ThemeMode.light, child: Text('Light')),
+//                         DropdownMenuItem(
+//                             value: ThemeMode.dark, child: Text('Dark')),
+//                       ],
+//                       onChanged: (mode) {
+//                         if (mode != null) {
+//                           ref.read(themeModeProvider.notifier).state = mode;
+//                         }
+//                       },
+//                     ),
+//                   ),
+//                 ],
+//               ),
               _SectionLabel('PRIVACY & ACCOUNT', textSecondary),
               _SettingsGroup(
                 narrow: narrow,
@@ -367,7 +369,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         : const MenuIcon(LucideIcons.history, MenuTone.blue),
                     title: const Text('Transcript history'),
                     subtitle: Text(
-                      usage.planName == 'Pro'
+                      usage.isPaid
                           ? 'View full transcript archive'
                           : 'Last 5 transcripts kept on Free plan',
                     ),
@@ -424,7 +426,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         builder: (ctx) => AlertDialog(
                           title: const Text('Delete account?'),
                           content: const Text(
-                            'This permanently deletes your Swaram profile, preferences, and transcript history.',
+                            'This permanently deletes your Swaram profile, preferences, and transcript history. Notes stored on this device remain. Deleting your account does not cancel Google Play billing. Cancel any subscription in Google Play first.',
                           ),
                           actions: [
                             TextButton(
@@ -439,10 +441,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         ),
                       );
                       if (confirmed == true) {
-                        await ref
-                            .read(authControllerProvider.notifier)
-                            .deleteAccount();
-                        if (context.mounted) context.go('/onboarding');
+                        try {
+                          await ref.read(authControllerProvider.notifier).deleteAccount();
+                          if (context.mounted) context.go('/onboarding');
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                              content: Text('Could not confirm account deletion. Check your connection and try again.'),
+                            ));
+                          }
+                        }
                       }
                     },
                   ),

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type {
   AnyDatabaseClient,
   DatabaseClient,
@@ -17,7 +17,6 @@ import {
   verifyDeepgramRequestDuration,
 } from "@/lib/deepgram/service";
 import {
-  DEFAULT_LANGUAGE_HINTS,
   type RecognitionMode,
   type WritingStyle,
 } from "@/lib/language/capabilities";
@@ -105,7 +104,7 @@ export async function authorizeTranscriptionJob(
 
   const planConfig = getPlanConfig();
   const planRecordingCap =
-    entitlement.productId === planConfig.proProductId
+    planConfig.paidProductIds.includes(entitlement.productId)
       ? PRO_MAX_RECORDING_SECONDS
       : FREE_MAX_RECORDING_SECONDS;
 
@@ -137,8 +136,8 @@ export async function authorizeTranscriptionJob(
 
   const preferredHints =
     input.preferredLanguageHints ??
-    prefs?.preferredLanguageHints ??
-    [...DEFAULT_LANGUAGE_HINTS];
+    (input.recognitionMode === "auto" || input.language === "multi" || input.preferredLanguage === "multi"
+      ? [] : prefs?.preferredLanguageHints ?? []);
   const autoPunctuation = input.autoPunctuation ?? prefs?.autoPunctuation ?? true;
 
   const uploadConfig = buildDeepgramUploadConfig({
@@ -170,8 +169,6 @@ export async function authorizeTranscriptionJob(
   return {
     jobId: job.id,
     uploadUrl: uploadConfig.uploadUrl,
-    fallbackUploadUrl: uploadConfig.fallbackUploadUrl ?? null,
-    allowedLanguages: uploadConfig.allowedLanguages,
     accessToken: grant.accessToken,
     expiresIn: grant.expiresIn,
     maxDurationSeconds: maxAuthorizedSeconds,
@@ -288,16 +285,18 @@ export async function completeTranscriptionJob(
     }
 
     if (chargedSeconds > 0) {
+      const { period } = await getOrCreateCurrentUsagePeriod(tx, userId);
       const updatedPeriods = await tx
         .update(usagePeriods)
         .set({
-          consumedSeconds: sql`LEAST(${usagePeriods.allocatedSeconds}, ${usagePeriods.consumedSeconds} + ${chargedSeconds})`,
+          consumedSeconds: sql`${usagePeriods.consumedSeconds} + ${chargedSeconds}`,
           updatedAt: now,
         })
         .where(
           and(
             eq(usagePeriods.userId, userId),
-            gt(usagePeriods.periodEnd, now),
+            eq(usagePeriods.id, period.id),
+            gte(usagePeriods.allocatedSeconds, sql`${usagePeriods.consumedSeconds} + ${chargedSeconds}`),
           ),
         )
         .returning();
@@ -347,7 +346,7 @@ export async function completeTranscriptionJob(
 
       const entitlement = await getActiveEntitlement(tx, userId);
       const planConfig = getPlanConfig();
-      if (entitlement.productId !== planConfig.proProductId) {
+      if (!planConfig.paidProductIds.includes(entitlement.productId)) {
         await pruneFreeTierTranscripts(tx, userId, FREE_TRANSCRIPT_HISTORY_LIMIT);
       }
     }

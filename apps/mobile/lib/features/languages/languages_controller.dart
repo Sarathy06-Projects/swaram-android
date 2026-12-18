@@ -45,7 +45,8 @@ class LanguagePreferencesState {
             defaultPerLanguageWritingPreferences();
 
   final String recognitionMode; // 'auto' | 'fixed'
-  final String? preferredLanguage; // 'en' | 'ta' | 'te' | 'kn' | 'ml' | 'hi' | null
+  final String?
+      preferredLanguage; // 'en' | 'ta' | 'te' | 'kn' | 'ml' | 'hi' | null
   final String lastFixedLanguage;
   final String writingStyle; // 'native' | 'romanized'
   final String autoWritingStyle; // remembered policy for Automatic detection
@@ -93,8 +94,7 @@ class LanguagePreferencesState {
 
   bool isLanguageSelected(String code) {
     if (isAutoMode) {
-      return preferredLanguageHints.contains(code) ||
-          (code == 'en' && codeSwitchEnglish && preferredLanguageHints.isNotEmpty);
+      return preferredLanguageHints.contains(code);
     }
     return preferredLanguage == code;
   }
@@ -121,7 +121,8 @@ class LanguagePreferencesState {
 
   Map<String, dynamic> toPayload({bool includeSettingsToggles = true}) => {
         'recognitionMode': recognitionMode,
-        'preferredLanguage': recognitionMode == 'fixed' ? preferredLanguage : null,
+        'preferredLanguage':
+            recognitionMode == 'fixed' ? preferredLanguage : null,
         'writingStyle': writingStyle,
         'perLanguageWritingPreferences': perLanguageWritingPreferences,
         'preferredLanguageHints': preferredLanguageHints,
@@ -170,8 +171,8 @@ class LanguagePreferencesState {
       lastFixedLanguage: lastFixedLanguage ?? this.lastFixedLanguage,
       writingStyle: writingStyle ?? this.writingStyle,
       autoWritingStyle: autoWritingStyle ?? this.autoWritingStyle,
-      perLanguageWritingPreferences: perLanguageWritingPreferences ??
-          this.perLanguageWritingPreferences,
+      perLanguageWritingPreferences:
+          perLanguageWritingPreferences ?? this.perLanguageWritingPreferences,
       preferredLanguageHints:
           preferredLanguageHints ?? this.preferredLanguageHints,
       autoPunctuation: autoPunctuation ?? this.autoPunctuation,
@@ -215,6 +216,7 @@ class LanguagePreferencesController
   final NativeBridge _bridge;
   StreamSubscription<Map<String, dynamic>>? _eventSub;
   bool _initialized = false;
+  bool _hasUsedMultilingual = false;
 
   Future<void> initialize() async {
     if (_initialized || !mounted) return;
@@ -297,11 +299,16 @@ class LanguagePreferencesController
 
   Future<void> selectAutoMode() async {
     final now = DateTime.now().toUtc();
+    final seedPrimary = !_hasUsedMultilingual &&
+        state.selectedCapability?.supportsNova3MultilingualHint == true;
+    _hasUsedMultilingual = true;
     state = state.copyWith(
       recognitionMode: 'auto',
-      preferredLanguageHints: state.preferredLanguageHints.length == 1 &&
+      preferredLanguageHints: seedPrimary &&
+              state.preferredLanguageHints.length == 1 &&
               state.preferredLanguageHints.first == 'en' &&
-              state.preferredLanguage != null && state.preferredLanguage != 'en'
+              state.preferredLanguage != null &&
+              state.preferredLanguage != 'en'
           ? [if (state.codeSwitchEnglish) 'en', state.preferredLanguage!]
           : state.preferredLanguageHints,
       clearPreferredLanguage: true,
@@ -357,11 +364,14 @@ class LanguagePreferencesController
     if (enabled) {
       await selectAutoMode();
     } else {
-      final fallback = state.preferredLanguageHints.contains(state.lastFixedLanguage)
+      final primary = state.preferredLanguageHints.where((c) =>
+          c != 'en' && findSpeechLanguage(c)?.supportsNova3Fixed == true);
+      final fallback = primary.contains(state.lastFixedLanguage)
           ? state.lastFixedLanguage
-          : (state.preferredLanguageHints.isNotEmpty
-              ? state.preferredLanguageHints.first
-              : state.lastFixedLanguage);
+          : primary.firstOrNull ??
+              (state.preferredLanguageHints.contains('en')
+                  ? 'en'
+                  : state.lastFixedLanguage);
       await selectFixedLanguage(fallback);
     }
   }
@@ -375,32 +385,7 @@ class LanguagePreferencesController
       return;
     }
 
-    final current = List<String>.from(state.preferredLanguageHints);
-    if (cap.code == 'en' && current.any((c) => c != 'en')) {
-      await setCodeSwitchEnglish(!state.isLanguageSelected('en'));
-      return;
-    }
-    if (!current.remove(cap.code)) {
-      // Standalone models can coexist with English, but cannot decode a
-      // second local language. Keep the most recent choice active.
-      if (cap.code != 'en') {
-        current.removeWhere((c) => c != 'en' &&
-            (!cap.supportsNova3MultilingualHint ||
-                findSpeechLanguage(c)?.supportsNova3MultilingualHint == false));
-      }
-      current.add(cap.code);
-    }
-
-    state = state.copyWith(
-      preferredLanguageHints: current,
-      lastFixedLanguage: cap.code,
-      settingsUpdatedAt: DateTime.now().toUtc(),
-      hasPendingCloudSync: true,
-      syncStatus: SpeechSyncStatus.saving,
-      clearSyncMessage: true,
-    );
-    await _persistLocally();
-    await _pushToServer(state.toPayload());
+    await toggleLanguageHint(cap.code);
   }
 
   Future<void> setLanguageWritingStyle(String code, String style) async {
@@ -474,7 +459,8 @@ class LanguagePreferencesController
       return;
     }
 
-    if (!cap.supportsNova3MultilingualHint) {
+    if (!cap.supportsNova3MultilingualHint &&
+        !state.preferredLanguageHints.contains(cap.code)) {
       state = state.copyWith(
         syncStatus: SpeechSyncStatus.unsupportedLanguage,
         syncMessage: cap.multilingualLimitationNote ??
@@ -492,6 +478,7 @@ class LanguagePreferencesController
 
     state = state.copyWith(
       preferredLanguageHints: current,
+      codeSwitchEnglish: current.contains('en'),
       settingsUpdatedAt: DateTime.now().toUtc(),
       hasPendingCloudSync: true,
       syncStatus: SpeechSyncStatus.saving,
@@ -574,17 +561,19 @@ class LanguagePreferencesController
 
   Future<void> setCodeSwitchEnglish(bool enabled) async {
     final hints = [...state.preferredLanguageHints];
-    final updateSelection = state.isAutoMode && hints.any((c) => c != 'en');
+    final updateSelection = state.isAutoMode;
     if (updateSelection) {
       hints.remove('en');
       if (enabled) hints.add('en');
     }
     state = state.copyWith(
       preferredLanguageHints: hints,
+      hasPendingCloudSync: updateSelection || state.hasPendingCloudSync,
       codeSwitchEnglish: enabled,
       settingsUpdatedAt: DateTime.now().toUtc(),
       syncStatus: SpeechSyncStatus.saved,
-      syncMessage: enabled ? 'English mixing enabled' : 'English mixing disabled',
+      syncMessage:
+          enabled ? 'English mixing enabled' : 'English mixing disabled',
     );
     await _persistLocally();
     if (updateSelection) await _pushToServer(state.toPayload());
@@ -637,7 +626,8 @@ class LanguagePreferencesController
 
   Map<String, dynamic> _timestampPatch() => {
         if (state.settingsUpdatedAt != null)
-          'settingsUpdatedAt': state.settingsUpdatedAt!.toUtc().toIso8601String(),
+          'settingsUpdatedAt':
+              state.settingsUpdatedAt!.toUtc().toIso8601String(),
       };
 
   void _applyRawPreferences(
@@ -645,10 +635,12 @@ class LanguagePreferencesController
     required bool fromCloud,
   }) {
     final rawMode = raw['recognitionMode'] as String?;
+    _hasUsedMultilingual = _hasUsedMultilingual ||
+        rawMode == 'auto' ||
+        raw['hasUsedMultilingual'] == true;
     final rawLang = raw['preferredLanguage'] as String?;
     final cap = findSpeechLanguage(rawLang);
-    final resolvedMode =
-        rawMode == 'auto' ? 'auto' : 'fixed';
+    final resolvedMode = rawMode == 'auto' ? 'auto' : 'fixed';
 
     final resolvedPreferred =
         resolvedMode == 'fixed' ? (cap?.code ?? state.lastFixedLanguage) : null;
@@ -674,7 +666,8 @@ class LanguagePreferencesController
         ? 'romanized'
         : 'native';
     final effectiveStyle = resolvedMode == 'fixed' && resolvedPreferred != null
-        ? (!(findSpeechLanguage(resolvedPreferred)?.supportsWritingStyle ?? false)
+        ? (!(findSpeechLanguage(resolvedPreferred)?.supportsWritingStyle ??
+                false)
             ? 'native'
             : (perLang[resolvedPreferred] ?? rawStyle))
         : rawStyle;
@@ -683,9 +676,12 @@ class LanguagePreferencesController
       recognitionMode: resolvedMode,
       preferredLanguage: resolvedPreferred,
       clearPreferredLanguage: resolvedPreferred == null,
-      lastFixedLanguage: resolvedPreferred ?? state.lastFixedLanguage,
+      lastFixedLanguage: resolvedPreferred ??
+          findSpeechLanguage(raw['lastFixedLanguage'] as String?)?.code ??
+          state.lastFixedLanguage,
       writingStyle: effectiveStyle,
-      autoWritingStyle: resolvedMode == 'auto' ? effectiveStyle : state.autoWritingStyle,
+      autoWritingStyle:
+          resolvedMode == 'auto' ? effectiveStyle : state.autoWritingStyle,
       perLanguageWritingPreferences: perLang,
       preferredLanguageHints: hints,
       autoPunctuation:
@@ -707,14 +703,19 @@ class LanguagePreferencesController
           (raw['floatingEnabled'] as bool?) ?? state.floatingEnabled,
       settingsUpdatedAt:
           _parseDateTime(raw['settingsUpdatedAt']) ?? state.settingsUpdatedAt,
-      hasPendingCloudSync: fromCloud ? false : state.hasPendingCloudSync,
+      hasPendingCloudSync: !fromCloud && raw['hasPendingCloudSync'] == true,
       syncStatus: SpeechSyncStatus.idle,
       clearSyncMessage: true,
     );
   }
 
   Future<void> _persistLocally() async {
-    await _bridge.saveSpeechPreferences(state.toPayload());
+    await _bridge.saveSpeechPreferences({
+      ...state.toPayload(),
+      'hasUsedMultilingual': _hasUsedMultilingual,
+      'lastFixedLanguage': state.lastFixedLanguage,
+      'hasPendingCloudSync': state.hasPendingCloudSync,
+    });
     await _bridge.syncNativeState(
       apiBaseUrl: AppConfig.apiBaseUrl,
       preferredLanguage: state.preferredLanguage ?? 'multi',
@@ -730,7 +731,8 @@ class LanguagePreferencesController
       state = state.copyWith(
         syncStatus: SpeechSyncStatus.saved,
         hasPendingCloudSync: true,
-        syncMessage: 'Saved on device. Sign in to sync across restarts & cloud.',
+        syncMessage:
+            'Saved on device. Sign in to sync across restarts & cloud.',
       );
       return;
     }
@@ -751,6 +753,7 @@ class LanguagePreferencesController
         syncStatus: SpeechSyncStatus.saved,
         syncMessage: 'Speech preferences saved',
       );
+      if (prefs == null) await _persistLocally();
     } on AppException catch (e) {
       if (stale()) return;
       state = state.copyWith(

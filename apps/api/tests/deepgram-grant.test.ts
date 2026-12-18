@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { grantDeepgramTemporaryToken, verifyDeepgramRequestDuration } from "@/lib/deepgram/service";
 import { POST } from "@/app/api/transcription/authorize/route";
 
+vi.mock("@/lib/services/subscription.service", () => ({ refreshPlayEntitlements: async () => {} }));
 const mockUsage = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/services/usage.service", () => ({ getOrCreateCurrentUsagePeriod: mockUsage }));
 vi.mock("@/lib/auth/session", () => ({ requireAuth: async () => ({ userId: "test" }) }));

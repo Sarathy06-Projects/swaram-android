@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/providers.dart';
 import '../../core/constants/languages.dart';
 import '../../core/theme/svaram_theme.dart';
+import '../../shared/widgets/menu_style.dart' show menuBackground;
 import '../recording/dictation_controller.dart';
 import '../usage/usage_controller.dart';
 import 'mixed_transcript_preview.dart';
@@ -109,6 +110,7 @@ class _TranscriptionResultScreenState
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
     return SvaramAmbientScaffold(
+      backgroundColor: menuBackground,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),

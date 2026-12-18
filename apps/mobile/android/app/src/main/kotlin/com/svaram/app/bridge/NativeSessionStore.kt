@@ -179,6 +179,9 @@ object NativeSessionStore {
         (payload["floatingEnabled"] as? Boolean)?.let {
             editor.putBoolean(KEY_FLOATING_ENABLED, it)
         }
+        (payload["hasUsedMultilingual"] as? Boolean)?.let { editor.putBoolean("hasUsedMultilingual", it) }
+        (payload["lastFixedLanguage"] as? String)?.let { editor.putString("lastFixedLanguage", it) }
+        (payload["hasPendingCloudSync"] as? Boolean)?.let { editor.putBoolean("hasPendingCloudSync", it) }
         (payload["codeSwitchEnglish"] as? Boolean)?.let {
             editor.putBoolean(KEY_CODE_SWITCH_ENGLISH, it)
         }
@@ -197,6 +200,9 @@ object NativeSessionStore {
         val snap = getSpeechPreferencesSnapshot(context)
         val p = prefs(context)
         return mapOf(
+            "hasUsedMultilingual" to p.getBoolean("hasUsedMultilingual", false),
+            "lastFixedLanguage" to p.getString("lastFixedLanguage", null),
+            "hasPendingCloudSync" to p.getBoolean("hasPendingCloudSync", false),
             "recognitionMode" to snap.recognitionMode,
             "preferredLanguage" to snap.preferredLanguage,
             "writingStyle" to snap.writingStyle,

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, gt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, gt, inArray, lt, lte, sql } from "drizzle-orm";
 import type {
   AnyDatabaseClient,
   DatabaseClient,
@@ -35,6 +35,7 @@ export interface UsageSummary {
   periodEnd: string;
   weeklyTotalMinutes: number;
   weeklyActivity: WeeklyActivityDay[];
+  subscriptionExpiresAt: string | null;
 }
 
 const WEEKDAY_LABELS = ["M", "T", "W", "T", "F", "S", "S"] as const;
@@ -132,9 +133,51 @@ export async function ensureDefaultProducts(db: AnyDb): Promise<void> {
         billingPeriod: "monthly",
         isActive: true,
       },
+      ...(config.maxProductId ? [{
+        productId: config.maxProductId,
+        planName: "Max",
+        monthlyMinutes: config.maxMonthlyMinutes,
+        billingPeriod: "yearly",
+        isActive: true,
+      }] : []),
     ])
     .onConflictDoNothing({ target: subscriptionProducts.productId });
   defaultProductsEnsured = true;
+}
+
+// Anchor each monthly allowance to the original purchase day in UTC.
+// Clamp short months independently so a January 31 purchase returns to March 31.
+export function allowanceWindow(start: Date, expiry: Date, now: Date) {
+  const anniversary = (offset: number) => {
+    const date = new Date(start);
+    date.setUTCDate(1);
+    date.setUTCFullYear(now.getUTCFullYear(), now.getUTCMonth() + offset, 1);
+    const last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
+    date.setUTCDate(Math.min(start.getUTCDate(), last.getUTCDate()));
+    return date;
+  };
+  const current = anniversary(0);
+  const periodStart = current > now ? anniversary(-1) : current;
+  const next = current > now ? current : anniversary(1);
+  return { periodStart, periodEnd: next < expiry ? next : expiry };
+}
+
+export async function getPlanCatalog(db: AnyDb) {
+  await ensureDefaultProducts(db);
+  const config = getPlanConfig();
+  const catalog = await db.select({
+    productId: subscriptionProducts.productId,
+    planName: subscriptionProducts.planName,
+    monthlyMinutes: subscriptionProducts.monthlyMinutes,
+    billingPeriod: subscriptionProducts.billingPeriod,
+  }).from(subscriptionProducts).where(and(
+    eq(subscriptionProducts.isActive, true),
+    inArray(subscriptionProducts.productId, [config.freeProductId, ...config.paidProductIds]),
+  ));
+  return catalog.filter((product) => product.billingPeriod === "free" ||
+    (process.env.GOOGLE_PLAY_PACKAGE_NAME === "com.svaram.app" &&
+     Boolean(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?.trim())));
+
 }
 
 export async function getActiveEntitlement(db: AnyDb, userId: string) {
@@ -154,23 +197,26 @@ export async function getActiveEntitlement(db: AnyDb, userId: string) {
     .where(
       and(
         eq(subscriptions.userId, userId),
+        eq(subscriptionProducts.isActive, true),
+        inArray(subscriptions.productId, config.paidProductIds),
+        inArray(subscriptions.status, ["active", "canceled", "in_grace_period"]),
+        lte(subscriptions.startedAt, now),
         gt(subscriptions.expiresAt, now),
       ),
     )
-    .orderBy(desc(subscriptions.expiresAt))
+    .orderBy(desc(sql`case when ${subscriptionProducts.planName} = 'Max' then 1 else 0 end`), desc(subscriptions.expiresAt))
     .limit(1);
 
-  if (
-    activeSub &&
-    ["active", "canceled", "in_grace_period"].includes(activeSub.subscription.status)
-  ) {
+  if (activeSub) {
+    const { startedAt, expiresAt } = activeSub.subscription;
+
     return {
       productId: activeSub.product.productId,
       planName: activeSub.product.planName,
       monthlyMinutes: activeSub.product.monthlyMinutes,
       subscriptionStatus: activeSub.subscription.status,
-      periodStart: activeSub.subscription.startedAt,
-      periodEnd: activeSub.subscription.expiresAt,
+      ...allowanceWindow(startedAt, expiresAt, now),
+      subscriptionExpiresAt: expiresAt.toISOString(),
     };
   }
 
@@ -180,50 +226,38 @@ export async function getActiveEntitlement(db: AnyDb, userId: string) {
     planName: config.freePlanName,
     monthlyMinutes: config.freeMonthlyMinutes,
     subscriptionStatus: "free",
+    subscriptionExpiresAt: null,
     periodStart,
     periodEnd,
   };
 }
 
 export async function getOrCreateCurrentUsagePeriod(
-  db: DatabaseClient,
+  db: AnyDb,
   userId: string,
 ) {
   await ensureDefaultProducts(db);
-  const now = new Date();
-  const [entitlement, existingRows] = await Promise.all([
-    getActiveEntitlement(db, userId),
-    db
-      .select()
-      .from(usagePeriods)
-      .where(
-        and(
-          eq(usagePeriods.userId, userId),
-          lte(usagePeriods.periodStart, now),
-          gt(usagePeriods.periodEnd, now),
-        ),
-      )
-      .orderBy(desc(usagePeriods.periodEnd))
-      .limit(1),
-  ]);
+  const entitlement = await getActiveEntitlement(db, userId);
+  const { periodStart, periodEnd } = entitlement;
   const allocatedSeconds = entitlement.monthlyMinutes * 60;
-  const existing = existingRows[0];
-
-  if (existing) {
-    if (existing.allocatedSeconds < allocatedSeconds) {
-      const [updated] = await db
-        .update(usagePeriods)
-        .set({
-          allocatedSeconds,
-          periodEnd: entitlement.periodEnd,
-          updatedAt: now,
-        })
-        .where(eq(usagePeriods.id, existing.id))
-        .returning();
-      return { period: updated ?? existing, entitlement };
-    }
+  const [existing] = await db.select().from(usagePeriods).where(and(
+    eq(usagePeriods.userId, userId),
+    eq(usagePeriods.periodStart, periodStart),
+    eq(usagePeriods.periodEnd, periodEnd),
+  )).limit(1);
+  if (existing && existing.allocatedSeconds === allocatedSeconds) {
     return { period: existing, entitlement };
   }
+
+  // New period boundaries can overlap legacy rows. Carry over only actual debits
+  // inside this billing window. Concurrent restores never reset consumed seconds.
+  const [ledger] = await db.select({
+    used: sql<number>`coalesce(sum(${usageLedger.secondsCharged}), 0)::int`,
+  }).from(usageLedger).where(and(
+    eq(usageLedger.userId, userId),
+    gte(usageLedger.createdAt, periodStart),
+    lt(usageLedger.createdAt, periodEnd),
+  ));
 
   const [created] = await db
     .insert(usagePeriods)
@@ -232,7 +266,7 @@ export async function getOrCreateCurrentUsagePeriod(
       periodStart: entitlement.periodStart,
       periodEnd: entitlement.periodEnd,
       allocatedSeconds,
-      consumedSeconds: 0,
+      consumedSeconds: ledger?.used ?? 0,
     })
     .onConflictDoUpdate({
       target: [
@@ -241,8 +275,8 @@ export async function getOrCreateCurrentUsagePeriod(
         usagePeriods.periodEnd,
       ],
       set: {
-        allocatedSeconds: sql`GREATEST(${usagePeriods.allocatedSeconds}, ${allocatedSeconds})`,
-        updatedAt: now,
+        allocatedSeconds,
+        updatedAt: new Date(),
       },
     })
     .returning();
@@ -299,6 +333,7 @@ export async function getUsageSummary(
     planName: entitlement.planName,
     productId: entitlement.productId,
     subscriptionStatus: entitlement.subscriptionStatus,
+    subscriptionExpiresAt: entitlement.subscriptionExpiresAt,
     monthlyAllowanceMinutes: entitlement.monthlyMinutes,
     allocatedSeconds: period.allocatedSeconds,
     consumedSeconds: period.consumedSeconds,

@@ -1,5 +1,4 @@
 import '../constants/languages.dart';
-import 'english_spellings.dart';
 
 /// Session-locked speech preference snapshot captured when recording begins
 /// so mid-session setting updates apply cleanly to subsequent recordings.
@@ -61,16 +60,6 @@ class SpeechLanguageSnapshot {
         matches('language_hint', primary == null ? recognitionLanguages : []) &&
         !query.containsKey('version');
   }
-
-  bool get isTamilEnglishPair =>
-      recognitionMode == 'auto' &&
-      recognitionLanguages.length == 2 &&
-      recognitionLanguages.contains('ta') &&
-      recognitionLanguages.contains('en');
-
-  List<String> get recognitionKeyterms => isTamilEnglishPair
-      ? sanitizeCustomKeyterms([...customKeyterms, ...tamilEnglishPrompts])
-      : customKeyterms;
 
   bool get mixEnglish =>
       recognitionLanguages.contains('en') &&

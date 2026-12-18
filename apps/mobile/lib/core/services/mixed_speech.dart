@@ -50,37 +50,12 @@ class MixedSpeech {
     if (codes.remove('en')) codes.add('en');
     var display = raw;
     if (config.mixEnglish && selected.contains('ta')) {
-      final pair = config.isTamilEnglishPair;
-      // A common mishearing of "meeting" is ambiguous outside this phrase.
-      if (pair) {
-        display = display.replaceAllMapped(
-          RegExp(
-              r'(^|[^\p{L}\p{M}\p{N}_])(மார்னிங்|மோர்னிங்|morning)([ \t]+)மீட்டின்(?=$|[^\p{L}\p{M}\p{N}_])',
-              unicode: true,
-              caseSensitive: false),
-          (m) => '${m[1]}${m[2]}${m[3]}மீட்டிங்',
-        );
-      }
-      display = display.replaceAllMapped(_token, (match) {
+      display = raw.replaceAllMapped(_token, (match) {
         final token = match[0]!;
-        final exact = tamilEnglishSpellings[token];
-        if (exact != null) {
-          words.add(exact.toLowerCase());
-          return exact;
-        }
-        if (!pair) return token;
-        // Split only known Tamil endings of a known loanword. A vowel
-        // sign may replace the stem's final pulli (e.g. ஆபீஸில்).
-        for (final ending in tamilEndings.entries) {
-          if (!token.endsWith(ending.key)) continue;
-          final stem = token.substring(0, token.length - ending.key.length);
-          final english =
-              tamilEnglishSpellings[stem] ?? tamilEnglishSpellings['${stem}்'];
-          if (english == null) continue;
-          words.add(english.toLowerCase());
-          return '$english-${ending.value}';
-        }
-        return token;
+        final english = tamilEnglishSpellings[token];
+        if (english == null) return token;
+        words.add(english.toLowerCase());
+        return english;
       });
     }
     return MixedSpeech(

@@ -55,16 +55,7 @@ class SvaramNativeLogicTest {
         assertEquals("Naalaikku morning meeting irukku.", MixedSpeech.prepare(raw, roman, listOf("ta")).first)
         assertEquals(raw, MixedSpeech.prepare(raw, mixed.copy(preferredLanguageHints = listOf("ta")), listOf("ta")).first)
         val unchanged = "கால் மீட்டிங்கில் மீட்டிங்2"
-        assertEquals("கால் meeting-இல் மீட்டிங்2", MixedSpeech.prepare(unchanged, mixed, listOf("ta")).first)
-        val repeated = "நாளைக்கு மார்னிங் ஆஃபீஸ் இருக்கு ஆஃபீஸ் போகணும்"
-        assertEquals("நாளைக்கு morning office இருக்கு office போகணும்", MixedSpeech.prepare(repeated, mixed, listOf("ta")).first)
-        assertEquals("Naalaikku morning office irukku office poganum", MixedSpeech.prepare(repeated, roman, listOf("ta")).first)
-        assertEquals("Team-kitta office-il English-la", MixedSpeech.prepare("டீம்கிட்ட ஆபீஸில் இங்கிலீஷ்ல", roman, listOf("ta")).first)
-        assertEquals("Morning meeting", MixedSpeech.prepare("மோர்னிங் மீட்டின்", mixed, listOf("ta")).first)
-        assertTrue("office" in mixed.recognitionKeyterms)
-        assertEquals(roman.recognitionKeyterms, mixed.recognitionKeyterms)
-        assertTrue(mixed.copy(preferredLanguageHints=listOf("hi", "en")).recognitionKeyterms.isEmpty())
-        assertEquals("Office", mixed.copy(customKeyterms=listOf("Office")).recognitionKeyterms.first())
+        assertEquals(unchanged, MixedSpeech.prepare(unchanged, mixed, listOf("ta")).first)
     }
 
     @Test

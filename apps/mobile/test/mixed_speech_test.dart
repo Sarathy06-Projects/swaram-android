@@ -39,18 +39,6 @@ void main() {
             ),
             ['ta'],
             {});
-    const repeated = 'நாளைக்கு மார்னிங் ஆஃபீஸ் இருக்கு ஆஃபீஸ் போகணும்';
-    expect(render(repeated, ['ta', 'en']).text,
-        'நாளைக்கு morning office இருக்கு office போகணும்');
-    expect(render(repeated, ['ta', 'en'], roman: true).text,
-        'Naalaikku morning office irukku office poganum');
-    expect(render('நாளைக்கு மோர்னிங் மீட்டின் இருக்கு.', ['ta', 'en']).text,
-        'நாளைக்கு morning meeting இருக்கு.');
-    expect(render('டீம்கிட்ட ஆபீஸில் இங்கிலீஷ்ல மீட்டின்', ['ta', 'en']).text,
-        'Team-கிட்ட office-இல் English-ல மீட்டின்');
-    expect(
-        render('டீம்கிட்ட ஆபீஸில் இங்கிலீஷ்ல', ['ta', 'en'], roman: true).text,
-        'Team-kitta office-il English-la');
     final mixed = render(raw, ['ta', 'en']);
     expect(mixed.text, 'நாளைக்கு morning meeting இருக்கு.');
     expect(mixed.languages, ['ta']);
@@ -67,40 +55,9 @@ void main() {
     expect(
         render('நான் office, 10 AM மீட்டிங்! கால் மீட்டிங்கில் மீட்டிங்2',
             ['ta', 'en']).text,
-        'நான் office, 10 AM meeting! கால் meeting-இல் மீட்டிங்2');
+        'நான் office, 10 AM meeting! கால் மீட்டிங்கில் மீட்டிங்2');
     expect(render('இந்த ப்ராஜெக்ட் அப்டேட் வேண்டும்.', ['ta', 'en']).text,
         'இந்த project update வேண்டும்.');
-  });
-
-  test(
-      'prompts are Tamil-English only, independent of script and respect user vocabulary',
-      () {
-    SpeechLanguageSnapshot config(List<String> hints,
-            {String style = 'native',
-            String mode = 'auto',
-            List<String> custom = const ['Office', 'Swaram']}) =>
-        SpeechLanguageSnapshot(
-            recognitionMode: mode,
-            preferredLanguageHints: hints,
-            customKeyterms: custom,
-            perLanguageWritingPreferences: {'ta': style});
-    final terms = config(['ta', 'en']).recognitionKeyterms;
-    expect(terms.take(2), ['Office', 'Swaram']);
-    expect(terms, contains('meeting'));
-    expect(terms, isNot(contains('office')));
-    expect(config(['en', 'ta'], style: 'romanized').recognitionKeyterms, terms);
-    for (final codes in <List<String>>[
-      [],
-      ['ta'],
-      ['hi', 'en'],
-      ['ta', 'en', 'hi']
-    ]) {
-      expect(config(codes).recognitionKeyterms, ['Office', 'Swaram']);
-    }
-    expect(config(['ta', 'en'], mode: 'fixed').recognitionKeyterms,
-        ['Office', 'Swaram']);
-    final full = List.generate(50, (i) => 'term$i');
-    expect(config(['ta', 'en'], custom: full).recognitionKeyterms, full);
   });
 
   test('English is an independent hint', () {

@@ -59,17 +59,11 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
     final textPrimary = context.ink;
     final textSecondary = context.muted;
 
-    final romanizedList = _filterLanguages(kRomanizedLanguages
-        .where((l) => l.supportsNova3MultilingualHint)
-        .toList());
-    final otherList = _filterLanguages(
-        kOtherLanguages.where((l) => l.supportsNova3MultilingualHint).toList());
-
-    final bool hasStandaloneMixed = prefs.isAutoMode &&
-        prefs.preferredLanguageHints.any(
-          (code) => !(findSpeechLanguage(code)?.supportsNova3MultilingualHint ??
-              true),
-        );
+    final languages = _filterLanguages([
+      findSpeechLanguage('en')!,
+      ...(kSpeechLanguages.where((language) => language.code != 'en').toList()
+        ..sort((a, b) => a.englishName.compareTo(b.englishName))),
+    ]);
 
     return SvaramAmbientScaffold(
       backgroundColor: menuBackground,
@@ -150,90 +144,38 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                     message:
                         'English is always included. Select the other languages you speak and switch naturally between them. Writing style only changes the output script.',
                   ),
-                  if (romanizedList.isNotEmpty) ...[
+                  if (languages.isNotEmpty) ...[
                     const SizedBox(height: 20),
-                    _SectionHeading(
-                      title: 'ROMANIZED SUPPORTED LANGUAGE',
-                      badge:
-                          const MenuBadge('Mixed script', tone: MenuTone.gold),
-                      color: textSecondary,
-                    ),
-                    const SizedBox(height: 8),
                     _GroupedCard(
                       cardColor: cardColor,
                       borderColor: borderColor,
                       isDark: isDark,
                       children: [
-                        for (int i = 0; i < romanizedList.length; i++) ...[
-                          if (i > 0)
+                        for (final language in languages) ...[
+                          if (language != languages.first)
                             Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: dividerColor,
-                            ),
+                                height: 1, thickness: 1, color: dividerColor),
                           _LanguageRow(
-                            language: romanizedList[i],
-                            selected:
-                                prefs.isLanguageSelected(romanizedList[i].code),
-                            style:
-                                prefs.styleForLanguage(romanizedList[i].code),
-                            standaloneNote: hasStandaloneMixed &&
-                                !romanizedList[i]
-                                    .supportsNova3MultilingualHint &&
-                                prefs.isLanguageSelected(romanizedList[i].code),
+                            language: language,
+                            selected: prefs.isLanguageSelected(language.code),
                             textPrimary: textPrimary,
                             textSecondary: textSecondary,
-                            onToggleLanguage: () => ctrl
-                                .toggleSelectedLanguage(romanizedList[i].code),
-                            onSelectStyle: (newStyle) =>
-                                ctrl.setLanguageWritingStyle(
-                                    romanizedList[i].code, newStyle),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                  if (otherList.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    _SectionHeading(
-                      title: 'ALL DEEPGRAM SUPPORTED LANGUAGES',
-                      color: textSecondary,
-                    ),
-                    const SizedBox(height: 8),
-                    _GroupedCard(
-                      cardColor: cardColor,
-                      borderColor: borderColor,
-                      isDark: isDark,
-                      children: [
-                        for (int i = 0; i < otherList.length; i++) ...[
-                          if (i > 0)
-                            Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: dividerColor,
-                            ),
-                          _LanguageRow(
-                            language: otherList[i],
-                            selected:
-                                prefs.isLanguageSelected(otherList[i].code),
-                            standaloneNote: hasStandaloneMixed &&
-                                !otherList[i].supportsNova3MultilingualHint &&
-                                prefs.isLanguageSelected(otherList[i].code),
-                            textPrimary: textPrimary,
-                            textSecondary: textSecondary,
-                            mixedEnglish: prefs.isAutoMode &&
-                                otherList[i].code == 'en' &&
-                                prefs.isLanguageSelected('en'),
-                            onToggleLanguage: otherList[i].code == 'en'
+                            style: language.supportsWritingStyle &&
+                                    language.supportsNova3MultilingualHint
+                                ? prefs.styleForLanguage(language.code)
+                                : null,
+                            onToggleLanguage: language.code == 'en' ||
+                                    !language.supportsNova3MultilingualHint
                                 ? null
-                                : () => ctrl
-                                    .toggleSelectedLanguage(otherList[i].code),
+                                : () =>
+                                    ctrl.toggleSelectedLanguage(language.code),
+                            onSelectStyle: (style) => ctrl
+                                .setLanguageWritingStyle(language.code, style),
                           ),
                         ],
                       ],
                     ),
-                  ],
-                  if (romanizedList.isEmpty && otherList.isEmpty) ...[
+                  ] else ...[
                     const SizedBox(height: 28),
                     Center(
                       child: Column(
@@ -444,28 +386,6 @@ class _SearchPill extends StatelessWidget {
   }
 }
 
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({required this.title, required this.color, this.badge});
-  final String title;
-  final Color color;
-  final Widget? badge;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 4,
-          runSpacing: 4,
-          children: [
-            Text(title, style: menuText(12, FontWeight.w600, color: color)),
-            if (badge != null) badge!,
-          ],
-        ),
-      );
-}
-
 class _GroupedCard extends StatelessWidget {
   const _GroupedCard({
     required this.cardColor,
@@ -515,16 +435,14 @@ class _LanguageRow extends StatelessWidget {
     required this.language,
     required this.selected,
     required this.onToggleLanguage,
-    required this.standaloneNote,
     required this.textPrimary,
     required this.textSecondary,
-    this.mixedEnglish = false,
     this.style,
     this.onSelectStyle,
   });
 
   final LanguageCapability language;
-  final bool selected, standaloneNote, mixedEnglish;
+  final bool selected;
   final Color textPrimary, textSecondary;
   final VoidCallback? onToggleLanguage;
   final String? style;
@@ -532,22 +450,24 @@ class _LanguageRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final subtitle = mixedEnglish
+    final english = language.code == 'en';
+    final beta = const {'ta', 'te', 'ml', 'kn'}.contains(language.code);
+    final subtitle = english
         ? 'Always included'
-        : style == 'romanized'
-            ? '${language.nativeName} · Romanized'
-            : language.nativeName.toLowerCase() !=
-                    language.englishName.toLowerCase()
-                ? language.nativeName
-                : null;
+        : !language.supportsNova3MultilingualHint
+            ? 'Unavailable for multilingual dictation'
+            : style == 'romanized'
+                ? '${language.nativeName} · Romanized'
+                : language.nativeName.toLowerCase() !=
+                        language.englishName.toLowerCase()
+                    ? language.nativeName
+                    : null;
     final trailing = style != null
         ? _WritingStyleMenu(
             language: language, style: style!, onSelected: onSelectStyle!)
-        : mixedEnglish
+        : english
             ? const MenuBadge('Default', tone: MenuTone.green)
-            : !language.supportsNova3MultilingualHint
-                ? const MenuBadge('Single-lang')
-                : null;
+            : null;
     return Semantics(
       selected: selected,
       child: InkWell(
@@ -580,16 +500,21 @@ class _LanguageRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(language.englishName,
-                      style: menuText(16, FontWeight.w600, color: textPrimary)),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 3,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(language.englishName,
+                          style: menuText(16, FontWeight.w600,
+                              color: textPrimary)),
+                      if (beta) const MenuBadge('Beta', tone: MenuTone.gold),
+                    ],
+                  ),
                   if (subtitle != null)
                     Text(subtitle,
                         style: menuText(12, FontWeight.w500,
                             color: textSecondary)),
-                  if (standaloneNote)
-                    Text('Remove this hint or turn off multilingual mode.',
-                        style: menuText(12, FontWeight.w500,
-                            color: MenuTone.gold.foreground)),
                   if (stack && trailing != null) ...[
                     const SizedBox(height: 4),
                     trailing,

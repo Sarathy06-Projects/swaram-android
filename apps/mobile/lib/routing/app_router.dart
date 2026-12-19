@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../app/providers.dart';
 import '../features/authentication/auth_controller.dart';
 import '../features/authentication/sign_in_screen.dart';
 import '../features/history/history_screen.dart';
@@ -80,10 +81,11 @@ CustomTransitionPage<void> _fluidPushPage(
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final auth = ref.watch(authControllerProvider);
+  final bridge = ref.watch(nativeBridgeProvider);
 
   return GoRouter(
     initialLocation: '/',
-    redirect: (BuildContext context, GoRouterState state) {
+    redirect: (BuildContext context, GoRouterState state) async {
       final path = state.uri.path;
       final publicPaths = {'/', '/onboarding', '/sign-in'};
 
@@ -95,6 +97,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return '/sign-in';
       }
 
+      if (auth.isAuthenticated && !publicPaths.contains(path)) {
+        final required = await bridge.requiresPermissionSetup();
+        if (required && path != '/setup-permissions')
+          return '/setup-permissions';
+        if (!required && path == '/setup-permissions') return '/home';
+      }
       return null;
     },
     routes: [
@@ -110,6 +118,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/sign-in',
         pageBuilder: (_, state) => _fluidTabPage(state, const SignInScreen()),
+      ),
+      GoRoute(
+        path: '/setup-permissions',
+        pageBuilder: (_, state) =>
+            _fluidPushPage(state, const PermissionsScreen(requiredSetup: true)),
       ),
       GoRoute(
         path: '/permissions',

@@ -83,6 +83,26 @@ class MainActivity : FlutterActivity() {
             NATIVE_METHOD_CHANNEL,
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "requiresPermissionSetup" -> {
+                    val setup = getSharedPreferences("swaram_install_setup", MODE_PRIVATE)
+                    if (!setup.contains("complete")) {
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        val upgraded = info.lastUpdateTime > info.firstInstallTime
+                        if (!setup.edit().putBoolean("complete", upgraded).commit()) {
+                            result.error("SETUP_STORAGE", "Unable to save setup state.", null)
+                            return@setMethodCallHandler
+                        }
+                    }
+                    result.success(!setup.getBoolean("complete", false))
+                }
+                "completePermissionSetup" -> {
+                    val permissions = PermissionManager.getPermissionSnapshot(this)
+                    val ready = listOf("microphone", "overlay", "accessibility").all {
+                        permissions[it] == true
+                    }
+                    result.success(ready && getSharedPreferences("swaram_install_setup", MODE_PRIVATE)
+                        .edit().putBoolean("complete", true).commit())
+                }
                 "getPermissions" -> {
                     result.success(PermissionManager.getPermissionSnapshot(this))
                 }
@@ -96,7 +116,7 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
 
-                    val launched = PermissionManager.requestMicrophoneAndNotificationPermissions(this)
+                    val launched = PermissionManager.requestMicrophoneAndNotificationPermissions(this, includeNotifications = false)
                     if (!launched) {
                         result.success(PermissionManager.getPermissionSnapshot(this))
                     } else {

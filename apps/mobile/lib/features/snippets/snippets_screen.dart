@@ -54,12 +54,25 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
                       size: 18, color: MenuTone.blue.foreground),
                   const SizedBox(width: 10),
                   Expanded(
-                      child: Text(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
                           pinnedCount == 1
                               ? '1 pinned snippet active in floating bubble'
                               : '$pinnedCount pinned snippets active in floating bubble',
                           style: menuText(12, FontWeight.w600,
-                              color: MenuTone.blue.foreground))),
+                              color: MenuTone.blue.foreground),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Pin a note, then long-press the floating bubble to access it from any app where the bubble appears.',
+                          style: menuText(12, FontWeight.w500,
+                              color: MenuTone.blue.foreground),
+                        ),
+                      ],
+                    ),
+                  ),
                 ])),
             const SizedBox(height: 12),
             Wrap(spacing: 8, children: [
@@ -104,7 +117,7 @@ class _SnippetsScreenState extends ConsumerState<SnippetsScreen> {
                             color: MenuTone.purple.foreground)),
                     const SizedBox(height: 4),
                     Text(
-                        'Create a note and pin it to access quick inserts from the floating bubble.',
+                        'Save text you want to reuse.',
                         textAlign: TextAlign.center,
                         style: menuText(14, FontWeight.w500,
                             color: MenuTone.purple.foreground)),

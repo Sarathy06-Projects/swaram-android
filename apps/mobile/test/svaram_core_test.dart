@@ -39,6 +39,20 @@ class _FakeNativeBridge extends NativeBridge {
   _FakeNativeBridge(this.snapshot);
 
   PermissionSnapshot snapshot;
+  bool setupRequired = false;
+
+  @override
+  Future<bool> requiresPermissionSetup() async => setupRequired;
+
+  @override
+  Future<bool> completePermissionSetup() async {
+    if (!snapshot.microphone || !snapshot.overlay || !snapshot.accessibility) {
+      return false;
+    }
+    setupRequired = false;
+    return true;
+  }
+
   final StreamController<Map<String, dynamic>> _eventsController =
       StreamController<Map<String, dynamic>>.broadcast();
   String? syncedSessionToken;
@@ -475,7 +489,59 @@ void main() {
       expect(fakeBridge.openAccessibilitySettingsCalls, 1);
     });
 
-    testWidgets('microphone alone completes setup and navigates home',
+    testWidgets('required setup waits for all three permissions without notifications',
+        (tester) async {
+      final bridge = _FakeNativeBridge(
+        const PermissionSnapshot(
+          microphoneStatus: MicrophonePermissionStatus.granted,
+          overlayStatus: OverlayPermissionStatus.granted,
+          notifications: false,
+        ),
+      )..setupRequired = true;
+      final router = GoRouter(
+        initialLocation: '/setup-permissions',
+        routes: [
+          GoRoute(
+            path: '/setup-permissions',
+            builder: (_, __) => const PermissionsScreen(requiredSetup: true),
+          ),
+          GoRoute(
+            path: '/home',
+            builder: (_, __) => const Scaffold(body: Text('Home reached')),
+          ),
+        ],
+      );
+      await tester.pumpWidget(ProviderScope(
+        overrides: [nativeBridgeProvider.overrideWithValue(bridge)],
+        child: MaterialApp.router(routerConfig: router),
+      ));
+      await tester.pumpAndSettle();
+
+      final continueButton = find.widgetWithText(FilledButton, 'Continue');
+      expect(tester.widget<FilledButton>(continueButton).onPressed, isNull);
+      expect(find.text('Accessibility assistant'), findsOneWidget);
+
+      bridge.snapshot = const PermissionSnapshot(
+        microphoneStatus: MicrophonePermissionStatus.granted,
+        overlayStatus: OverlayPermissionStatus.granted,
+        accessibilityStatus: AccessibilityServiceStatus.enabled,
+        notifications: false,
+      );
+      bridge.emitEvent({
+        'type': 'permissions_changed',
+        'microphone': true,
+        'overlay': true,
+        'accessibility': true,
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(continueButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Home reached'), findsOneWidget);
+      expect(bridge.setupRequired, isFalse);
+      expect(bridge.requestNotificationCalls, 0);
+    });
+
+    testWidgets('microphone alone completes optional permissions and navigates home',
         (tester) async {
       final fakeBridge = _FakeNativeBridge(
         const PermissionSnapshot(

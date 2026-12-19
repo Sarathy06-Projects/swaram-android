@@ -7,7 +7,8 @@ class NativeBridge {
     MethodChannel? methodChannel,
     EventChannel? eventChannel,
   })  : _method = methodChannel ?? const MethodChannel('com.svaram.app/native'),
-        _events = eventChannel ?? const EventChannel('com.svaram.app/recording_events');
+        _events = eventChannel ??
+            const EventChannel('com.svaram.app/recording_events');
 
   final MethodChannel _method;
   final EventChannel _events;
@@ -46,14 +47,28 @@ class NativeBridge {
     _sharedEventsController = null;
   }
 
+  Future<bool> requiresPermissionSetup() async {
+    try {
+      return await _method.invokeMethod<bool>('requiresPermissionSetup') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> completePermissionSetup() async =>
+      await _method.invokeMethod<bool>('completePermissionSetup') ?? false;
+
   Future<PermissionSnapshot> getPermissions() async {
-    final map = await _method.invokeMethod<Map<Object?, Object?>>('getPermissions');
+    final map =
+        await _method.invokeMethod<Map<Object?, Object?>>('getPermissions');
     if (map == null) return const PermissionSnapshot.empty();
     return PermissionSnapshot.fromMap(map);
   }
 
   Future<PermissionSnapshot> requestMicrophonePermission() async {
-    final result = await _method.invokeMethod<dynamic>('requestMicrophonePermission');
+    final result =
+        await _method.invokeMethod<dynamic>('requestMicrophonePermission');
     if (result is Map<Object?, Object?>) {
       return PermissionSnapshot.fromMap(result);
     }
@@ -62,7 +77,8 @@ class NativeBridge {
 
   Future<PermissionSnapshot> requestNotificationPermission() async {
     try {
-      final result = await _method.invokeMethod<dynamic>('requestNotificationPermission');
+      final result =
+          await _method.invokeMethod<dynamic>('requestNotificationPermission');
       if (result is Map<Object?, Object?>) {
         return PermissionSnapshot.fromMap(result);
       }
@@ -101,7 +117,8 @@ class NativeBridge {
     await _method.invokeMethod('openOverlaySettings');
   }
 
-  Future<void> manageSubscriptions() => _method.invokeMethod<void>('manageSubscriptions');
+  Future<void> manageSubscriptions() =>
+      _method.invokeMethod<void>('manageSubscriptions');
 
   Future<void> openAccessibilitySettings() async {
     await _method.invokeMethod('openAccessibilitySettings');
@@ -155,7 +172,8 @@ class NativeBridge {
         if (sessionToken != null) 'sessionToken': sessionToken,
         if (preferredLanguage != null) 'preferredLanguage': preferredLanguage,
         if (autoPunctuation != null) 'autoPunctuation': autoPunctuation,
-        if (maxRecordingSeconds != null) 'maxRecordingSeconds': maxRecordingSeconds,
+        if (maxRecordingSeconds != null)
+          'maxRecordingSeconds': maxRecordingSeconds,
         if (saveHistory != null) 'saveHistory': saveHistory,
         if (hapticFeedback != null) 'hapticFeedback': hapticFeedback,
       });

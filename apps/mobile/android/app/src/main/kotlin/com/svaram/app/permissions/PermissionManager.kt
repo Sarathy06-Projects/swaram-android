@@ -194,13 +194,16 @@ object PermissionManager {
             .apply()
     }
 
-    fun requestMicrophoneAndNotificationPermissions(activity: Activity): Boolean {
+    fun requestMicrophoneAndNotificationPermissions(
+        activity: Activity,
+        includeNotifications: Boolean = true,
+    ): Boolean {
         val missing = mutableListOf<String>()
         if (!hasMicrophonePermission(activity)) {
             missing.add(Manifest.permission.RECORD_AUDIO)
             markMicrophoneRequested(activity)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(activity)) {
+        if (includeNotifications && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(activity)) {
             missing.add(Manifest.permission.POST_NOTIFICATIONS)
             markNotificationRequested(activity)
         }

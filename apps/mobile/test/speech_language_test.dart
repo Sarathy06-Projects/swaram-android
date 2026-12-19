@@ -738,7 +738,9 @@ void main() {
       final telugu = find.byKey(const Key('lang_row_te'));
       final dropdown = find.byKey(const Key('style_dropdown_ta'));
       expect(tester.getTopLeft(tamil).dx, 20);
-      expect(tester.getSize(tamil).height, tester.getSize(telugu).height);
+      expect(tester.getTopLeft(telugu).dx, 20);
+      expect(tester.getSize(tamil).height, greaterThanOrEqualTo(70));
+      expect(tester.getSize(telugu).height, greaterThanOrEqualTo(70));
       expect(tester.getSize(dropdown).height, greaterThanOrEqualTo(48));
       expect(tester.getTopRight(dropdown).dx, 354);
       tester.view.physicalSize = const Size(320, 900);
@@ -753,7 +755,7 @@ void main() {
     });
 
     testWidgets(
-        'renders Languages sections, keeps English locked, multi-selects, filters search, switches per-language styles & warns during active recording',
+        'renders a single language list, keeps English locked, multi-selects, filters search, switches per-language styles & warns during active recording',
         (tester) async {
       final bridge = _MemoryNativeBridge();
       final storage = _MemorySessionStorage();
@@ -763,37 +765,41 @@ void main() {
 
       expect(find.text('Languages'), findsOneWidget);
       expect(find.byKey(const Key('switch_multilingual_mode')), findsNothing);
-      expect(find.text('ROMANIZED SUPPORTED LANGUAGE'), findsOneWidget);
+      expect(find.text('ROMANIZED SUPPORTED LANGUAGE'), findsNothing);
+      expect(find.text('ALL DEEPGRAM SUPPORTED LANGUAGES'), findsNothing);
+      for (final code in ['ta', 'te', 'ml', 'kn']) {
+        expect(
+            find.descendant(
+                of: find.byKey(Key('lang_row_$code')),
+                matching: find.text('Beta')),
+            findsOneWidget);
+      }
+      expect(find.text('Beta'), findsNWidgets(4));
       expect(find.text('Tamil'), findsOneWidget);
       expect(find.text('Telugu'), findsOneWidget);
       expect(find.text('Kannada'), findsOneWidget);
-      expect(find.text('Malayalam'), findsNothing);
+      expect(find.text('Malayalam'), findsOneWidget);
+      expect(tester.widget<InkWell>(find.byKey(const Key('lang_row_ml'))).onTap,
+          isNull);
       expect(find.text('Hindi'), findsOneWidget);
       expect(find.text('Native'), findsNWidgets(4));
 
       final outerScroll = find.byType(Scrollable).first;
 
-      // Multi-select Tamil alongside default English in Multilingual mode
+      final search = find.byKey(const Key('languages_search_field'));
+      await tester.enterText(search, 'Tamil');
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('lang_row_ta')));
       await tester.pumpAndSettle();
 
-      // Switch Tamil dropdown from Native -> Tanglish
       await tester.tap(find.byKey(const Key('style_dropdown_ta')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Tanglish').last);
       await tester.pumpAndSettle();
       expect(find.text('Tanglish'), findsOneWidget);
-      expect(find.text('Native'), findsNWidgets(3));
+      await tester.enterText(search, '');
+      await tester.pumpAndSettle();
 
-      // Scroll down to All Deepgram Supported Languages (including English default, Chinese, Japanese, Spanish, German)
-      await tester.scrollUntilVisible(
-        find.text('ALL DEEPGRAM SUPPORTED LANGUAGES'),
-        250,
-        scrollable: outerScroll,
-      );
-      expect(find.text('ALL DEEPGRAM SUPPORTED LANGUAGES'), findsOneWidget);
-      await tester.scrollUntilVisible(find.byKey(const Key('lang_row_en')), 100,
-          scrollable: outerScroll);
       expect(find.text('English'), findsAtLeastNWidgets(1));
       final patchCount = api.patchBodies.length;
       await tester.tap(find.byKey(const Key('lang_row_en')));
@@ -816,27 +822,16 @@ void main() {
       expect(
           api.patchBodies.last['preferredLanguageHints'], ['en', 'ta', 'es']);
 
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('lang_row_de')),
-        200,
-        scrollable: outerScroll,
-      );
+      await tester.ensureVisible(find.byKey(const Key('lang_row_de')));
       expect(find.text('German'), findsOneWidget);
 
       // Test live search filtering
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('languages_search_field')),
-        -350,
-        scrollable: outerScroll,
-      );
+      await tester.scrollUntilVisible(search, -700, scrollable: outerScroll);
       await tester.enterText(
           find.byKey(const Key('languages_search_field')), 'Japanese');
       await tester.pumpAndSettle();
       expect(find.text('Japanese'), findsAtLeastNWidgets(1));
       expect(find.text('Tamil'), findsNothing);
-      await tester.enterText(
-          find.byKey(const Key('languages_search_field')), '');
-      await tester.pumpAndSettle();
 
       // Active recording banner appears
       bridge.emit({'type': 'started', 'maxDurationSeconds': 120});

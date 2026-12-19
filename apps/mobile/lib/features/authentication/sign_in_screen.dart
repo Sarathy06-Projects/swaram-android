@@ -1,7 +1,6 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -117,82 +116,80 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final isLoading =
         auth.status == AuthStatus.authenticating || _preparingWorkspace;
 
-    final content = SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(15, 17, 20, 32),
-      child: Center(
+    final content = Align(
+      alignment: Alignment.bottomCenter,
+      child: SingleChildScrollView(
+        reverse: true,
+        padding: const EdgeInsets.fromLTRB(17, 16, 17, 0),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 358),
           child: _card(auth, isLoading),
         ),
       ),
     );
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: LayoutBuilder(builder: (context, box) {
-        if (box.maxWidth >= 640 && box.maxWidth > box.maxHeight) {
-          return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Expanded(
-                child: Image.asset('assets/images/sign_in.png',
-                    fit: BoxFit.cover, excludeFromSemantics: true)),
-            Expanded(
-                child: SafeArea(
-                    bottom: false,
-                    child: Center(
-                      child: SingleChildScrollView(child: content),
-                    ))),
-          ]);
-        }
-        return Stack(fit: StackFit.expand, children: [
-          const _SignInArtwork(),
-          SafeArea(
-            bottom: false,
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: SingleChildScrollView(
-                reverse: true,
-                child: ClipRRect(
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(34)),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 41.85, sigmaY: 41.85),
-                    child: ColoredBox(
-                        color: const Color(0xebffffff), child: content),
-                  ),
-                ),
-              ),
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.black,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: LayoutBuilder(builder: (context, box) {
+          final landscape = box.maxWidth >= 640 && box.maxWidth > box.maxHeight;
+          final safeContent = SafeArea(
+            minimum: EdgeInsets.only(top: landscape ? 0 : 54, bottom: 34),
+            child: content,
+          );
+          if (landscape) {
+            return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Expanded(child: _SignInArtwork()),
+                  Expanded(child: safeContent),
+                ]);
+          }
+          return Stack(fit: StackFit.expand, children: [
+            const _SignInArtwork(),
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 54,
+              child: ColoredBox(color: Colors.black),
             ),
-          ),
-        ]);
-      }),
+            safeContent,
+          ]);
+        }),
+      ),
     );
   }
 
   Widget _card(AuthState auth, bool isLoading) {
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      Padding(
-        padding: const EdgeInsets.only(right: 14),
-        child: CircleAvatar(
-          radius: 33,
-          backgroundColor: Colors.black,
-          child: Image.asset('assets/images/swaram_logo_nobg.png',
-              width: 48, height: 48, semanticLabel: 'Swaram'),
-        ),
+      CircleAvatar(
+        radius: 37.5,
+        backgroundColor: Colors.black,
+        child: Image.asset('assets/images/swaram_logo_nobg.png',
+            width: 51, height: 51, semanticLabel: 'Swaram'),
       ),
-      const SizedBox(height: 19),
+      const SizedBox(height: 8),
       Padding(
-        padding: const EdgeInsets.only(right: 22),
+        padding: const EdgeInsets.only(right: 16),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 282),
+          constraints: const BoxConstraints(maxWidth: 323),
           child: const Text(
             'Studies show speaking saves more time and effort\nthan typing...',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 20.2,
-              height: 23 / 20.2,
-              fontWeight: FontWeight.w500,
-              color: Color(0xff252525),
+              fontFamily: 'AncizarSerif',
+              fontSize: 24,
+              height: 24.2778 / 24,
+              fontWeight: FontWeight.w400,
+              color: Colors.white,
             ),
           ),
         ),
@@ -232,28 +229,28 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 20),
+          const SizedBox(height: 25),
           DecoratedBox(
             decoration: const ShapeDecoration(
               shape: StadiumBorder(),
               shadows: [
                 BoxShadow(
-                    color: Color(0x1f000000),
+                    color: Color(0x1f18181b),
                     blurRadius: 20,
                     offset: Offset(0, 6))
               ],
             ),
             child: FilledButton(
               style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xff18181b),
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: const Color(0xff18181b),
-                  disabledForegroundColor: Colors.white,
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black,
+                  disabledBackgroundColor: Colors.white,
+                  disabledForegroundColor: Colors.black,
                   textStyle: const TextStyle(
                       fontFamily: 'Inter',
                       fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      height: 20 / 14),
+                      fontSize: 16,
+                      height: 20 / 16),
                   minimumSize: const Size.fromHeight(48),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -277,7 +274,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.2,
-                            color: Colors.white,
+                            color: Colors.black,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -314,7 +311,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     },
               child: Text(
                 'Use local dev test session',
-                style: TextStyle(fontSize: 13, color: const Color(0xff575551)),
+                style: TextStyle(fontSize: 13, color: Colors.white),
               ),
             ),
           ],
@@ -328,13 +325,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         height: 16 / 12,
         fontWeight: FontWeight.w500,
         letterSpacing: 0.1,
-        color: Color(0xff575551));
+        color: Colors.white);
     const link = TextStyle(decoration: TextDecoration.underline);
     return const Padding(
         padding: EdgeInsets.symmetric(horizontal: 10),
         child: Column(children: [
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(LucideIcons.lockKeyhole, size: 13, color: Color(0xff575551)),
+            Icon(LucideIcons.lockKeyhole, size: 13, color: Colors.white),
             SizedBox(width: 6),
             Flexible(
                 child: Text('Audio is sent to Deepgram for transcription.',
@@ -359,26 +356,31 @@ class _SignInArtwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, box) {
-      // The 393 x 865 frame shows the phone at the panel edge, 540 px down.
-      // Keep that focal point above the panel on shorter screens.
-      final panelTop = (box.maxHeight - 325).clamp(0.0, box.maxHeight);
-      final height = (panelTop * 777 / 540).clamp(
-        box.maxWidth.clamp(0.0, 440.0) * 16 / 9,
-        box.maxWidth * 2.25,
-      );
-      final top = (panelTop - height * 0.787).clamp(-height * 0.39, 0.0);
-      return Stack(children: [
-        Positioned(
-          top: top,
-          left: (box.maxWidth - height * 9 / 16) / 2,
-          height: height,
-          width: height * 9 / 16,
-          child: Image.asset('assets/images/sign_in.png',
-              excludeFromSemantics: true),
+    return Stack(fit: StackFit.expand, children: [
+      Image.asset(
+        'assets/images/sign_in.png',
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        excludeFromSemantics: true,
+      ),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: [0.50, 0.575, 0.6125, 0.6625, 0.7125, 0.81],
+            colors: [
+              Color(0x00020202),
+              Color(0x33020202),
+              Color(0x57020202),
+              Color(0xa8020202),
+              Color(0xd9020202),
+              Color(0xff020202),
+            ],
+          ),
         ),
-      ]);
-    });
+      ),
+    ]);
   }
 }
 

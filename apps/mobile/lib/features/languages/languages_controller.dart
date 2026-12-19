@@ -22,16 +22,16 @@ enum SpeechSyncStatus {
 
 class LanguagePreferencesState {
   LanguagePreferencesState({
-    this.recognitionMode = 'fixed',
-    this.preferredLanguage = kDefaultFixedLanguage,
+    String recognitionMode = 'auto',
+    String? preferredLanguage,
     this.lastFixedLanguage = kDefaultFixedLanguage,
     this.writingStyle = 'native',
     this.autoWritingStyle = 'native',
     Map<String, String>? perLanguageWritingPreferences,
-    this.preferredLanguageHints = kDefaultLanguageHints,
+    List<String> preferredLanguageHints = kDefaultLanguageHints,
     this.autoPunctuation = true,
     this.autoCapitalization = true,
-    this.codeSwitchEnglish = true,
+    bool codeSwitchEnglish = true,
     this.indianEnglishAccent = false,
     this.customKeyterms = const [],
     this.historyEnabled = true,
@@ -41,7 +41,21 @@ class LanguagePreferencesState {
     this.hasPendingCloudSync = false,
     this.syncStatus = SpeechSyncStatus.idle,
     this.syncMessage,
-  }) : perLanguageWritingPreferences = perLanguageWritingPreferences ??
+  })  : recognitionMode = 'auto',
+        preferredLanguage = null,
+        codeSwitchEnglish = true,
+        preferredLanguageHints = {
+          'en',
+          if (recognitionMode == 'fixed' &&
+              preferredLanguage != null &&
+              findSpeechLanguage(preferredLanguage)
+                      ?.supportsNova3MultilingualHint ==
+                  true)
+            preferredLanguage!,
+          ...preferredLanguageHints.where((c) =>
+              findSpeechLanguage(c)?.supportsNova3MultilingualHint == true),
+        }.toList(growable: false),
+        perLanguageWritingPreferences = perLanguageWritingPreferences ??
             defaultPerLanguageWritingPreferences();
 
   final String recognitionMode; // 'auto' | 'fixed'
@@ -245,6 +259,11 @@ class LanguagePreferencesController
         return;
       }
       _applyRawPreferences(raw, fromCloud: false);
+      if (raw['recognitionMode'] != 'auto' ||
+          raw['preferredLanguageHints'] is! List ||
+          !(raw['preferredLanguageHints'] as List).contains('en')) {
+        await _persistLocally();
+      }
     } catch (_) {
       if (!mounted) return;
       state = state.copyWith(syncStatus: SpeechSyncStatus.idle);
@@ -450,6 +469,7 @@ class LanguagePreferencesController
   }
 
   Future<void> toggleLanguageHint(String code) async {
+    if (code == 'en') return;
     final cap = findSpeechLanguage(code);
     if (cap == null) {
       state = state.copyWith(

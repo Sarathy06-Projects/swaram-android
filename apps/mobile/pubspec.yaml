@@ -48,7 +48,11 @@ flutter:
     - family: DMSerifDisplay
       fonts:
         - asset: assets/fonts/DMSerifDisplay.ttf
+    - family: AncizarSerif
+      fonts:
+        - asset: assets/fonts/AncizarSerif.ttf
   assets:
+    - assets/fonts/AncizarSerif-OFL.txt
     - assets/fonts/Inter-OFL.txt
     - assets/images/sign_in.png
     - assets/fonts/DMSans-OFL.txt

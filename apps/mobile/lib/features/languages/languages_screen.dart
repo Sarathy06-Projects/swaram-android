@@ -59,8 +59,11 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
     final textPrimary = context.ink;
     final textSecondary = context.muted;
 
-    final romanizedList = _filterLanguages(kRomanizedLanguages);
-    final otherList = _filterLanguages(kOtherLanguages);
+    final romanizedList = _filterLanguages(kRomanizedLanguages
+        .where((l) => l.supportsNova3MultilingualHint)
+        .toList());
+    final otherList = _filterLanguages(
+        kOtherLanguages.where((l) => l.supportsNova3MultilingualHint).toList());
 
     final bool hasStandaloneMixed = prefs.isAutoMode &&
         prefs.preferredLanguageHints.any(
@@ -141,23 +144,11 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                     ),
                     const SizedBox(height: 16),
                   ],
-                  _MultilingualModeCard(
-                    enabled: prefs.isAutoMode,
-                    selectedCount: prefs.preferredLanguageHints.length,
-                    selectedFixedLanguage: prefs.selectedCapability,
-                    cardColor: cardColor,
-                    borderColor: borderColor,
-                    textPrimary: textPrimary,
-                    textSecondary: textSecondary,
-                    isDark: isDark,
-                    onChanged: ctrl.setMultilingualMode,
-                  ),
-                  const SizedBox(height: 16),
                   _InlineNoticeBanner(
                     icon: LucideIcons.lightbulb,
                     color: SvaramTheme.primaryBlue,
                     message:
-                        'Writing style changes the text after recognition. Romanization is approximate. For single-language models such as Malayalam, turn off multilingual mode.',
+                        'English is always included. Select the other languages you speak and switch naturally between them. Writing style only changes the output script.',
                   ),
                   if (romanizedList.isNotEmpty) ...[
                     const SizedBox(height: 20),
@@ -232,11 +223,11 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                             textSecondary: textSecondary,
                             mixedEnglish: prefs.isAutoMode &&
                                 otherList[i].code == 'en' &&
-                                prefs.isLanguageSelected('en') &&
-                                prefs.preferredLanguageHints
-                                    .any((code) => code != 'en'),
-                            onToggleLanguage: () =>
-                                ctrl.toggleSelectedLanguage(otherList[i].code),
+                                prefs.isLanguageSelected('en'),
+                            onToggleLanguage: otherList[i].code == 'en'
+                                ? null
+                                : () => ctrl
+                                    .toggleSelectedLanguage(otherList[i].code),
                           ),
                         ],
                       ],
@@ -453,111 +444,6 @@ class _SearchPill extends StatelessWidget {
   }
 }
 
-class _MultilingualModeCard extends StatelessWidget {
-  const _MultilingualModeCard({
-    required this.enabled,
-    required this.selectedCount,
-    required this.selectedFixedLanguage,
-    required this.cardColor,
-    required this.borderColor,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.isDark,
-    required this.onChanged,
-  });
-
-  final bool enabled;
-  final int selectedCount;
-  final LanguageCapability? selectedFixedLanguage;
-  final Color cardColor;
-  final Color borderColor;
-  final Color textPrimary;
-  final Color textSecondary;
-  final bool isDark;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: borderColor),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.035),
-                  blurRadius: 3,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const MenuIcon(LucideIcons.languages, MenuTone.purple),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Text('Multilingual mode',
-                      style:
-                          menuText(16, FontWeight.w600, color: textPrimary))),
-              const SizedBox(width: 8),
-              Switch.adaptive(
-                key: const Key('switch_multilingual_mode'),
-                value: enabled,
-                activeThumbColor: Colors.white,
-                activeTrackColor:
-                    isDark ? SvaramTheme.primaryBlue : SvaramTheme.textPrimary,
-                inactiveThumbColor: Colors.white,
-                inactiveTrackColor: isDark
-                    ? SvaramTheme.darkSurfaceElevated
-                    : const Color(0xFFD5D9E2),
-                onChanged: onChanged,
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            enabled
-                ? 'Select the languages you expect, including English if you mix it in. These hints do not restrict what Swaram can hear.'
-                : 'Select one language. Turn on multilingual mode to mix supported languages.',
-            style: TextStyle(
-              fontSize: 14,
-              height: 20 / 14,
-              color: textSecondary,
-            ),
-          ),
-          if (enabled && selectedCount == 0) ...[
-            const SizedBox(height: 8),
-            Text(
-              'No hints selected. Swaram will detect languages automatically.',
-              style: TextStyle(
-                fontSize: 12,
-                color: SvaramTheme.infoBlue,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ] else if (!enabled && selectedFixedLanguage != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Single-language mode: Transcribing ${selectedFixedLanguage!.englishName} only.',
-              style: TextStyle(
-                fontSize: 12,
-                color: SvaramTheme.infoBlue,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 class _SectionHeading extends StatelessWidget {
   const _SectionHeading({required this.title, required this.color, this.badge});
   final String title;
@@ -640,14 +526,14 @@ class _LanguageRow extends StatelessWidget {
   final LanguageCapability language;
   final bool selected, standaloneNote, mixedEnglish;
   final Color textPrimary, textSecondary;
-  final VoidCallback onToggleLanguage;
+  final VoidCallback? onToggleLanguage;
   final String? style;
   final ValueChanged<String>? onSelectStyle;
 
   @override
   Widget build(BuildContext context) {
     final subtitle = mixedEnglish
-        ? 'Included as a language hint'
+        ? 'Always included'
         : style == 'romanized'
             ? '${language.nativeName} · Romanized'
             : language.nativeName.toLowerCase() !=
@@ -658,7 +544,7 @@ class _LanguageRow extends StatelessWidget {
         ? _WritingStyleMenu(
             language: language, style: style!, onSelected: onSelectStyle!)
         : mixedEnglish
-            ? const MenuBadge('Hint', tone: MenuTone.green)
+            ? const MenuBadge('Default', tone: MenuTone.green)
             : !language.supportsNova3MultilingualHint
                 ? const MenuBadge('Single-lang')
                 : null;
@@ -933,18 +819,6 @@ class _AccuracyAndVocabularySection extends StatelessWidget {
                 ),
                 value: prefs.indianEnglishAccent,
                 onChanged: ctrl.setIndianEnglishAccent,
-              ),
-              Divider(height: 1, thickness: 1, color: dividerColor),
-              SwitchListTile(
-                title: Text(
-                  'Mix English words naturally',
-                  style: TextStyle(fontSize: 14.5, color: textPrimary),
-                ),
-                subtitle: const Text(
-                  'Adds English as a multilingual hint. Recognized English words are always kept.',
-                ),
-                value: prefs.isAutoMode && prefs.isLanguageSelected('en'),
-                onChanged: prefs.isAutoMode ? ctrl.setCodeSwitchEnglish : null,
               ),
               Divider(height: 1, thickness: 1, color: dividerColor),
               SwitchListTile(

@@ -714,7 +714,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.text(email), findsOneWidget);
-      for (final title in ['Multilingual mode', 'Accessibility assistant', 'Delete account']) {
+      for (final title in ['Automatic punctuation', 'Accessibility assistant', 'Delete account']) {
         await tester.scrollUntilVisible(find.text(title), 180);
         await tester.pumpAndSettle();
         expect(find.text(title).hitTestable(), findsOneWidget);

@@ -182,16 +182,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   SwitchListTile(
                     secondary: narrow
                         ? null
-                        : const MenuIcon(LucideIcons.globe, MenuTone.purple),
-                    title: const Text('Multilingual mode'),
-                    value: langPrefs.isAutoMode,
-                    onChanged: (enabled) => ref
-                        .read(languagePreferencesProvider.notifier)
-                        .setMultilingualMode(enabled),
-                  ),
-                  SwitchListTile(
-                    secondary: narrow
-                        ? null
                         : const MenuIcon(LucideIcons.quote, MenuTone.gold),
                     title: const Text('Automatic punctuation'),
                     value: langPrefs.autoPunctuation,

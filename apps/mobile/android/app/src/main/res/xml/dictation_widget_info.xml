@@ -1,0 +1,13 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/dictation_widget_description"
+    android:initialLayout="@layout/dictation_widget"
+    android:previewLayout="@layout/dictation_widget"
+    android:minWidth="220dp"
+    android:minHeight="150dp"
+    android:minResizeWidth="200dp"
+    android:minResizeHeight="150dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

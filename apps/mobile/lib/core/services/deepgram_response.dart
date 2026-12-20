@@ -10,6 +10,7 @@ class DeepgramTranscriptionResponse {
     this.englishWords = const {},
     this.confidence,
     this.languagesHinted = const [],
+    this.hasLanguageHints = false,
     this.words = const [],
   });
 
@@ -21,6 +22,7 @@ class DeepgramTranscriptionResponse {
   final Set<String> englishWords;
   final double? confidence;
   final List<String> languagesHinted;
+  final bool hasLanguageHints;
   final List<Map<String, dynamic>> words;
 
   // Swaram records a single mono channel. Alternatives are competing hypotheses.
@@ -84,6 +86,7 @@ class DeepgramTranscriptionResponse {
       confidence: finiteNumber(alt['confidence'], probability: true),
       words: words,
       languagesHinted: tags(alt['languages_hinted']),
+      hasLanguageHints: alt['languages_hinted'] is List,
       englishWords: english,
     );
   }

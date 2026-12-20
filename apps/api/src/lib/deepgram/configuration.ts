@@ -1,15 +1,5 @@
 import { resolveRecognition, sanitizeCustomKeyterms, type RecognitionMode } from "@/lib/language/capabilities";
 const DEEPGRAM_LISTEN_URL = "https://api.deepgram.com/v1/listen";
-
-// Paired comparisons recovered embedded English in Tamil and Telugu clips.
-// Keep the default scoped to those pairs. Kannada lost regional words in
-// the same comparison, so it uses only the user's vocabulary.
-const MIXED_ENGLISH_KEYTERMS = [
-  "morning", "meeting", "office", "project", "update", "tomorrow",
-  "download", "file", "email", "share", "report", "team", "lunch",
-  "client", "message", "schedule", "please", "check", "video",
-  "recording", "time", "phone",
-];
 export interface DeepgramPrerecordedConfig {
   uploadUrl: string;
   model: string;
@@ -39,15 +29,7 @@ export function buildDeepgramUploadConfig(options: {
     options.recognitionMode ??
     (!rawLang || rawLang === "multi" ? "auto" : "fixed");
 
-  const recognition = resolveRecognition(inferredMode, rawLang,
-    options.preferredLanguageHints ?? [], options.indianEnglishAccent);
-  const hints = recognition.languageHints;
-  const useMixedVocabulary = hints.length === 2 && hints.includes("en") &&
-    (hints.includes("ta") || hints.includes("te"));
-  const keyterms = sanitizeCustomKeyterms([
-    ...(options.customKeyterms ?? []),
-    ...(useMixedVocabulary ? MIXED_ENGLISH_KEYTERMS : []),
-  ]);
+  const keyterms = sanitizeCustomKeyterms(options.customKeyterms);
   // Set every formatting option explicitly so provider defaults cannot
   // silently change the text contract when punctuation is disabled.
   const params = new URLSearchParams({
@@ -59,6 +41,8 @@ export function buildDeepgramUploadConfig(options: {
   for (const term of keyterms) params.append("keyterm", term);
   if (keyterms.length) params.set("redact_usage", "true");
 
+  const recognition = resolveRecognition(inferredMode, rawLang,
+    options.preferredLanguageHints ?? [], options.indianEnglishAccent);
   params.set("language", recognition.deepgramLanguage);
   for (const code of recognition.languageHints) params.append("language_hint", code);
   return {

@@ -13,6 +13,8 @@ import com.svaram.app.overlay.SvaramOverlayService
 import com.svaram.app.permissions.OverlayPermissionManager
 import com.svaram.app.permissions.PermissionManager
 import com.svaram.app.service.SvaramRecordingService
+import com.svaram.app.widget.DictationWidget
+import com.svaram.app.widget.WidgetRecordActivity
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -35,6 +37,7 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
+        if (WidgetRecordActivity.hasRequest()) RecordingEventBus.emit("widget_record")
     }
 
     private fun handleIncomingIntent(incoming: Intent?) {
@@ -64,6 +67,34 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.svaram.app/widget")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getTheme" -> result.success(DictationWidget.theme(this))
+                    "setTheme" -> {
+                        val background = call.argument<String>("background")
+                        val accent = call.argument<String>("accent")
+                        if (DictationWidget.setTheme(this, background, accent)) {
+                            result.success(null)
+                        } else {
+                            result.error("WIDGET_THEME", "Unable to save widget theme.", null)
+                        }
+                    }
+                    "pin" -> result.success(DictationWidget.requestPin(this))
+                    "hasRecordRequest" -> result.success(WidgetRecordActivity.hasRequest())
+                    "takeRecordRequest" -> result.success(WidgetRecordActivity.takeRequest())
+                    "syncUsage" -> {
+                        DictationWidget.syncUsage(
+                            this,
+                            call.argument<Int>("remainingSeconds") ?: 0,
+                            call.argument<Int>("allocatedSeconds") ?: 0,
+                            call.argument<Number>("periodEndMs")?.toLong() ?: 0L,
+                        )
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
 
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -300,6 +331,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "clearNativeSession" -> {
                     NativeSessionStore.clearSessionToken(this)
+                    DictationWidget.clearUsage(this)
                     result.success(true)
                 }
                 "loadSpeechPreferences" -> {

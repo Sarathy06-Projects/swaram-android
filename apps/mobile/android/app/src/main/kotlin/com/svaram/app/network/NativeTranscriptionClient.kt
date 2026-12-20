@@ -136,7 +136,6 @@ object NativeTranscriptionClient {
     fun transcribeWavFile(
         context: Context,
         filePath: String,
-        durationMs: Long,
         sessionConfig: SpeechConfigSnapshot = NativeSessionStore.getSpeechPreferencesSnapshot(context),
         onTranscriptReady: ((transcriptText: String, detectedLanguage: String?, detectedLanguages: List<String>) -> Unit)? = null,
     ): NativeTranscriptionOutcome {
@@ -155,7 +154,7 @@ object NativeTranscriptionClient {
             val header = RecordingHeader.read(file) ?: return NativeTranscriptionOutcome(
                 ok = false, errorCode = "INVALID_WAV", errorMessage = "Incomplete or unsupported recording.")
             if (debug) trace("audio", "format=wav/pcm16 rate=${header.rate} channels=1 seconds=${header.seconds} mode=${sessionConfig.recognitionMode} selected=${sessionConfig.recognitionLanguages} scripts=${sessionConfig.perLanguageWritingPreferences}")
-            val estimatedSec = ((durationMs + 999L) / 1000L).toInt().coerceIn(1, 10_800)
+            val estimatedSec = kotlin.math.ceil(header.seconds).toInt().coerceIn(1, 10_800)
 
             val grant = authorize(context, sessionConfig, estimatedSec)
 
@@ -205,10 +204,10 @@ object NativeTranscriptionClient {
             val metadata = dgRes.json.optJSONObject("metadata")
             val requestId = metadata?.optString("request_id").orEmpty().ifEmpty { null }
             val dgDuration = metadata?.optDouble("duration", Double.NaN) ?: Double.NaN
-            if (!dgDuration.isFinite() || dgDuration < 0) {
+            if (requestId == null || !dgDuration.isFinite() || dgDuration <= 0) {
                 reportFailure(grant.baseUrl, grant.sessionToken, grant.jobId, "INVALID_DEEPGRAM_RESPONSE")
                 return NativeTranscriptionOutcome(ok = false, errorCode = "INVALID_DEEPGRAM_RESPONSE",
-                    errorMessage = "Speech recognition returned an invalid audio duration.")
+                    errorMessage = "Speech recognition returned incomplete recording metadata.")
             }
 
             val channels = dgRes.json.optJSONObject("results")?.optJSONArray("channels")
@@ -225,6 +224,19 @@ object NativeTranscriptionClient {
                     errorMessage = if (code == "NO_SPEECH") "No speech recognized. Please try again."
                         else "Could not read the speech recognition response.")
             }
+            val returnedHints = firstAlt?.optJSONArray("languages_hinted")
+            if (sessionConfig.requestLanguage == null && returnedHints != null) {
+                val expected = sessionConfig.recognitionLanguages.map { it.lowercase() }.toSet()
+                val echoed = (0 until returnedHints.length()).map {
+                    returnedHints.optString(it).lowercase()
+                }.toSet()
+                if (echoed != expected) {
+                    val code = "DEEPGRAM_HINT_MISMATCH"
+                    reportFailure(grant.baseUrl, grant.sessionToken, grant.jobId, code)
+                    return NativeTranscriptionOutcome(ok = false, errorCode = code,
+                        errorMessage = "Deepgram returned different language hints. Please try again.")
+                }
+            }
             var detectedLanguages = extractLanguages(firstChannel, firstAlt)
             val detectedLang = detectedLanguages.firstOrNull()
             val confidence = firstAlt?.optDouble("confidence")?.takeIf { it.isFinite() && it in 0.0..1.0 }
@@ -235,7 +247,7 @@ object NativeTranscriptionClient {
             )
             if (debug) {
                 latestDebugResult = dgRes.json to formattedTranscript
-                trace("transform", "id=$requestId detected=$detectedLanguages returnedHints=${firstAlt?.optJSONArray("languages_hinted")} transformUs=${(System.nanoTime()-transformStart)/1000}")
+                trace("transform", "id=$requestId detected=$detectedLanguages returnedHints=$returnedHints transformUs=${(System.nanoTime()-transformStart)/1000}")
             }
             detectedLanguages = recognized
 
@@ -250,7 +262,7 @@ object NativeTranscriptionClient {
                 if (detectedLang != null) put("detectedLanguage", detectedLang)
                 if (confidence != null && !confidence.isNaN()) put("confidence", confidence)
                 put("audioDurationSeconds", dgDuration)
-                if (requestId != null) put("deepgramRequestId", requestId)
+                put("deepgramRequestId", requestId)
             }
 
             val completeRes = postJson(

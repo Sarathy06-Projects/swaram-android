@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Swaram</string>
+    <string name="dictation_widget_name">Swaram Dictation</string>
+    <string name="dictation_widget_description">Start a recording and see your remaining dictation time.</string>
+    <string name="widget_start_recording">Start recording</string>
+    <string name="widget_usage_unknown">Open Swaram to sync usage</string>
+    <string name="widget_usage_remaining">%1$s left of %2$s</string>
+    <string name="widget_duration_hours_minutes">%1$dh %2$dm</string>
+    <string name="widget_duration_minutes_seconds">%1$dm %2$ds</string>
+    <string name="widget_duration_minutes">%1$dm</string>
+    <string name="widget_duration_seconds">%1$ds</string>
     <string name="recording_channel_name">Voice Dictation</string>
     <string name="recording_notification_title">Swaram is recording</string>
     <string name="recording_notification_text">Tap the floating bubble or Stop to finish dictation.</string>

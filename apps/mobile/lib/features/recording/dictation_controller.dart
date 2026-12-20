@@ -479,6 +479,16 @@ class DictationController extends StateNotifier<DictationState> {
         );
       }
 
+      if (sessionSnapshot.requestLanguage == null &&
+          dgResult.hasLanguageHints &&
+          !sessionSnapshot.matchesReturnedHints(dgResult.languagesHinted)) {
+        throw const AppException(
+          code: 'DEEPGRAM_HINT_MISMATCH',
+          message:
+              'Deepgram returned different language hints for this recording. Please try again.',
+        );
+      }
+
       final transform = Stopwatch()..start();
       SpeechDiagnostics.record({'stage': 'transform'});
       final mixed = MixedSpeech.prepare(

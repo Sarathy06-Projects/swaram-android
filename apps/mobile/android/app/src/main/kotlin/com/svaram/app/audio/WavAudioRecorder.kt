@@ -9,6 +9,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
+import android.os.SystemClock
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
@@ -23,7 +24,7 @@ import kotlin.math.sqrt
  * - Routes close-talk wired/USB/BLE headsets or primary builtin mic via AudioDeviceInfo.
  * - Prefers AudioSource.VOICE_RECOGNITION without stacking legacy double-NS artifacts
  *   (attaches hardware NoiseSuppressor only on plain AudioSource.MIC fallback).
- * - Captures native 48 kHz 32-bit float (or PCM16) and applies a 25-tap Blackman
+ * - Captures 48 kHz 32-bit float (or PCM16) and applies a Blackman
  *   linear-phase FIR decimator down to clean anti-aliased 16 kHz mono WAV.
  * - Preserves trailing syllables via a 90 ms tail flush & full hardware drain on stop().
  * - Post-processes via AudioDspProcessor (voiced-frame 85th-percentile RMS normalization,
@@ -74,7 +75,7 @@ class WavAudioRecorder(
     fun currentDurationMs(): Long {
         if (!isRecording.get()) return 0L
         if (isPaused.get() || segmentStartMs == 0L) return accumulatedMs
-        return (accumulatedMs + (System.currentTimeMillis() - segmentStartMs)).coerceAtLeast(0L)
+        return (accumulatedMs + (SystemClock.elapsedRealtime() - segmentStartMs)).coerceAtLeast(0L)
     }
 
     @SuppressLint("MissingPermission")
@@ -127,7 +128,7 @@ class WavAudioRecorder(
         } else {
             null
         }
-        segmentStartMs = System.currentTimeMillis()
+        segmentStartMs = SystemClock.elapsedRealtime()
 
         try {
             setup.recorder.startRecording()
@@ -164,19 +165,19 @@ class WavAudioRecorder(
             MediaRecorder.AudioSource.MIC,
         )
 
-        for ((rateHz, encoding, decimate) in candidates) {
-            val minBuf = AudioRecord.getMinBufferSize(
-                rateHz,
-                AudioFormat.CHANNEL_IN_MONO,
-                encoding,
-            )
-            if (minBuf == AudioRecord.ERROR || minBuf == AudioRecord.ERROR_BAD_VALUE) {
-                continue
-            }
-            val bytesPerSample = if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
-            val bufferSize = maxOf(minBuf * 3, (rateHz / 10) * bytesPerSample * 2, 16_384)
+        for (source in sources) {
+            for ((rateHz, encoding, decimate) in candidates) {
+                val minBuf = AudioRecord.getMinBufferSize(
+                    rateHz,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    encoding,
+                )
+                if (minBuf == AudioRecord.ERROR || minBuf == AudioRecord.ERROR_BAD_VALUE) {
+                    continue
+                }
+                val bytesPerSample = if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
+                val bufferSize = maxOf(minBuf * 3, (rateHz / 10) * bytesPerSample * 2, 16_384)
 
-            for (source in sources) {
                 val recorder = try {
                     AudioRecord.Builder()
                         .setAudioSource(source)
@@ -247,7 +248,7 @@ class WavAudioRecorder(
             return false
         }
         if (segmentStartMs > 0L) {
-            accumulatedMs += (System.currentTimeMillis() - segmentStartMs).coerceAtLeast(0L)
+            accumulatedMs += (SystemClock.elapsedRealtime() - segmentStartMs).coerceAtLeast(0L)
             segmentStartMs = 0L
         }
         return true
@@ -257,7 +258,7 @@ class WavAudioRecorder(
         if (!isRecording.get() || !isPaused.compareAndSet(true, false)) {
             return false
         }
-        segmentStartMs = System.currentTimeMillis()
+        segmentStartMs = SystemClock.elapsedRealtime()
         return true
     }
 
@@ -270,7 +271,7 @@ class WavAudioRecorder(
         val totalMs = if (wasPaused || segmentStartMs == 0L) {
             accumulatedMs
         } else {
-            accumulatedMs + (System.currentTimeMillis() - segmentStartMs).coerceAtLeast(0L)
+            accumulatedMs + (SystemClock.elapsedRealtime() - segmentStartMs).coerceAtLeast(0L)
         }
         if (!wasPaused) {
             try {
@@ -370,7 +371,7 @@ class WavAudioRecorder(
         val recorder = setup.recorder
         val samplesPerChunk = ((setup.captureRateHz / 25) / 3) * 3 // ~40ms divisible by 3
         val floatChunk = if (setup.isFloat) FloatArray(samplesPerChunk) else FloatArray(0)
-        val byteChunk = if (setup.isFloat) ByteArray(0) else ByteArray(samplesPerChunk * 2)
+        val pcmChunk = if (setup.isFloat) ShortArray(0) else ShortArray(samplesPerChunk)
         val workDoubles = DoubleArray(samplesPerChunk)
         val outBytesBuffer = ByteArray(samplesPerChunk * 2)
 
@@ -400,24 +401,17 @@ class WavAudioRecorder(
                         }
                         sampleReadCount = r
                     } else {
-                        val rBytes = recorder.read(byteChunk, 0, byteChunk.size)
-                        if (rBytes > 0) {
-                            val rSamples = rBytes / 2
-                            var i = 0
-                            while (i < rSamples) {
-                                val lo = byteChunk[i * 2].toInt() and 0xFF
-                                val hi = byteChunk[i * 2 + 1].toInt()
-                                val raw = ((hi shl 8) or lo).toDouble()
+                        val r = recorder.read(pcmChunk, 0, pcmChunk.size, AudioRecord.READ_BLOCKING)
+                        if (r > 0) {
+                            for (i in 0 until r) {
+                                val raw = pcmChunk[i].toDouble()
                                 val hp = hpAlpha * (hpPrevY + raw - hpPrevX)
                                 hpPrevX = raw
                                 hpPrevY = hp
                                 workDoubles[i] = hp
-                                i++
                             }
-                            sampleReadCount = rSamples
-                        } else {
-                            sampleReadCount = rBytes
                         }
+                        sampleReadCount = r
                     }
 
                     if (sampleReadCount > 0) {
@@ -449,7 +443,7 @@ class WavAudioRecorder(
                                 }
                                 fos.write(outBytesBuffer, 0, bIdx)
 
-                                val now = System.currentTimeMillis()
+                                val now = SystemClock.elapsedRealtime()
                                 if (now - lastAmpEmitMs >= 60L && isCapturing.get()) {
                                     lastAmpEmitMs = now
                                     val rms = sqrt(sumSq / outLen) / 32768.0

@@ -14,9 +14,12 @@ import '../permissions/permission_controller.dart';
 import '../recording/dictation_controller.dart';
 import '../recording/processing_overlay.dart';
 import '../usage/usage_controller.dart';
+import '../widgets/widget_bridge.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.widgetRecordRequest});
+
+  final String? widgetRecordRequest;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -29,10 +32,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _scheduleWidgetRecording();
     Future.microtask(() async {
       await ref.read(permissionControllerProvider.notifier).refresh();
       final snap = ref.read(permissionControllerProvider).snapshot;
       if (mounted &&
+          widget.widgetRecordRequest == null &&
           !snap.notifications &&
           snap.notificationStatus !=
               NotificationPermissionStatus.permanentlyDenied &&
@@ -47,10 +52,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
-  Future<void> _handleRecordAction(
-    DictationPhase phase,
-    PermissionSnapshot perms,
-  ) async {
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.widgetRecordRequest != widget.widgetRecordRequest) {
+      _scheduleWidgetRecording();
+    }
+  }
+
+  void _scheduleWidgetRecording() {
+    if (widget.widgetRecordRequest == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!await const WidgetBridge().takeRecordRequest() || !mounted) return;
+      final phase = ref.read(dictationControllerProvider).phase;
+      await _handleRecordAction(phase);
+    });
+  }
+
+  Future<void> _handleRecordAction(DictationPhase phase) async {
     if (phase == DictationPhase.recording || phase == DictationPhase.paused) {
       context.go('/recording');
       return;
@@ -92,8 +112,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final permState = ref.watch(permissionControllerProvider);
-    final perms = permState.snapshot;
     final usage = ref.watch(usageSummaryProvider).valueOrNull ??
         const UsageSummaryModel.freeDefaults();
     final langPrefs = ref.watch(languagePreferencesProvider);
@@ -148,7 +166,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               : langPrefs.compactBadge,
                           onLanguageTap: () => context.push('/languages'),
                           onRecordTap: () =>
-                              _handleRecordAction(dictation.phase, perms),
+                              _handleRecordAction(dictation.phase),
                         ),
                         const SizedBox(height: 12),
                         _WeeklyActivityCard(
@@ -179,6 +197,13 @@ class _HomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(children: [
+        Image.asset(
+          'assets/images/swaram_logo.png',
+          width: 36,
+          height: 36,
+          excludeFromSemantics: true,
+        ),
+        const SizedBox(width: 10),
         const Expanded(
             child: Text.rich(
                 TextSpan(text: 'Swaram', children: [

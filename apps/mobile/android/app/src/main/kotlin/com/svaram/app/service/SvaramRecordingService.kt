@@ -379,23 +379,28 @@ class SvaramRecordingService : Service() {
 
         val deliveryGeneration = generation
         val snapshot = activeSessionConfig
+        fun insertOutcome(text: String, detectedLanguage: String?): String {
+            if (text.isEmpty()) return InsertionOutcome.EMPTY_TEXT.wireValue
+            val selected = snapshot.recognitionLanguages
+            val detected = detectedLanguage?.substringBefore('-')?.lowercase()
+            if (detected != null && detected != "multi" && selected.isNotEmpty() &&
+                selected.none { it.substringBefore('-').equals(detected, ignoreCase = true) }) {
+                return InsertionOutcome.REVIEW_LANGUAGE.wireValue
+            }
+            return SvaramAccessibilityService.insertTextIntoActiveTarget(text).wireValue
+        }
         val deliveredEarly = AtomicBoolean(false)
         val deliveredStatusRef = AtomicReference<String?>(null)
         workerExecutor.execute {
             val outcome = NativeTranscriptionClient.transcribeWavFile(
                 context = applicationContext,
                 filePath = result.filePath,
-                durationMs = result.durationMs,
                 sessionConfig = snapshot,
                 onTranscriptReady = { text, detectedLang, _ ->
                     if (deliveredEarly.compareAndSet(false, true)) {
                         mainHandler.post {
                             if (deliveryGeneration != generation) return@post
-                            val status = if (text.isNotEmpty()) {
-                                SvaramAccessibilityService.insertTextIntoActiveTarget(text).wireValue
-                            } else {
-                                InsertionOutcome.EMPTY_TEXT.wireValue
-                            }
+                            val status = insertOutcome(text, detectedLang)
                             deliveredStatusRef.set(status)
                             if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                                 android.util.Log.d("SwaramSpeech", "insertion=$status")
@@ -420,11 +425,7 @@ class SvaramRecordingService : Service() {
                 if (outcome.ok) {
                     val text = outcome.transcriptText
                     val deliveryStatus = if (!deliveredEarly.get()) {
-                        val st = if (text.isNotEmpty()) {
-                            SvaramAccessibilityService.insertTextIntoActiveTarget(text).wireValue
-                        } else {
-                            InsertionOutcome.EMPTY_TEXT.wireValue
-                        }
+                        val st = insertOutcome(text, outcome.detectedLanguage)
                         if (NativeSessionStore.isFloatingBubbleEnabled(applicationContext) || activeSource == SOURCE_OVERLAY) {
                             SvaramOverlayService.deliverResult(
                                 applicationContext,

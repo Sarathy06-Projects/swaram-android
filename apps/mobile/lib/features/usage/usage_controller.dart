@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../authentication/auth_controller.dart';
+import '../widgets/widget_bridge.dart';
 
 class WeeklyActivityDay {
   const WeeklyActivityDay({
@@ -198,7 +199,9 @@ final usageSummaryProvider = FutureProvider<UsageSummaryModel>((ref) async {
   final now = DateTime.now().toUtc();
   final midnight = DateTime.utc(now.year, now.month, now.day + 1);
   final rollover = Timer(midnight.difference(now), ref.invalidateSelf);
+  var disposed = false;
   ref.onDispose(() {
+    disposed = true;
     lifecycle.dispose();
     rollover.cancel();
   });
@@ -209,6 +212,17 @@ final usageSummaryProvider = FutureProvider<UsageSummaryModel>((ref) async {
         maxRecordingSeconds: model.recordingLimitSeconds);
   } catch (_) {
     // A native sync failure does not invalidate the server's usage data.
+  }
+  if (androidHomeWidgetEnabled && !disposed) {
+    try {
+      await const WidgetBridge().syncUsage(
+        remainingSeconds: model.remainingSeconds,
+        allocatedSeconds: model.allocatedSeconds,
+        periodEnd: model.periodEnd,
+      );
+    } catch (_) {
+      // The widget is available only on Android.
+    }
   }
   return model;
 });

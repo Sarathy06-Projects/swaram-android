@@ -15,7 +15,7 @@ class AudioDspProcessorTest {
         for (n in 0..3) {
             AudioDspProcessor.enhancePcm16MonoInPlace(ShortArray(n), n, 16000)
         }
-        val input = DoubleArray(4801) { 9000 * sin(2.0 * PI * 6000 * it / 48000) }
+        val input = DoubleArray(4801) { 9000 * sin(2.0 * PI * 6300 * it / 48000) }
         val whole = AudioDspProcessor.Streaming48To16Decimator().process(input, input.size)
         val filter = AudioDspProcessor.Streaming48To16Decimator()
         val pieces = input.toList().chunked(107).flatMap {
@@ -23,7 +23,7 @@ class AudioDspProcessorTest {
         }
         assertEquals(whole.toList(), pieces)
         assertEquals(1601, whole.size)
-        assertTrue(whole.drop(40).maxOf { abs(it.toInt()) } > 8700)
+        assertTrue(whole.drop(60).maxOf { abs(it.toInt()) } > 8800)
     }
 
     @Test
@@ -63,12 +63,12 @@ class AudioDspProcessorTest {
         // 10000 amplitude sine wave -> theoretical RMS ~ 7071
         assertTrue("Expected passband RMS > 6800, got $passRms", passRms > 6800.0)
 
-        // Now test out-of-band 8.5 kHz tone attenuation (alias energy above 8 kHz Nyquist)
+        // Check rejection immediately above the 8 kHz output Nyquist limit.
         val aliasDecimator = AudioDspProcessor.Streaming48To16Decimator()
         val stopband = DoubleArray(totalSamples48k) { n ->
-            10_000.0 * sin(2.0 * PI * 8_500.0 * n / 48_000.0)
+            10_000.0 * sin(2.0 * PI * 8_050.0 * n / 48_000.0)
         }
-        val outStop = aliasDecimator.process(stopband, stopband.size).drop(20)
+        val outStop = aliasDecimator.process(stopband, stopband.size).drop(60)
         val stopRms = sqrt(outStop.map { it.toDouble() * it.toDouble() }.average())
         assertTrue("Expected >50 dB stopband rejection (RMS < 30), got $stopRms", stopRms < 30.0)
     }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +14,7 @@ import '../languages/languages_controller.dart';
 import '../permissions/permission_controller.dart';
 import '../permissions/accessibility_consent.dart';
 import '../usage/usage_controller.dart';
+import '../widgets/widget_bridge.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -203,6 +205,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ),
                 ],
               ),
+              if (androidHomeWidgetEnabled &&
+                  defaultTargetPlatform == TargetPlatform.android) ...[
+                _SectionLabel('HOME SCREEN', textSecondary),
+                _SettingsGroup(
+                  narrow: narrow,
+                  children: [
+                    ListTile(
+                      leading: narrow
+                          ? null
+                          : const MenuIcon(LucideIcons.layoutGrid, MenuTone.blue),
+                      title: const Text('Widget settings'),
+                      subtitle: const Text('Customize the dictation widget'),
+                      trailing: Icon(LucideIcons.chevronRight,
+                          size: 18, color: context.muted),
+                      onTap: () => context.push('/settings/widget'),
+                    ),
+                  ],
+                ),
+              ],
               _SectionLabel('FLOATING ASSISTANT', textSecondary),
               _SettingsGroup(
                 narrow: narrow,

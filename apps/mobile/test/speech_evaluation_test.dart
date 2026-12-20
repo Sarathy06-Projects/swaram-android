@@ -72,6 +72,9 @@ void main() {
         config.matchesGrant('$url&language_hint=en&language_hint=ta'), isTrue);
     expect(config.matchesGrant('$url&language_hint=en,ta'), isFalse);
     expect(config.matchesGrant(url.replaceAll('multi', 'ta')), isFalse);
+    expect(config.matchesReturnedHints(['en-IN', 'ta']), isTrue);
+    expect(config.matchesReturnedHints(['te', 'en']), isFalse);
+    expect(config.matchesReturnedHints([]), isFalse);
   });
   final dir = Platform.environment['SWARAM_PUBLIC_SPEECH_DIR'];
   if (dir == null) return;

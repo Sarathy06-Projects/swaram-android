@@ -35,6 +35,27 @@
             </intent-filter>
         </activity>
 
+        <!-- Swaram Dictation widget is disabled. Restore these registrations with its Flutter entry points.
+        <activity
+            android:name=".widget.WidgetRecordActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <receiver
+            android:name=".widget.DictationWidget"
+            android:exported="false"
+            android:label="@string/dictation_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/dictation_widget_info" />
+        </receiver>
+        -->
+
         <service
             android:name=".service.SvaramRecordingService"
             android:enabled="true"

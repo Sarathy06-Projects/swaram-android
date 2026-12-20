@@ -61,6 +61,13 @@ class SpeechLanguageSnapshot {
         !query.containsKey('version');
   }
 
+  bool matchesReturnedHints(Iterable<String> hints) {
+    final expected = recognitionLanguages.toSet();
+    final returned =
+        hints.map((code) => findSpeechLanguage(code)?.code ?? code).toSet();
+    return returned.length == expected.length && returned.containsAll(expected);
+  }
+
   bool get mixEnglish =>
       recognitionLanguages.contains('en') &&
       recognitionLanguages.any((c) => c != 'en');
@@ -643,7 +650,10 @@ class OutputScriptFormatter {
           }
         }
         final converted = _transliterateSpan(span, table);
-        out.write(config.autoCapitalization && (out.isEmpty || RegExp(r'[.!?\n]\s*$').hasMatch(out.toString())) && converted.isNotEmpty
+        out.write(config.autoCapitalization &&
+                (out.isEmpty ||
+                    RegExp(r'[.!?\n]\s*$').hasMatch(out.toString())) &&
+                converted.isNotEmpty
             ? converted[0].toUpperCase() + converted.substring(1)
             : converted);
       } else {

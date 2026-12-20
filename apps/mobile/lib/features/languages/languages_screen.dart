@@ -59,11 +59,16 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
     final textPrimary = context.ink;
     final textSecondary = context.muted;
 
-    final languages = _filterLanguages([
+    final matchingLanguages = _filterLanguages([
       findSpeechLanguage('en')!,
       ...(kSpeechLanguages.where((language) => language.code != 'en').toList()
         ..sort((a, b) => a.englishName.compareTo(b.englishName))),
     ]);
+    final languages = [
+      ...matchingLanguages.where((lang) => prefs.isLanguageSelected(lang.code)),
+      ...matchingLanguages
+          .where((lang) => !prefs.isLanguageSelected(lang.code)),
+    ];
 
     return SvaramAmbientScaffold(
       backgroundColor: menuBackground,
@@ -156,6 +161,7 @@ class _LanguagesScreenState extends ConsumerState<LanguagesScreen> {
                             Divider(
                                 height: 1, thickness: 1, color: dividerColor),
                           _LanguageRow(
+                            key: ValueKey(language.code),
                             language: language,
                             selected: prefs.isLanguageSelected(language.code),
                             textPrimary: textPrimary,
@@ -432,6 +438,7 @@ class _GroupedCard extends StatelessWidget {
 
 class _LanguageRow extends StatelessWidget {
   const _LanguageRow({
+    super.key,
     required this.language,
     required this.selected,
     required this.onToggleLanguage,

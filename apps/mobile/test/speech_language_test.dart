@@ -824,6 +824,18 @@ void main() {
 
       await tester.ensureVisible(find.byKey(const Key('lang_row_de')));
       expect(find.text('German'), findsOneWidget);
+      final spanish = find.byKey(const Key('lang_row_es'));
+      final german = find.byKey(const Key('lang_row_de'));
+      expect(tester.getTopLeft(spanish).dy, lessThan(tester.getTopLeft(german).dy));
+
+      await tester.ensureVisible(spanish);
+      await tester.pumpAndSettle();
+      await tester.tap(spanish);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(spanish).dy,
+        greaterThan(tester.getTopLeft(german).dy),
+      );
 
       // Test live search filtering
       await tester.scrollUntilVisible(search, -700, scrollable: outerScroll);

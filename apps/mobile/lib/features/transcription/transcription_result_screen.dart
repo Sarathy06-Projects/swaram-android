@@ -24,6 +24,7 @@ class _TranscriptionResultScreenState
   late final String _initialText;
   bool _isSaving = false;
   bool _editing = false;
+  bool _leaving = false;
 
   @override
   void initState() {
@@ -48,42 +49,51 @@ class _TranscriptionResultScreenState
         ref.invalidate(transcriptHistoryProvider);
       } catch (_) {}
     }
-    if (!mounted) return;
+    if (mounted) _goHome();
+  }
+
+  void _goHome() {
+    if (_leaving) return;
+    _leaving = true;
     ref.read(dictationControllerProvider.notifier).reset();
     context.go('/home');
   }
 
-  Future<void> _saveAndInsert(String? transcriptId) async {
+  Future<void> _saveAndRecordAgain(String? transcriptId) async {
     final text = _textController.text.trim();
-    if (text.isEmpty) {
-      ref.read(dictationControllerProvider.notifier).reset();
-      context.go('/home');
-      return;
-    }
-
     setState(() => _isSaving = true);
     if (transcriptId != null &&
         transcriptId.isNotEmpty &&
+        text.isNotEmpty &&
         text != _initialText.trim()) {
       try {
         await ref.read(apiClientProvider).patch(
           '/api/transcription/$transcriptId',
           data: {'transcriptText': text},
         );
-        ref.invalidate(transcriptHistoryProvider);
-      } catch (_) {}
+        if (mounted) ref.invalidate(transcriptHistoryProvider);
+      } catch (_) {
+        if (!mounted || _leaving) return;
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save your changes. Try again.'),
+          ),
+        );
+        return;
+      }
     }
 
-    if (!mounted) return;
-    ref.read(dictationControllerProvider.notifier).reset();
-    context.go('/home');
+    if (!mounted || _leaving) return;
+    await ref.read(dictationControllerProvider.notifier).startDictation();
+    if (mounted && !_leaving) setState(() => _isSaving = false);
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen<DictationState>(dictationControllerProvider, (previous, next) {
       if (previous?.phase == next.phase) return;
-      if (next.phase == DictationPhase.recording) {
+      if (!_leaving && next.phase == DictationPhase.recording) {
         context.go('/recording');
       }
     });
@@ -91,6 +101,13 @@ class _TranscriptionResultScreenState
     final state = ref.watch(dictationControllerProvider);
     final isError = state.phase == DictationPhase.error;
     final hasTranscript = _textController.text.trim().isNotEmpty;
+    final selected = state.sessionLanguage?.recognitionLanguages ?? const [];
+    final reported =
+        state.detectedLanguage ?? state.detectedLanguages.firstOrNull;
+    final reportedCode = findSpeechLanguage(reported)?.code;
+    final languageMismatch = reportedCode != null &&
+        selected.isNotEmpty &&
+        !selected.contains(reportedCode);
 
     final mixed = state.detectedLanguages.length > 1 &&
         state.detectedLanguages.contains('en');
@@ -109,15 +126,12 @@ class _TranscriptionResultScreenState
     final textSecondary =
         isDark ? SvaramTheme.darkTextSecondary : SvaramTheme.textSecondary;
 
-    return SvaramAmbientScaffold(
+    final scaffold = SvaramAmbientScaffold(
       backgroundColor: menuBackground,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () {
-            ref.read(dictationControllerProvider.notifier).reset();
-            context.go('/home');
-          },
+          onPressed: _goHome,
         ),
         actions: [
           Padding(
@@ -222,6 +236,17 @@ class _TranscriptionResultScreenState
                                 ),
                               ],
                             ),
+                            if (languageMismatch)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Text(
+                                  'Deepgram detected ${formatLanguageDisplayName(reported)} outside your selected languages. Review the transcript before using it.',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: SvaramTheme.warningOrange,
+                                  ),
+                                ),
+                              ),
                             Expanded(
                               child: preview
                                   ? MixedTranscriptPreview(
@@ -274,8 +299,10 @@ class _TranscriptionResultScreenState
                 FilledButton(
                   onPressed: _isSaving
                       ? null
-                      : () => _saveAndInsert(state.transcriptId),
-                  child: Text(hasTranscript ? 'Save & Done' : 'Done'),
+                      : () => _saveAndRecordAgain(state.transcriptId),
+                  child: Text(
+                    hasTranscript ? 'Save & Record Again' : 'Record Again',
+                  ),
                 ),
                 if (hasTranscript) ...[
                   const SizedBox(height: 10),
@@ -299,20 +326,12 @@ class _TranscriptionResultScreenState
                 ),
               ] else ...[
                 FilledButton(
-                  onPressed: () {
-                    ref.read(dictationControllerProvider.notifier).reset();
-                    ref
-                        .read(dictationControllerProvider.notifier)
-                        .startDictation();
-                  },
+                  onPressed: _isSaving ? null : () => _saveAndRecordAgain(null),
                   child: const Text('Try recording again'),
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton(
-                  onPressed: () {
-                    ref.read(dictationControllerProvider.notifier).reset();
-                    context.go('/home');
-                  },
+                  onPressed: _goHome,
                   child: const Text('Back to Home'),
                 ),
               ],
@@ -320,6 +339,13 @@ class _TranscriptionResultScreenState
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _goHome();
+      },
+      child: scaffold,
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -25,12 +26,14 @@ import 'package:svaram/features/onboarding/onboarding_screen.dart';
 import 'package:svaram/features/permissions/permissions_screen.dart';
 import 'package:svaram/features/recording/dictation_controller.dart';
 import 'package:svaram/features/recording/recording_screen.dart';
+import 'package:svaram/features/transcription/transcription_result_screen.dart';
 import 'package:svaram/features/settings/settings_screen.dart';
 import 'package:svaram/features/snippets/new_note_screen.dart';
 import 'package:svaram/features/snippets/snippets_screen.dart';
 import 'package:svaram/features/subscription/billing_controller.dart';
 import 'package:svaram/features/usage/usage_controller.dart';
 import 'package:svaram/features/usage/usage_screen.dart';
+import 'package:svaram/features/widgets/widget_settings_screen.dart';
 import 'package:svaram/shared/widgets/svaram_bottom_nav.dart';
 import 'package:svaram/shared/widgets/svaram_loaders.dart';
 import 'package:svaram/app/providers.dart';
@@ -1079,6 +1082,8 @@ void main() {
 
       // Exact Figma elements present
       expect(find.text('Swaram.', findRichText: true), findsOneWidget);
+      expect(find.image(const AssetImage('assets/images/swaram_logo.png')),
+          findsOneWidget);
       expect(find.text('Svaram.'), findsNothing);
       expect(find.text('Start recording'), findsOneWidget);
       expect(find.text('Your voice, everywhere.'), findsNothing);
@@ -1144,6 +1149,79 @@ void main() {
         find.text('Microphone permission is required to start speaking.'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('Widget shortcut uses the Home recording flow once',
+        (tester) async {
+      const channel = MethodChannel('com.svaram.app/widget');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var pending = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'takeRecordRequest') return null;
+        final requested = pending;
+        pending = false;
+        return requested;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final bridge = _FakeNativeBridge(const PermissionSnapshot(
+        microphoneStatus: MicrophonePermissionStatus.granted,
+        overlayStatus: OverlayPermissionStatus.notGranted,
+        notifications: true,
+      ));
+      final storage = _InMemorySessionStorage();
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          nativeBridgeProvider.overrideWithValue(bridge),
+          sessionStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+          usageSummaryProvider.overrideWith(
+            (_) async => const UsageSummaryModel.freeDefaults(),
+          ),
+        ],
+        child: const MaterialApp(home: HomeScreen(widgetRecordRequest: '1')),
+      ));
+      await tester.pumpAndSettle();
+      expect(bridge.startRecordingCalls, 1);
+    });
+
+    testWidgets('Widget settings persist custom colors and show a pin fallback',
+        (tester) async {
+      const channel = MethodChannel('com.svaram.app/widget');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Map<String, Object?>? savedTheme;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'getTheme':
+            return {'background': 'plum', 'accent': 'sky'};
+          case 'setTheme':
+            savedTheme = Map<String, Object?>.from(call.arguments as Map);
+            return null;
+          case 'pin':
+            return false;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          usageSummaryProvider.overrideWith(
+            (_) async => const UsageSummaryModel.freeDefaults(),
+          ),
+        ],
+        child: const MaterialApp(home: WidgetSettingsScreen()),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('15m left of 15m'), findsOneWidget);
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Plum'))
+          .selected, isTrue);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Mint'));
+      await tester.pumpAndSettle();
+      expect(savedTheme, {'background': 'plum', 'accent': 'mint'});
+      final add = find.text('Add to home screen');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Swaram Dictation'), findsOneWidget);
     });
 
     testWidgets('NotificationsScreen prompts for push permission when off and sends test alert',
@@ -1511,6 +1589,56 @@ void main() {
       });
     }
 
+    testWidgets('Result can restart recording or go home on system Back',
+        (tester) async {
+      final bridge = _FakeNativeBridge(const PermissionSnapshot.empty());
+      final storage = _InMemorySessionStorage();
+      const result = DictationState(
+        phase: DictationPhase.completed,
+        transcriptText: 'Hello',
+      );
+      final controller = _TestDictationController(
+        fakeBridge: bridge,
+        storage: storage,
+      )..setTestState(result);
+      final router = GoRouter(initialLocation: '/result', routes: [
+        GoRoute(
+          path: '/result',
+          builder: (_, __) => const TranscriptionResultScreen(),
+        ),
+        GoRoute(path: '/recording', builder: (_, __) => const Text('Recording')),
+        GoRoute(path: '/home', builder: (_, __) => const Text('Home')),
+      ]);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          dictationControllerProvider.overrideWith((_) => controller),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ));
+      await tester.pumpAndSettle();
+
+      final recordAgain = find.text('Save & Record Again');
+      await tester.ensureVisible(recordAgain);
+      await tester.tap(recordAgain);
+      await tester.pumpAndSettle();
+      expect(controller.startCount, 1);
+      controller.setTestState(
+        const DictationState(phase: DictationPhase.recording),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Recording'), findsOneWidget);
+
+      controller.setTestState(result);
+      router.go('/result');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+      expect(controller.startCount, 1);
+    });
+
     testWidgets('HistoryScreen shows skeleton cards with meaningful loading banner',
         (tester) async {
       final pendingHistory = Completer<List<TranscriptItem>>();
@@ -1666,6 +1794,8 @@ class _TestDictationController extends StateNotifier<DictationState>
 
   void setTestState(DictationState next) => state = next;
 
+  int startCount = 0;
+
   @override
   Future<void> cancelDictation() async {}
 
@@ -1679,7 +1809,9 @@ class _TestDictationController extends StateNotifier<DictationState>
   Future<void> resumeDictation() async {}
 
   @override
-  Future<void> startDictation() async {}
+  Future<void> startDictation() async {
+    startCount++;
+  }
 
   @override
   Future<void> stopDictation() async {}

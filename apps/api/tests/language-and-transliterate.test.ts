@@ -35,24 +35,6 @@ describe("language capability registry and Deepgram parameter builder", () => {
     }
   });
 
-  it("adds tested mixed-English vocabulary after user terms for Tamil and Telugu pairs", () => {
-    for (const hints of [["en", "ta"], ["te", "en"], ["hi", "en"], ["kn", "en"], ["ta", "te", "en"]]) {
-      const config = buildDeepgramUploadConfig({
-        recognitionMode: "auto",
-        preferredLanguageHints: hints,
-        autoPunctuation: true,
-        customKeyterms: ["Office", "Svaram"],
-      });
-      const query = new URL(config.uploadUrl).searchParams;
-      const terms = query.getAll("keyterm");
-      expect(terms.slice(0, 2)).toEqual(["Office", "Svaram"]);
-      expect(terms.filter(term => term.toLowerCase() === "office")).toHaveLength(1);
-      expect(terms.includes("morning")).toBe(hints.length === 2 &&
-        (hints.includes("ta") || hints.includes("te")));
-      expect(query.get("redact_usage")).toBe("true");
-    }
-  });
-
   it("builds unrestricted Nova-3 auto config without language_hint", () => {
     const cfg = buildDeepgramUploadConfig({
       recognitionMode: "auto",

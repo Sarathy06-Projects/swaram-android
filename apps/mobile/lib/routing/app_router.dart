@@ -20,6 +20,8 @@ import '../features/subscription/subscription_screen.dart';
 import '../features/transcription/transcription_result_screen.dart';
 import '../features/usage/usage_controller.dart';
 import '../features/usage/usage_screen.dart';
+import '../features/widgets/widget_settings_screen.dart';
+import '../features/widgets/widget_bridge.dart';
 
 CustomTransitionPage<void> _fluidTabPage(
   GoRouterState state,
@@ -131,7 +133,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/home',
-        pageBuilder: (_, state) => _fluidTabPage(state, const HomeScreen()),
+        pageBuilder: (_, state) => _fluidTabPage(
+          state,
+          HomeScreen(
+            widgetRecordRequest: androidHomeWidgetEnabled
+                ? state.uri.queryParameters['widgetRecord']
+                : null,
+          ),
+        ),
       ),
       GoRoute(
         path: '/dashboard',
@@ -174,6 +183,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/settings',
         pageBuilder: (_, state) => _fluidTabPage(state, const SettingsScreen()),
       ),
+      if (androidHomeWidgetEnabled)
+        GoRoute(
+          path: '/settings/widget',
+          pageBuilder: (_, state) =>
+              _fluidPushPage(state, const WidgetSettingsScreen()),
+        ),
       GoRoute(
         path: '/languages',
         pageBuilder: (_, state) =>

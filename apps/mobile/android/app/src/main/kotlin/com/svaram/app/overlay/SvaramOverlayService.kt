@@ -753,6 +753,9 @@ class SvaramOverlayService : Service() {
 
     private fun buildFallbackCardView(): View {
         val (titleText, reasonText) = when (lastInsertStatus) {
+            InsertionOutcome.REVIEW_LANGUAGE.wireValue -> {
+                "Review transcript" to "Deepgram detected a language outside your selection. Review the text before copying."
+            }
             InsertionOutcome.RESTRICTED_FIELD.wireValue -> {
                 "Insertion blocked" to "Direct insertion isn't allowed in protected or uneditable fields."
             }

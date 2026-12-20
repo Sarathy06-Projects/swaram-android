@@ -9,7 +9,7 @@ import kotlin.math.sqrt
 
 /**
  * Pure-Kotlin speech-clarity DSP engine designed specifically for neural ASR (Deepgram Nova-3):
- * - 97-tap Blackman-windowed linear-phase low-pass FIR decimator (48 kHz -> 16 kHz) attenuating
+ * - 145-tap Blackman-windowed linear-phase low-pass FIR decimator (48 kHz -> 16 kHz) attenuating
  *   frequencies beyond the 8 kHz output Nyquist limit while keeping fast 32 KB/sec WAV upload size.
  * - Voiced-frame 85th-percentile RMS calibration (immune to button taps & desk thumps).
  * - Transparent soft-knee peak limiter (linear 1:1 below -2.2 dBFS; zero hard clipping).
@@ -18,7 +18,7 @@ import kotlin.math.sqrt
  */
 object AudioDspProcessor {
 
-    private const val FIR_TAPS = 97
+    private const val FIR_TAPS = 145
     const val FIR_DELAY = FIR_TAPS / 2
     private const val FIR_CUTOFF_NORM = 0.14583333333333334 // 7,000 Hz @ 48,000 Hz
     private const val TARGET_VOICED_RMS = 4200.0 // ~ -17.8 dBFS optimal conversational level
@@ -63,7 +63,7 @@ object AudioDspProcessor {
 
     /**
      * Stateful streaming decimator converting continuous 48 kHz mono float samples
-     * into anti-aliased 16 kHz PCM16 normalized floats without seam clicks across chunks.
+     * into anti-aliased 16 kHz PCM16 without seam clicks across chunks.
      */
     class Streaming48To16Decimator {
         private val history = DoubleArray(FIR_TAPS - 1)
@@ -84,10 +84,11 @@ object AudioDspProcessor {
             // arbitrary AudioRecord reads, including partial reads at Stop.
             var idx = histLen + phase
             while (idx < totalLen) {
-                var acc = 0.0
                 val base = idx - histLen
-                for (t in 0 until FIR_TAPS) {
-                    acc += work[base + t] * blackman48To16Kernel[t]
+                var acc = work[base + FIR_DELAY] * blackman48To16Kernel[FIR_DELAY]
+                for (t in 0 until FIR_DELAY) {
+                    // The symmetric FIR has identical weights on both sides.
+                    acc += (work[base + t] + work[idx - t]) * blackman48To16Kernel[t]
                 }
                 if (outCount < outList.size) {
                     outList[outCount++] = acc.roundToInt().coerceIn(-32768, 32767).toShort()

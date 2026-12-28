@@ -1,6 +1,6 @@
 # Google Authentication Setup
 
-1. Create an Android OAuth 2.0 Client ID (with your app's `com.svaram.app` package name and SHA-1 signing certificate fingerprint) **and** a Web Application OAuth 2.0 Client ID in Google Cloud Console.
+1. Create an Android OAuth 2.0 Client ID (with your app's `com.swaram.voiceapp` package name and SHA-1 signing certificate fingerprint) **and** a Web Application OAuth 2.0 Client ID in Google Cloud Console.
 2. Pass the **Web Client ID** as:
    - `GOOGLE_CLIENT_ID` in `apps/api/.env` (and Vercel).
    - `--dart-define=GOOGLE_SERVER_CLIENT_ID=<web-client-id>` when building `apps/mobile`.

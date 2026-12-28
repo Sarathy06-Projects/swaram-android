@@ -175,7 +175,7 @@ export async function getPlanCatalog(db: AnyDb) {
     inArray(subscriptionProducts.productId, [config.freeProductId, ...config.paidProductIds]),
   ));
   return catalog.filter((product) => product.billingPeriod === "free" ||
-    (process.env.GOOGLE_PLAY_PACKAGE_NAME === "com.svaram.app" &&
+    (process.env.GOOGLE_PLAY_PACKAGE_NAME === "com.swaram.voiceapp" &&
      Boolean(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?.trim())));
 
 }

@@ -24,7 +24,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.svaram.app"
+        applicationId = "com.swaram.voiceapp"
         minSdk = 26
         targetSdk = 36
         versionCode = flutter.versionCode

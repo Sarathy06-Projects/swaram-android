@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../app/providers.dart';
 import '../../core/permissions/permission_state.dart';
+import '../../core/services/legal_links.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
 import '../../shared/widgets/menu_style.dart';
@@ -78,11 +79,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   Future<void> _accessibilitySettings({bool enableBubble = false}) async {
-    final enabled = ref.read(permissionControllerProvider).snapshot.accessibility;
+    final enabled =
+        ref.read(permissionControllerProvider).snapshot.accessibility;
     if (!enabled && !await confirmAccessibility(context)) return;
     if (!mounted) return;
     _pendingEnableBubbleAfterResume = enableBubble;
-    await ref.read(permissionControllerProvider.notifier).openAccessibilitySettings();
+    await ref
+        .read(permissionControllerProvider.notifier)
+        .openAccessibilitySettings();
   }
 
   Future<void> _loadBubbleState() async {
@@ -149,8 +153,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? SvaramTheme.skyBorder : SvaramTheme.primaryBlueDark;
     final textSecondary = context.muted;
-    final maxDurationText =
-        usage.isPaid ? 'Up to 3 hours' : '2 min (Free)';
+    final maxDurationText = usage.isPaid ? 'Up to 3 hours' : '2 min (Free)';
 
     return MenuScaffold(
         tab: SvaramNavTab.settings,
@@ -214,7 +217,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     ListTile(
                       leading: narrow
                           ? null
-                          : const MenuIcon(LucideIcons.layoutGrid, MenuTone.blue),
+                          : const MenuIcon(
+                              LucideIcons.layoutGrid, MenuTone.blue),
                       title: const Text('Widget settings'),
                       subtitle: const Text('Customize the dictation widget'),
                       trailing: Icon(LucideIcons.chevronRight,
@@ -375,6 +379,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 narrow: narrow,
                 children: [
                   ListTile(
+                    title: const Text('Privacy Policy'),
+                    trailing: Icon(LucideIcons.externalLink,
+                        size: 18, color: context.muted),
+                    onTap: () => LegalLinks.open(LegalLinks.privacy),
+                  ),
+                  ListTile(
+                    title: const Text('Terms of Use'),
+                    trailing: Icon(LucideIcons.externalLink,
+                        size: 18, color: context.muted),
+                    onTap: () => LegalLinks.open(LegalLinks.terms),
+                  ),
+                  ListTile(
+                    title: const Text('Account deletion help'),
+                    trailing: Icon(LucideIcons.externalLink,
+                        size: 18, color: context.muted),
+                    onTap: () => LegalLinks.open(LegalLinks.accountDeletion),
+                  ),
+                  ListTile(
                     leading: narrow
                         ? null
                         : const MenuIcon(LucideIcons.history, MenuTone.blue),
@@ -453,12 +475,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       );
                       if (confirmed == true) {
                         try {
-                          await ref.read(authControllerProvider.notifier).deleteAccount();
+                          await ref
+                              .read(authControllerProvider.notifier)
+                              .deleteAccount();
                           if (context.mounted) context.go('/onboarding');
                         } catch (_) {
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                              content: Text('Could not confirm account deletion. Check your connection and try again.'),
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(const SnackBar(
+                              content: Text(
+                                  'Could not confirm account deletion. Check your connection and try again.'),
                             ));
                           }
                         }

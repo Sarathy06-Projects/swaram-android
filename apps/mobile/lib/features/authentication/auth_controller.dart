@@ -208,7 +208,7 @@ class AuthController extends StateNotifier<AuthState> {
       String friendly = 'Google sign-in failed (${e.code}).';
       if (details.contains('10') || details.contains('developer')) {
         friendly =
-            'Google OAuth configuration error (ApiException 10). Confirm package name com.svaram.app and debug SHA-1 match Google Cloud Console, and add your Google account to OAuth Test Users.';
+            'Google OAuth configuration error (ApiException 10). Confirm package name com.swaram.voiceapp and debug SHA-1 match Google Cloud Console, and add your Google account to OAuth Test Users.';
       } else if (details.contains('7') || details.contains('network')) {
         friendly = 'Network error during Google sign-in. Check your internet connection.';
       } else if (details.contains('12500') || details.contains('consent')) {

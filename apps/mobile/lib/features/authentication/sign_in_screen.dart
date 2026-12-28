@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/config/app_config.dart';
+import '../../core/services/legal_links.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_loaders.dart';
 import '../languages/languages_controller.dart';
@@ -21,6 +23,27 @@ class SignInScreen extends ConsumerStatefulWidget {
 
 class _SignInScreenState extends ConsumerState<SignInScreen> {
   bool _preparingWorkspace = false;
+  late final TapGestureRecognizer _termsRecognizer = TapGestureRecognizer()
+    ..onTap = () => _openLegal(LegalLinks.terms);
+  late final TapGestureRecognizer _privacyRecognizer = TapGestureRecognizer()
+    ..onTap = () => _openLegal(LegalLinks.privacy);
+
+  Future<void> _openLegal(Uri url) async {
+    final opened = await LegalLinks.open(url);
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Could not open the page. Please try again.')),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _termsRecognizer.dispose();
+    _privacyRecognizer.dispose();
+    super.dispose();
+  }
 
   Future<void> _onAuthenticated() async {
     setState(() => _preparingWorkspace = true);
@@ -327,7 +350,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         letterSpacing: 0.1,
         color: Colors.white);
     const link = TextStyle(decoration: TextDecoration.underline);
-    return const Padding(
+    return Padding(
         padding: EdgeInsets.symmetric(horizontal: 10),
         child: Column(children: [
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -341,9 +364,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           Text.rich(
               TextSpan(style: caption, children: [
                 TextSpan(text: 'By continuing, you agree to our '),
-                TextSpan(text: 'Terms', style: link),
+                TextSpan(
+                    text: 'Terms', style: link, recognizer: _termsRecognizer),
                 TextSpan(text: ' and '),
-                TextSpan(text: 'Privacy Policy', style: link),
+                TextSpan(
+                    text: 'Privacy Policy',
+                    style: link,
+                    recognizer: _privacyRecognizer),
                 TextSpan(text: '.'),
               ]),
               textAlign: TextAlign.center),

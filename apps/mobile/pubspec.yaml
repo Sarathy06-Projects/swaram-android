@@ -21,6 +21,7 @@ dependencies:
   crypto: ^3.0.6
   intl: ^0.20.2
   lucide_icons_flutter: ^4.0.5
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

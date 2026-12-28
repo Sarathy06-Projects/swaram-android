@@ -1,10 +1,18 @@
 # Swaram Play release checklist
 
+## Play Console declarations
+
+Before accepting the Developer Program Policies declaration, review the current Play policies against the uploaded bundle and complete all App content forms. In particular, verify the AccessibilityService disclosure and consent, microphone foreground service declaration, Data safety answers, account deletion, app access instructions, and store listing. The sign-in and Settings screens link to the website Privacy Policy and Terms. Deploy the website pages first, then check the live links from a Play-installed build.
+
+Accept Play App Signing in Play Console for `com.swaram.voiceapp`, upload a release AAB signed with the upload key, and use the Play app signing certificate SHA-1 for the Android OAuth client. The upload key and Play app signing key can have different certificates.
+
+The account owner must review the US export laws declaration, including the app's encryption and any applicable export requirements, before accepting it. Source code alone cannot establish that legal attestation.
+
 ## Local signing
 
 The Android app reads an existing `apps/mobile/android/key.properties` first, then `~/.swaram-play/key.properties`. The upload keystore is `~/.swaram-play/upload.p12` with alias `upload`. Keep the keystore and the passwords in separate encrypted backups. The PEM file contains the public certificate. Never upload the private key as an app asset or commit the properties file.
 
-Use Play App Signing. Register the **Play app signing** SHA-1 for the Android OAuth client with package `com.svaram.app`. The local upload certificate is different. Configure the web OAuth client ID on the API and in the Flutter build. Confirm Google sign-in on a Play-installed build.
+Use Play App Signing. Register the **Play app signing** SHA-1 for the Android OAuth client with package `com.swaram.voiceapp`. The local upload certificate is different. Configure the web OAuth client ID on the API and in the Flutter build. Confirm Google sign-in on a Play-installed build.
 
 ## Build and review
 
@@ -24,7 +32,7 @@ Check the signer against the upload certificate. Version code and name come from
 
 ## Before publishing
 
-- Supply working privacy, terms, support and external account deletion destinations. Wire the sign-in labels and an in-app privacy link. Check [account deletion](https://support.google.com/googleplay/android-developer/answer/13327111) both on the web and in Settings, including failed requests and cancellation of recurring payments.
+- Supply working [privacy](https://swaram.resonance.org.in/privacy.html), [terms](https://swaram.resonance.org.in/terms.html), [support](mailto:projects.sarathy@gmail.com) and [external account deletion](https://swaram.resonance.org.in/delete-account.html) destinations. Check [account deletion](https://support.google.com/googleplay/android-developer/answer/13327111) both on the web and in Settings, including failed requests and cancellation of recurring payments.
 - Complete Data safety, app access, target audience, ads and content rating declarations. Review Google identity, cloud transcripts, speech audio sent to Deepgram, purchases, crash reporting if enabled, notes on the device and deletion/retention. Check processor terms before making audio retention claims.
 - Submit the [AccessibilityService declaration](https://support.google.com/googleplay/android-developer/answer/10964491) and show the disclosure, opt-in, text insertion, and manual copy alternative in the review video. Test with Accessibility declined. Verify the floating app permission, [microphone foreground service](https://support.google.com/googleplay/android-developer/answer/13392821), notification, and cancellation on current Android devices.
 - Check the listing, store icon, feature graphic, screenshots, support details, territories, prices and testing eligibility in Play Console. Complete required testing before requesting production access.

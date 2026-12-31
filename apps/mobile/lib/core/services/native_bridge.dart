@@ -120,9 +120,18 @@ class NativeBridge {
   Future<void> manageSubscriptions() =>
       _method.invokeMethod<void>('manageSubscriptions');
 
+  Future<bool> disableAccessibilityAssistant() async =>
+      await _method.invokeMethod<bool>('disableAccessibilityAssistant') ?? false;
+
   Future<void> openAccessibilitySettings() async {
     await _method.invokeMethod('openAccessibilitySettings');
   }
+
+  Future<bool> isCopyBubble() async =>
+      await _method.invokeMethod<bool>('isCopyBubble') ?? false;
+
+  Future<void> setCopyBubble(bool enabled) =>
+      _method.invokeMethod<void>('setCopyBubble', enabled);
 
   Future<void> showOverlayBubble() async {
     await _method.invokeMethod('showOverlayBubble');

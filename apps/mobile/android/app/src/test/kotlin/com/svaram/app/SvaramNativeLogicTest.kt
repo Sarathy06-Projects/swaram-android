@@ -23,6 +23,17 @@ import org.junit.Test
 
 class SvaramNativeLogicTest {
     @Test
+    fun paymentFieldsAreExcludedEvenWhenEditableAndNotMarkedAsPasswords() {
+        fun checkTarget(pkg: String) = InputTargetInspector.evaluateEligibility(
+            pkg, "com.swaram.voiceapp", true, true, true, false, 1, 300, 80,
+        )
+        for (pkg in listOf("com.google.android.apps.nbu.paisa.user", "in.org.npci.upiapp", "com.phonepe.app", "net.one97.paytm")) {
+            assertEquals(TargetEligibilityReason.PAYMENT_APP, checkTarget(pkg))
+        }
+        assertEquals(TargetEligibilityReason.ELIGIBLE, checkTarget("com.example.notes"))
+    }
+
+    @Test
     fun englishMixingPreservesThePrimaryLanguageAndRecognizedWords() {
         for (code in listOf("ta", "kn", "te", "ml", "ur", "hi", "fr", "de", "zh-HK")) {
             val prefs = SpeechConfigSnapshot(

@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 
 enum class InsertionOutcome(val wireValue: String) {
+    COPIED("COPIED"),
+    COPY_FAILED("COPY_FAILED"),
     REVIEW_LANGUAGE("REVIEW_LANGUAGE"),
     INSERTED("INSERTED"),
     RESTRICTED_FIELD("RESTRICTED_FIELD"),

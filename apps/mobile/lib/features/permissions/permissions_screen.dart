@@ -19,6 +19,18 @@ class PermissionsScreen extends ConsumerStatefulWidget {
 class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
     with WidgetsBindingObserver {
   bool _finishing = false;
+  bool _copyBubble = false;
+
+  Future<void> _refreshPermissions() async {
+    await ref.read(permissionControllerProvider.notifier).refresh();
+    if (!mounted) return;
+    try {
+      final enabled = await ref.read(nativeBridgeProvider).isCopyBubble();
+      if (mounted) setState(() => _copyBubble = enabled);
+    } catch (_) {
+      // Keep the microphone controls usable if the platform is unavailable.
+    }
+  }
 
   Future<void> _continue() async {
     if (!widget.requiredSetup) {
@@ -53,14 +65,13 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    Future.microtask(
-        () => ref.read(permissionControllerProvider.notifier).refresh());
+    Future.microtask(_refreshPermissions);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      ref.read(permissionControllerProvider.notifier).refresh();
+      _refreshPermissions();
     }
   }
 
@@ -79,8 +90,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary =
         isDark ? SvaramTheme.darkTextPrimary : SvaramTheme.textPrimary;
-    final allDone = snapshot.isReadyForDictation &&
-        (!widget.requiredSetup || (snapshot.overlay && snapshot.accessibility));
+    final allDone = snapshot.isReadyForDictation;
 
     return SvaramAmbientScaffold(
       body: Center(
@@ -94,9 +104,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      widget.requiredSetup || allDone
-                          ? 'Ready to dictate'
-                          : 'Set up dictation',
+                      allDone ? 'Ready to dictate' : 'Set up dictation',
                       style: TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.w700,
@@ -141,38 +149,40 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                       onOpenSettings: controller.openAppSettings,
                     ),
                     const SizedBox(height: 14),
-                    ExpansionTile(
-                      initiallyExpanded: widget.requiredSetup,
-                      title: Text(widget.requiredSetup
-                          ? 'Automatic insertion'
-                          : 'Automatic insertion (optional)'),
-                      subtitle: Text(widget.requiredSetup
-                          ? 'Required for setup. Some payment apps may block payments while Accessibility is enabled.'
-                          : 'Some payment apps may block payments when Accessibility is on. You can leave it off and copy text from Swaram.'),
-                      children: [
-                        _OverlayPermissionCard(
-                          status: snapshot.overlayStatus,
-                          isLoading: permState.activeAction ==
-                              PermissionActionType.overlay,
-                          isBusy: permState.isBusy,
-                          onEnable: controller.openOverlaySettings,
-                        ),
-                        const SizedBox(height: 14),
-                        _AccessibilityPermissionCard(
-                          status: snapshot.accessibilityStatus,
-                          isLoading: permState.activeAction ==
-                              PermissionActionType.accessibility,
-                          isBusy: permState.isBusy,
-                          onEnable: () async {
-                            if (await confirmAccessibility(context,
-                                    requiredForSetup: widget.requiredSetup) &&
-                                mounted) {
-                              await controller.openAccessibilitySettings();
-                            }
-                          },
-                        ),
-                      ],
-                    ),
+                    if (_copyBubble)
+                      const ListTile(
+                        title: Text('Always-on bubble'),
+                        subtitle: Text(
+                            'Dictation copies to your clipboard. Change modes in Settings.'),
+                      )
+                    else
+                      ExpansionTile(
+                        title: const Text('Automatic insertion (optional)'),
+                        subtitle: const Text(
+                            'Some payment apps may block payments when Accessibility is on. You can leave it off and copy text from Swaram.'),
+                        children: [
+                          _OverlayPermissionCard(
+                            status: snapshot.overlayStatus,
+                            isLoading: permState.activeAction ==
+                                PermissionActionType.overlay,
+                            isBusy: permState.isBusy,
+                            onEnable: controller.openOverlaySettings,
+                          ),
+                          const SizedBox(height: 14),
+                          _AccessibilityPermissionCard(
+                            status: snapshot.accessibilityStatus,
+                            isLoading: permState.activeAction ==
+                                PermissionActionType.accessibility,
+                            isBusy: permState.isBusy,
+                            onEnable: () async {
+                              if (await confirmAccessibility(context) &&
+                                  mounted) {
+                                await controller.openAccessibilitySettings();
+                              }
+                            },
+                          ),
+                        ],
+                      ),
                     const SizedBox(height: 14),
                     _NotificationPermissionCard(
                       status: snapshot.notificationStatus,
@@ -420,18 +430,7 @@ class _NotificationPermissionCard extends StatelessWidget {
       description:
           'Displays recording controls, setup alerts, and usage updates.',
       bottomRow: isGranted
-          ? Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Expanded(child: _EnabledActiveRow()),
-                const SizedBox(width: 8),
-                TextButton(
-                  key: const Key('permissions_send_test_notification'),
-                  onPressed: isBusy ? null : onSendTest,
-                  child: const Text('Test alert'),
-                ),
-              ],
-            )
+          ? const _EnabledActiveRow()
           : _ActionStatusRow(
               statusText: isPermanent ? 'Permission denied' : 'Not enabled',
               buttonLabel: isPermanent ? 'Open Settings' : 'Enable',

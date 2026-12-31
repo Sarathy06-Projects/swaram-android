@@ -74,6 +74,7 @@ class SvaramRecordingService : Service() {
     private val workerExecutor = Executors.newFixedThreadPool(2)
 
     private var activeSource: String = SOURCE_APP
+    private var copyAtStart = false
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private var maxDurationSeconds: Int = 120
@@ -183,7 +184,7 @@ class SvaramRecordingService : Service() {
         }
 
         activeSource = source
-        activeSource = source
+        copyAtStart = NativeSessionStore.isCopyBubble(this)
         maxDurationSeconds = NativeSessionStore.getMaxRecordingSeconds(this)
         // Capture speech configuration once per session so mid-recording edits apply only to the next session.
         val captureGeneration = ++generation
@@ -344,7 +345,7 @@ class SvaramRecordingService : Service() {
         }
 
         val shouldUseFlutterPipeline =
-            activeSource == SOURCE_APP && RecordingEventBus.hasActiveListener()
+            !copyAtStart && activeSource == SOURCE_APP && RecordingEventBus.hasActiveListener()
 
         if (shouldUseFlutterPipeline) {
             hasRunningSession = false
@@ -380,7 +381,10 @@ class SvaramRecordingService : Service() {
         val deliveryGeneration = generation
         val snapshot = activeSessionConfig
         fun insertOutcome(text: String, detectedLanguage: String?): String {
-            if (text.isEmpty()) return InsertionOutcome.EMPTY_TEXT.wireValue
+            if (text.isBlank()) return InsertionOutcome.EMPTY_TEXT.wireValue
+            val copyNow = NativeSessionStore.isCopyBubble(this)
+            if (copyAtStart != copyNow) return InsertionOutcome.TARGET_LOST.wireValue
+            if (copyAtStart) return SvaramOverlayService.copyTranscript(this, text).wireValue
             val selected = snapshot.recognitionLanguages
             val detected = detectedLanguage?.substringBefore('-')?.lowercase()
             if (detected != null && detected != "multi" && selected.isNotEmpty() &&

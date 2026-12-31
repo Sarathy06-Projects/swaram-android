@@ -23,6 +23,7 @@ enum class TargetEligibilityReason {
     ELIGIBLE,
     NO_TARGET,
     SELF_PACKAGE,
+    PAYMENT_APP,
     NOT_EDITABLE,
     NOT_ENABLED,
     NOT_VISIBLE,
@@ -54,6 +55,17 @@ data class InputTargetMetadata(
  * and rejects password/PIN fields without ever reading or logging field text.
  */
 object InputTargetInspector {
+    private val paymentApps = setOf(
+        "com.google.android.apps.nbu.paisa.user", // Google Pay India
+        "com.google.android.apps.walletnfcrel",
+        "in.org.npci.upiapp", // BHIM
+        "com.phonepe.app",
+        "net.one97.paytm",
+        "com.dreamplug.androidapp",
+    )
+
+    fun isPaymentApp(pkg: String?) = pkg != null && pkg in paymentApps
+
     private const val TYPE_MASK_CLASS = 0x0000000f
     private const val TYPE_MASK_VARIATION = 0x00000ff0
     private const val TYPE_CLASS_TEXT = 0x00000001
@@ -93,6 +105,7 @@ object InputTargetInspector {
         val pkg = packageName?.trim().orEmpty()
         if (pkg.isEmpty()) return TargetEligibilityReason.NO_TARGET
         if (pkg == ownPackageName) return TargetEligibilityReason.SELF_PACKAGE
+        if (isPaymentApp(pkg)) return TargetEligibilityReason.PAYMENT_APP
         if (isPassword || isSensitiveInputType(inputType)) {
             return TargetEligibilityReason.PASSWORD_OR_PIN
         }
@@ -145,9 +158,10 @@ object InputTargetInspector {
             return TargetEligibilityReason.NO_TARGET to null
         }
 
+        val pkg = node.packageName?.toString()?.trim().orEmpty()
+        if (isPaymentApp(pkg)) return TargetEligibilityReason.PAYMENT_APP to null
         val rect = Rect()
         node.getBoundsInScreen(rect)
-        val pkg = node.packageName?.toString()?.trim().orEmpty()
         val inputType = node.inputType
         val isEditable = node.isEditable
         val isEnabled = node.isEnabled

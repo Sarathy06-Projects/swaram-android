@@ -128,9 +128,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "completePermissionSetup" -> {
                     val permissions = PermissionManager.getPermissionSnapshot(this)
-                    val ready = listOf("microphone", "overlay", "accessibility").all {
-                        permissions[it] == true
-                    }
+                    val ready = permissions["microphone"] == true
                     result.success(ready && getSharedPreferences("swaram_install_setup", MODE_PRIVATE)
                         .edit().putBoolean("complete", true).commit())
                 }
@@ -237,6 +235,7 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                 }
+                "disableAccessibilityAssistant" -> result.success(SvaramAccessibilityService.turnOff())
                 "openAccessibilitySettings" -> {
                     val opened = PermissionManager.openAccessibilitySettings(this)
                     if (opened) {
@@ -247,6 +246,23 @@ class MainActivity : FlutterActivity() {
                             "Accessibility settings screen is unavailable on this device",
                             null,
                         )
+                    }
+                }
+                "isCopyBubble" -> result.success(NativeSessionStore.isCopyBubble(this))
+                "setCopyBubble" -> {
+                    val enabled = call.arguments == true
+                    NativeSessionStore.preferCopyBubble(this, enabled)
+                    if (enabled && !OverlayPermissionManager.hasOverlayPermission(this)) {
+                        result.error("OVERLAY_PERMISSION_DENIED", "Allow display over other apps first.", null)
+                    } else {
+                        if (enabled) {
+                            SvaramAccessibilityService.turnOff()
+                            SvaramOverlayService.enableCopyBubble(this)
+                        } else {
+                            SvaramOverlayService.releaseCopyBubble(this)
+                            stopService(Intent(this, SvaramOverlayService::class.java))
+                        }
+                        result.success(true)
                     }
                 }
                 "showOverlayBubble" -> {
@@ -330,6 +346,10 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "clearNativeSession" -> {
+                    if (NativeSessionStore.isCopyBubble(this)) {
+                        SvaramOverlayService.releaseCopyBubble(this)
+                        stopService(Intent(this, SvaramOverlayService::class.java))
+                    }
                     NativeSessionStore.clearSessionToken(this)
                     DictationWidget.clearUsage(this)
                     result.success(true)
@@ -425,6 +445,13 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (NativeSessionStore.wantsCopyBubble(this)) {
+            if (OverlayPermissionManager.hasOverlayPermission(this)) SvaramOverlayService.enableCopyBubble(this)
+            else {
+                SvaramOverlayService.releaseCopyBubble(this)
+                stopService(Intent(this, SvaramOverlayService::class.java))
+            }
+        }
         val snapshot = PermissionManager.getPermissionSnapshot(this)
         RecordingEventBus.emit("permissions_changed", snapshot)
         SvaramAccessibilityService.recheckContext()

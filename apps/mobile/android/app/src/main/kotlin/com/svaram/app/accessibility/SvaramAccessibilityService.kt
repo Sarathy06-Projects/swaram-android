@@ -48,6 +48,8 @@ class SvaramAccessibilityService : AccessibilityService() {
 
     private var screenOffReceiverRegistered = false
     private var isDestroyed = false
+    private var paymentVisible = false
+    private var disabling = false
     private var urgentEvalPending = false
     private var contentEvalPending = false
 
@@ -87,7 +89,14 @@ class SvaramAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         isDestroyed = false
+        disabling = false
+        paymentVisible = false
         activeInstance = this
+        if (NativeSessionStore.isCopyBubble(this)) {
+            disabling = true
+            disableSelf()
+            return
+        }
         NativeSessionStore.ensureDefaultAutoBubbleIfUnset(this)
 
         if (!screenOffReceiverRegistered) {
@@ -105,8 +114,16 @@ class SvaramAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (isDestroyed || event == null) return
+        if (isDestroyed || disabling || event == null) return
         val pkg = event.packageName?.toString()
+        if (InputTargetInspector.isPaymentApp(pkg)) {
+            suspendForPayment()
+            return
+        }
+        if (paymentVisible) {
+            scheduleUrgentEvaluation()
+            return
+        }
         // Never react to Swaram's own UI/overlay windows as input targets.
         if (pkg == packageName) return
 
@@ -159,7 +176,7 @@ class SvaramAccessibilityService : AccessibilityService() {
         if (activeInstance === this) {
             activeInstance = null
         }
-        SvaramOverlayService.hideAutomatic(this, force = true)
+        if (!NativeSessionStore.isCopyBubble(this)) stopService(Intent(this, SvaramOverlayService::class.java))
     }
 
     /**
@@ -231,12 +248,36 @@ class SvaramAccessibilityService : AccessibilityService() {
         stateMachine.onScreenOff()
         clearFocusedNode()
         clearEventInputNode()
-        SvaramOverlayService.hideAutomatic(this, force = true)
+        stopService(Intent(this, SvaramOverlayService::class.java))
         emitStateChanged()
     }
 
+    private fun suspendForPayment() {
+        if (paymentVisible) return
+        paymentVisible = true
+        handleScreenOff()
+    }
+
+    private fun paymentWindowActive(): Boolean {
+        val root = runCatching { rootInActiveWindow }.getOrNull()
+        val pkg = root?.packageName?.toString()
+        safeRecycle(root, keep = null)
+        if (InputTargetInspector.isPaymentApp(pkg)) {
+            suspendForPayment()
+        } else if (paymentVisible && !pkg.isNullOrBlank() && pkg != "com.android.systemui") {
+            // Keyboard or overlay events alone must not unlock a protected target.
+            val app = runCatching { windows.firstOrNull {
+                it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.isActive || it.isFocused)
+            }?.root }.getOrNull()
+            val foreground = app?.packageName?.toString()
+            safeRecycle(app, keep = null)
+            if (foreground == pkg) paymentVisible = false
+        }
+        return paymentVisible
+    }
+
     private fun evaluateActiveContext() {
-        if (isDestroyed) return
+        if (isDestroyed || disabling || paymentWindowActive()) return
 
         val (imeVisible, imeTopY) = detectInputMethodWindow()
         val resolved = resolveFocusedInputNode(imeVisible = imeVisible)
@@ -262,6 +303,7 @@ class SvaramAccessibilityService : AccessibilityService() {
     }
 
     private fun applyOverlayTransition(transition: AssistantStateMachine.Transition) {
+        if (paymentVisible || disabling) return
         if (!OverlayPermissionManager.hasOverlayPermission(this)) {
             if (transition.shouldHideBubble) {
                 SvaramOverlayService.hideAutomatic(this)
@@ -390,7 +432,7 @@ class SvaramAccessibilityService : AccessibilityService() {
                 if (fallbackWindowPkg == null && winPkg != null && winPkg != packageName) {
                     fallbackWindowPkg = winPkg
                 }
-                if (winPkg == packageName) {
+                if (winPkg == packageName || InputTargetInspector.isPaymentApp(winPkg)) {
                     safeRecycle(winRoot, keep = null)
                     continue
                 }
@@ -511,6 +553,7 @@ class SvaramAccessibilityService : AccessibilityService() {
     }
 
     fun captureTargetSessionForRecording() {
+        if (disabling || paymentWindowActive()) return
         mainHandler.removeCallbacks(resetAfterSuccessRunnable)
         val live = resolveFocusedInputNode(imeVisible = stateMachine.keyboardVisible)
         if (live != null) {
@@ -525,6 +568,7 @@ class SvaramAccessibilityService : AccessibilityService() {
 
     fun notifyRecordingCancelled() {
         recordingTargetSession = null
+        if (paymentVisible || disabling) return
         val autoEnabled = NativeSessionStore.isFloatingBubbleEnabled(this)
         val next = stateMachine.onRecordingCancelled(autoEnabled)
         emitStateChanged()
@@ -543,6 +587,7 @@ class SvaramAccessibilityService : AccessibilityService() {
      * and inserts text directly into the focused node using AccessibilityNodeInfo.ACTION_SET_TEXT.
      */
     fun performDirectTextInsertion(dictatedText: String): InsertionOutcome {
+        if (isDestroyed || disabling || paymentWindowActive()) return InsertionOutcome.RESTRICTED_FIELD
         if (dictatedText.trim().isEmpty()) {
             stateMachine.onInsertionFailed()
             emitStateChanged()
@@ -594,6 +639,16 @@ class SvaramAccessibilityService : AccessibilityService() {
 
         fun isConnected(): Boolean = activeInstance != null
 
+        fun overlayBlocked() = activeInstance?.let { it.paymentVisible || it.disabling } == true
+
+        fun turnOff(): Boolean {
+            val service = activeInstance ?: return false
+            service.disabling = true
+            service.handleScreenOff()
+            service.disableSelf()
+            return true
+        }
+
         fun currentStateWireValue(): String =
             activeInstance?.stateMachine?.currentState?.wireValue ?: AssistantState.HIDDEN.wireValue
 
@@ -611,6 +666,7 @@ class SvaramAccessibilityService : AccessibilityService() {
 
         fun insertTextIntoActiveTarget(text: String): InsertionOutcome {
             val svc = activeInstance ?: return InsertionOutcome.TARGET_LOST
+            if (NativeSessionStore.isCopyBubble(svc)) return InsertionOutcome.RESTRICTED_FIELD
             return svc.performDirectTextInsertion(text)
         }
 

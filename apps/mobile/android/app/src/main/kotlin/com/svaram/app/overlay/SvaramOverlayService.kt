@@ -91,6 +91,8 @@ class SvaramOverlayService : Service() {
     private var currentImeTopY: Int = 0
     private var currentTargetRect: Rect? = null
     private var lastStartId: Int = 0
+    private var touchActive = false
+    private var deferredMode: BubbleMode? = null
 
     private var recordingWave: RecordingWaveView? = null
     private var statusBadgeDot: View? = null
@@ -114,7 +116,7 @@ class SvaramOverlayService : Service() {
         }
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent?): IBinder = android.os.Binder()
 
     override fun onCreate() {
         super.onCreate()
@@ -124,11 +126,19 @@ class SvaramOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        val copyMode = NativeSessionStore.isCopyBubble(this)
+        if (copyMode && (intent?.action == ACTION_SHOW_FOR_INPUT || intent?.action == ACTION_HIDE_AUTOMATIC)) {
+            return START_NOT_STICKY
+        }
+        if (!copyMode && SvaramAccessibilityService.overlayBlocked()) {
+            hideBubbleTemporarily()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_SHOW -> {
                 currentImeTopY = 0
                 currentTargetRect = null
-                showBubble(persistEnabled = true)
+                showBubble(persistEnabled = !copyMode)
             }
             ACTION_SHOW_FOR_INPUT -> {
                 currentImeTopY = intent.getIntExtra(EXTRA_IME_TOP_Y, 0)
@@ -221,7 +231,7 @@ class SvaramOverlayService : Service() {
         lastInsertStatus = insertStatus
         performHaptic()
 
-        if (insertStatus == InsertionOutcome.INSERTED.wireValue) {
+        if (insertStatus == InsertionOutcome.INSERTED.wireValue || insertStatus == InsertionOutcome.COPIED.wireValue) {
             setMode(BubbleMode.SUCCESS)
             mainHandler.postDelayed(autoResetRunnable, 1300L)
         } else {
@@ -238,6 +248,7 @@ class SvaramOverlayService : Service() {
 
     private fun showBubble(persistEnabled: Boolean = true) {
         if (!Settings.canDrawOverlays(this)) {
+            if (NativeSessionStore.isCopyBubble(this)) releaseCopyBubble(this)
             RecordingEventBus.emit("error", mapOf("code" to "OVERLAY_PERMISSION_DENIED"))
             if (persistEnabled) {
                 NativeSessionStore.setFloatingBubbleEnabled(this, false)
@@ -251,7 +262,7 @@ class SvaramOverlayService : Service() {
         }
 
         if (rootContainer != null) {
-            if (bubbleMode == BubbleMode.IDLE) {
+            if (bubbleMode == BubbleMode.IDLE && !touchActive) {
                 renderBubbleContent()
                 clampAndUpdateLayout(snapToEdge = true)
             }
@@ -295,7 +306,43 @@ class SvaramOverlayService : Service() {
         hasAnchorBubblePosition = true
 
         val container = object : FrameLayout(this) {
+            private var downX = 0f
+            private var downY = 0f
+            private var originX = 0
+            private var originY = 0
+            private var dragging = false
+            private var genericDrag = false
+            override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+                if (!genericDrag) return false
+                if (event.actionMasked == MotionEvent.ACTION_MOVE &&
+                    hypot((event.rawX - downX).toDouble(), (event.rawY - downY).toDouble()) >
+                    ViewConfiguration.get(context).scaledTouchSlop) {
+                    dragging = true
+                    return true
+                }
+                return dragging
+            }
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (!dragging) return super.onTouchEvent(event)
+                val params = this@SvaramOverlayService.layoutParams
+                if (event.actionMasked == MotionEvent.ACTION_MOVE && params != null) {
+                    params.x = originX + (event.rawX - downX).toInt()
+                    params.y = originY + (event.rawY - downY).toInt()
+                    clampAndUpdateLayout(snapToEdge = false)
+                }
+                return true
+            }
+
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    touchActive = true
+                    genericDrag = bubbleMode != BubbleMode.IDLE
+                    dragging = false
+                    downX = ev.rawX
+                    downY = ev.rawY
+                    originX = this@SvaramOverlayService.layoutParams?.x ?: 0
+                    originY = this@SvaramOverlayService.layoutParams?.y ?: 0
+                }
                 if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE &&
                     isDismissibleMenuMode(bubbleMode) &&
                     (SystemClock.uptimeMillis() - modeChangedAtMs) > 120L
@@ -303,7 +350,23 @@ class SvaramOverlayService : Service() {
                     setMode(BubbleMode.IDLE)
                     return true
                 }
-                return super.dispatchTouchEvent(ev)
+                val handled = super.dispatchTouchEvent(ev)
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    touchActive = false
+                    if (dragging) {
+                        val position = this@SvaramOverlayService.layoutParams
+                        if (position != null) {
+                            anchorBubbleX = position.x
+                            anchorBubbleY = position.y
+                            hasAnchorBubblePosition = true
+                            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                                .putInt(KEY_X, position.x).putInt(KEY_Y, position.y).apply()
+                        }
+                    }
+                    dragging = false
+                    deferredMode?.let { deferredMode = null; setMode(it) }
+                }
+                return handled
             }
         }
         try {
@@ -314,6 +377,7 @@ class SvaramOverlayService : Service() {
             clampAndUpdateLayout(snapToEdge = true)
             RecordingEventBus.emit("overlay_shown")
         } catch (e: Exception) {
+            if (NativeSessionStore.isCopyBubble(this)) releaseCopyBubble(this)
             rootContainer = null
             layoutParams = null
             recordingWave = null
@@ -336,6 +400,7 @@ class SvaramOverlayService : Service() {
     }
 
     private fun setMode(mode: BubbleMode) {
+        if (touchActive) { deferredMode = mode; return }
         val previousMode = bubbleMode
         val params = layoutParams
         if (previousMode == BubbleMode.IDLE && mode != BubbleMode.IDLE && params != null) {
@@ -455,7 +520,7 @@ class SvaramOverlayService : Service() {
                 hoveringCloseTarget = false
                 hideCloseTargetOverlay()
                 performHaptic()
-                setMode(BubbleMode.OPTIONS_MENU)
+                deferredMode = BubbleMode.OPTIONS_MENU
             }
         }
 
@@ -545,7 +610,7 @@ class SvaramOverlayService : Service() {
                         true
                     } else if (dropToClose) {
                         performHaptic()
-                        hideBubbleTemporarily()
+                        dismissBubble()
                         true
                     } else if (moved) {
                         clampAndUpdateLayout(snapToEdge = true, persistPosition = true)
@@ -557,6 +622,10 @@ class SvaramOverlayService : Service() {
                                 this,
                                 source = SvaramRecordingService.SOURCE_OVERLAY,
                             )
+                        } else if (NativeSessionStore.isCopyBubble(this) && Build.VERSION.SDK_INT >= 30) {
+                            startActivity(Intent(this, BubbleRecordingActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                            })
                         } else {
                             SvaramRecordingService.startRecording(
                                 this,
@@ -742,7 +811,7 @@ class SvaramOverlayService : Service() {
             elevation = dp(10).toFloat()
             addView(
                 TextView(this@SvaramOverlayService).apply {
-                    text = "✓ Inserted"
+                    text = if (lastInsertStatus == InsertionOutcome.COPIED.wireValue) "✓ Copied" else "✓ Inserted"
                     setTextColor(Color.parseColor("#86EFAC"))
                     textSize = 13f
                     typeface = Typeface.DEFAULT_BOLD
@@ -753,6 +822,7 @@ class SvaramOverlayService : Service() {
 
     private fun buildFallbackCardView(): View {
         val (titleText, reasonText) = when (lastInsertStatus) {
+            InsertionOutcome.COPY_FAILED.wireValue -> "Copy failed" to "Tap Copy to try again."
             InsertionOutcome.REVIEW_LANGUAGE.wireValue -> {
                 "Review transcript" to "Deepgram detected a language outside your selection. Review the text before copying."
             }
@@ -945,18 +1015,10 @@ class SvaramOverlayService : Service() {
             }
             snippets.forEach { snippet ->
                 notesContainer.addView(
-                    makeMenuRow("Insert: ${snippet.title}") {
-                        val outcome = SvaramAccessibilityService.insertTextIntoActiveTarget(snippet.body)
-                        if (outcome == InsertionOutcome.INSERTED) {
-                            performHaptic()
-                            setMode(BubbleMode.SUCCESS)
-                            mainHandler.removeCallbacks(autoResetRunnable)
-                            mainHandler.postDelayed(autoResetRunnable, 1300L)
-                        } else {
-                            lastTranscriptText = snippet.body
-                            lastInsertStatus = outcome.wireValue
-                            setMode(BubbleMode.FALLBACK_CARD)
-                        }
+                    makeMenuRow((if (NativeSessionStore.isCopyBubble(this)) "Copy: " else "Insert: ") + snippet.title) {
+                        val outcome = if (NativeSessionStore.isCopyBubble(this)) copyTranscript(this, snippet.body)
+                            else SvaramAccessibilityService.insertTextIntoActiveTarget(snippet.body)
+                        handleResult(snippet.body, outcome.wireValue)
                     },
                 )
             }
@@ -1004,8 +1066,8 @@ class SvaramOverlayService : Service() {
             },
         )
         menu.addView(
-            makeMenuRow("Hide for now", Color.parseColor("#FCA5A5")) {
-                hideBubbleTemporarily()
+            makeMenuRow(if (NativeSessionStore.isCopyBubble(this)) "Turn off bubble" else "Hide for now", Color.parseColor("#FCA5A5")) {
+                dismissBubble()
             },
         )
         menu.addView(
@@ -1169,9 +1231,8 @@ class SvaramOverlayService : Service() {
     }
 
     private fun copyToClipboard(text: String) {
-        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cb.setPrimaryClip(ClipData.newPlainText("Swaram Transcript", text))
-        Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+        val copied = copyTranscript(this, text) == InsertionOutcome.COPIED
+        Toast.makeText(this, if (copied) "Copied to clipboard" else "Unable to copy", Toast.LENGTH_SHORT).show()
     }
 
     private fun openSvaramApp() {
@@ -1327,7 +1388,13 @@ class SvaramOverlayService : Service() {
         }
     }
 
+    private fun dismissBubble() {
+        if (NativeSessionStore.isCopyBubble(this)) releaseCopyBubble(this)
+        hideBubbleTemporarily()
+    }
+
     private fun hideBubbleAndStop() {
+        if (NativeSessionStore.isCopyBubble(this)) releaseCopyBubble(this)
         mainHandler.removeCallbacksAndMessages(null)
         NativeSessionStore.setFloatingBubbleEnabled(this, false)
         hideCloseTargetOverlay()
@@ -1376,6 +1443,42 @@ class SvaramOverlayService : Service() {
     }
 
     companion object {
+        fun copyTranscript(context: Context, text: String): InsertionOutcome {
+            if (text.isBlank()) return InsertionOutcome.EMPTY_TEXT
+            return try {
+                val clip = ClipData.newPlainText("Swaram Transcript", text)
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(clip)
+                InsertionOutcome.COPIED
+            } catch (_: RuntimeException) {
+                InsertionOutcome.COPY_FAILED
+            }
+        }
+
+        // Keep the non-recording overlay bound only while the user wants it visible.
+        private var copyBinding: android.content.ServiceConnection? = null
+
+        fun enableCopyBubble(context: Context) {
+            val app = context.applicationContext
+            if (copyBinding == null) {
+                val connection = object : android.content.ServiceConnection {
+                    override fun onServiceConnected(name: android.content.ComponentName, service: IBinder) {}
+                    override fun onServiceDisconnected(name: android.content.ComponentName) {}
+                }
+                check(app.bindService(Intent(app, SvaramOverlayService::class.java), connection, Context.BIND_AUTO_CREATE))
+                copyBinding = connection
+            }
+            NativeSessionStore.setCopyBubble(app, true)
+            show(app)
+        }
+
+        fun releaseCopyBubble(context: Context) {
+            NativeSessionStore.setCopyBubble(context, false)
+            copyBinding?.let { context.applicationContext.unbindService(it) }
+            copyBinding = null
+            RecordingEventBus.emit("copy_bubble_disabled")
+        }
+
         const val ACTION_SHOW = "com.svaram.app.overlay.SHOW"
         const val ACTION_SHOW_FOR_INPUT = "com.svaram.app.overlay.SHOW_FOR_INPUT"
         const val ACTION_HIDE = "com.svaram.app.overlay.HIDE"

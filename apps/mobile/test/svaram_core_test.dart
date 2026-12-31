@@ -49,7 +49,7 @@ class _FakeNativeBridge extends NativeBridge {
 
   @override
   Future<bool> completePermissionSetup() async {
-    if (!snapshot.microphone || !snapshot.overlay || !snapshot.accessibility) {
+    if (!snapshot.microphone) {
       return false;
     }
     setupRequired = false;
@@ -71,6 +71,13 @@ class _FakeNativeBridge extends NativeBridge {
   int requestMicCalls = 0;
   int openOverlaySettingsCalls = 0;
   int openAccessibilitySettingsCalls = 0;
+  bool copyBubble = false;
+  @override
+  Future<bool> isCopyBubble() async => copyBubble;
+  @override
+  Future<void> setCopyBubble(bool enabled) async {
+    copyBubble = enabled;
+  }
   int startRecordingCalls = 0;
   int sendTestNotificationCalls = 0;
 
@@ -492,12 +499,12 @@ void main() {
       expect(fakeBridge.openAccessibilitySettingsCalls, 1);
     });
 
-    testWidgets('required setup waits for all three permissions without notifications',
+    testWidgets('initial setup needs only the microphone, without overlay or accessibility',
         (tester) async {
       final bridge = _FakeNativeBridge(
         const PermissionSnapshot(
-          microphoneStatus: MicrophonePermissionStatus.granted,
-          overlayStatus: OverlayPermissionStatus.granted,
+          microphoneStatus: MicrophonePermissionStatus.denied,
+          overlayStatus: OverlayPermissionStatus.notGranted,
           notifications: false,
         ),
       )..setupRequired = true;
@@ -522,19 +529,18 @@ void main() {
 
       final continueButton = find.widgetWithText(FilledButton, 'Continue');
       expect(tester.widget<FilledButton>(continueButton).onPressed, isNull);
-      expect(find.text('Accessibility assistant'), findsOneWidget);
+      expect(find.text('Automatic insertion (optional)'), findsOneWidget);
 
       bridge.snapshot = const PermissionSnapshot(
         microphoneStatus: MicrophonePermissionStatus.granted,
-        overlayStatus: OverlayPermissionStatus.granted,
-        accessibilityStatus: AccessibilityServiceStatus.enabled,
+        overlayStatus: OverlayPermissionStatus.notGranted,
         notifications: false,
       );
       bridge.emitEvent({
         'type': 'permissions_changed',
         'microphone': true,
-        'overlay': true,
-        'accessibility': true,
+        'overlay': false,
+        'accessibility': false,
       });
       await tester.pumpAndSettle();
       await tester.tap(continueButton);
@@ -788,6 +794,46 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(title).hitTestable(), findsOneWidget);
       }
+    });
+
+    testWidgets('copy bubble uses overlay only and can be turned off', (tester) async {
+      final bridge = _FakeNativeBridge(const PermissionSnapshot(
+        microphoneStatus: MicrophonePermissionStatus.granted,
+        overlayStatus: OverlayPermissionStatus.notGranted,
+        notifications: false,
+      ));
+      final storage = _InMemorySessionStorage();
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          nativeBridgeProvider.overrideWithValue(bridge),
+          sessionStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(_FakeApiClient(storage)),
+          usageSummaryProvider.overrideWith((_) async => const UsageSummaryModel.freeDefaults()),
+        ],
+        child: const MaterialApp(home: SettingsScreen()),
+      ));
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(const Key('copy_bubble'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(bridge.openOverlaySettingsCalls, 1);
+      expect(bridge.copyBubble, isFalse);
+      bridge.snapshot = const PermissionSnapshot(
+        microphoneStatus: MicrophonePermissionStatus.granted,
+        overlayStatus: OverlayPermissionStatus.granted,
+        notifications: false,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(bridge.copyBubble, isTrue);
+      expect(find.text('Accessibility assistant'), findsOneWidget);
+      expect(bridge.openAccessibilitySettingsCalls, 0);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(bridge.copyBubble, isFalse);
     });
 
     testWidgets('SettingsScreen switches inherit theme without per-widget color overrides',
@@ -1261,10 +1307,8 @@ void main() {
       expect(fakeBridge.requestNotificationCalls, 1);
       expect(find.byKey(const Key('notifications_permission_banner')), findsNothing);
 
-      await tester.tap(find.byKey(const Key('send_test_notification_button')));
-      await tester.pumpAndSettle();
-      expect(fakeBridge.sendTestNotificationCalls, 1);
-      expect(find.text('Native Android notification delivered.'), findsOneWidget);
+      expect(find.byKey(const Key('send_test_notification_button')), findsNothing);
+      expect(fakeBridge.sendTestNotificationCalls, 0);
     });
 
     testWidgets('NotificationsScreen lists alerts, filters unread, and marks all read', (tester) async {
@@ -1702,81 +1746,59 @@ void main() {
     expect(await storage.readValue('theme_mode_v1'), 'dark');
   });
 
-  group('OnboardingScreen supported language pills', () {
-    testWidgets('renders all ${kSpeechLanguages.length} supported language pills cleanly on second slide',
-        (tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(home: OnboardingScreen()),
-        ),
-      );
+
+  group('Figma onboarding', () {
+    testWidgets('preserves the original wave and navigates all four steps', (tester) async {
+      final router = GoRouter(routes:[
+        GoRoute(path:'/',builder:(_,__)=>const OnboardingScreen()),
+        GoRoute(path:'/sign-in',builder:(_,__)=>const Scaffold(body:Text('Sign in destination'))),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig:router));
       final bar = find.byKey(const Key('speech_bar_3'));
-      final initialHeight = tester.getSize(bar).height;
-      await tester.pump(const Duration(milliseconds: 160));
-      expect(tester.getSize(bar).height, isNot(closeTo(initialHeight, 0.1)));
-      await tester.pump(const Duration(milliseconds: 3840));
-      expect(tester.getSize(bar).height, closeTo(initialHeight, 0.01));
-
-      await tester.tap(find.text('Next'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pump();
-
-      expect(find.byKey(const Key('onboarding_languages_scroll')), findsOneWidget);
-      expect(find.text('Tamil'), findsOneWidget);
-      expect(find.text('தமிழ்'), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^\+\d+ more$')), findsNothing);
-      for (final lang in kSpeechLanguages) {
-        expect(find.byKey(Key('onboarding_lang_pill_${lang.code}')), findsOneWidget);
+      final height = tester.getSize(bar).height;
+      await tester.pump(const Duration(milliseconds:160));
+      expect(tester.getSize(bar).height,isNot(closeTo(height,.1)));
+      await tester.pump(const Duration(milliseconds:3840));
+      expect(tester.getSize(bar).height,closeTo(height,.01));
+      for(var i=0;i<4;i++){
+        expect(find.byKey(ValueKey('onboarding_title_${i+1}')),findsOneWidget);
+        await tester.tap(find.text('Next').hitTestable());
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds:400));
       }
-      final chip = find.byKey(const Key('onboarding_lang_pill_en'));
-      final rows = find.byKey(const Key('onboarding_languages_scroll'));
-      double x() => tester.getTopLeft(chip).dx;
-      final start = x();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(x(), lessThan(start));
-      await tester.tap(rows);
-      await tester.pump();
-      final paused = x();
-      await tester.pump(const Duration(seconds: 1));
-      expect(x(), paused);
-      await tester.tap(rows);
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 65));
-      expect(x(), closeTo(paused, 0.01));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(x(), lessThan(paused));
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-      expect(find.text('Ready wherever\nyou type.'), findsOneWidget);
+      expect(find.text('Sign in destination'),findsOneWidget);
     });
-
-    testWidgets('respects reduced motion on small screens', (tester) async {
-      tester.view.physicalSize = const Size(320, 550);
-      tester.view.devicePixelRatio = 1;
+    testWidgets('small screen supports back, skip and reduced motion', (tester) async {
+      tester.view.physicalSize=const Size(320,550);
+      tester.view.devicePixelRatio=1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(const MaterialApp(
-        home: MediaQuery(
-          data: MediaQueryData(disableAnimations: true),
-          child: OnboardingScreen(),
-        ),
+      final router = GoRouter(routes:[
+        GoRoute(path:'/',builder:(_,__)=>const OnboardingScreen()),
+        GoRoute(path:'/sign-in',builder:(_,__)=>const Scaffold(body:Text('Sign in destination'))),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(
+        routerConfig:router,
+        builder:(context,child)=>MediaQuery(data:const MediaQueryData(disableAnimations:true),child:child!),
       ));
-      final bar = find.byKey(const Key('speech_bar_3'));
-      final initialHeight = tester.getSize(bar).height;
-      await tester.pump(const Duration(milliseconds: 160));
-      expect(tester.getSize(bar).height, initialHeight);
-      await tester.tap(find.text('Next'));
+      final bar=find.byKey(const Key('speech_bar_3'));
+      final height=tester.getSize(bar).height;
+      await tester.pump(const Duration(milliseconds:160));
+      expect(tester.getSize(bar).height,height);
+      await tester.tap(find.text('Next').hitTestable());
       await tester.pumpAndSettle();
-      final chip = find.byKey(const Key('onboarding_lang_pill_en'));
-      final start = tester.getTopLeft(chip);
-      await tester.pump(const Duration(seconds: 2));
-      expect(tester.getTopLeft(chip), start);
-      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(find.byTooltip('Back').hitTestable());
       await tester.pumpAndSettle();
-      expect(find.text('Speak instead of type.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('onboarding_title_1')),findsOneWidget);
+      expect(tester.takeException(),isNull);
+      await tester.tap(find.text('Skip').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in destination'),findsOneWidget);
     });
   });
+
 }
 
 class _TestDictationController extends StateNotifier<DictationState>

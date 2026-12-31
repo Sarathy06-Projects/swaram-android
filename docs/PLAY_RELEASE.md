@@ -30,6 +30,10 @@ jarsigner -verify build/app/outputs/bundle/release/app-release.aab
 
 Check the signer against the upload certificate. Version code and name come from pubspec.yaml. Increment the build number before uploading another artifact to the same application. Verify [target SDK](https://support.google.com/googleplay/android-developer/answer/11926878), [16 KB compatibility](https://developer.android.com/guide/practices/page-sizes), and the Play pre-launch report.
 
+## Play sign-in check
+
+On Windows with one arm64 test phone connected, run `python tool/check_play_login.py` from apps/mobile. Compare the printed version with the intended track. In Google Cloud project 938279561838 verify a separate Android client for each Play signer and package com.swaram.voiceapp. Keep local and upload clients separate. Match the embedded ID to the Web application client and production GOOGLE_CLIENT_ID. The script cannot read Cloud registrations. Before promotion, sign in from the actual Play update and confirm the authenticated dashboard persists after restart.
+
 ## Before publishing
 
 - Supply working [privacy](https://swaram.resonance.org.in/privacy.html), [terms](https://swaram.resonance.org.in/terms.html), [support](mailto:projects.sarathy@gmail.com) and [external account deletion](https://swaram.resonance.org.in/delete-account.html) destinations. Check [account deletion](https://support.google.com/googleplay/android-developer/answer/13327111) both on the web and in Settings, including failed requests and cancellation of recurring payments.

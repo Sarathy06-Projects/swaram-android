@@ -1,0 +1,70 @@
+<!doctype html><meta charset="utf-8"><style>
+@font-face{font-family:dm;src:url(../apps/mobile/assets/fonts/DMSans.ttf);font-weight:100 1000}
+@font-face{font-family:ser;src:url(../apps/mobile/assets/fonts/DMSerifDisplay.ttf)}
+</style><canvas width="1080" height="1920"></canvas><script>
+let canvas=document.querySelector('canvas'),c=canvas.getContext('2d',{alpha:false})
+let [hero,sky,logo]=['sign_in','home_sky_card','swaram_logo'].map(n=>{let i=new Image;i.src='../apps/mobile/assets/images/'+n+'.png';return i})
+let ready=Promise.all([hero.decode(),sky.decode(),logo.decode(),document.fonts.load('700 72px dm'),document.fonts.load('72px ser')])
+let ink='#111d32',ice='#e7f4ff',blue='#1267c2',aqua='#95dcff',white='#fff',cl=x=>Math.min(1,Math.max(0,x)),ease=x=>1-(1-cl(x))**4
+function box(x,y,w,h,r,f){c.fillStyle=f;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+function txt(s,x,y,z,f=ink,w=600,align='center'){c.font=w=='s'?z+'px ser':w+' '+z+'px dm, "Nirmala UI"';c.fillStyle=f;c.textAlign=align;c.fillText(s,x,y)}
+function img(i,x,y,d){c.drawImage(i,x-d/2,y-d/2,d,d)}
+function appear(t,fn,d=65){let k=ease(t/.65);c.save();c.globalAlpha*=k;c.translate(0,d*(1-k));fn();c.restore()}
+function wave(t,y,col,n=49,amp=115){for(let i=0;i<n;i++){let u=i-(n-1)/2,h=12+amp*(.5+.5*Math.sin(t*5+u*.42)**2)*(.28+.72*Math.cos(u*.71+t*3)**2)*Math.cos(u/n*Math.PI)**2;box(535+u*18,y-h,10,h*2,5,col)}}
+function brand(f){img(logo,425,155,77);txt('Swaram',480,179,65,f,720,'left')}
+function headline(t,a,b,f,g){appear(t,()=>txt(a,540,410,94,f,550));appear(t-.16,()=>txt(b,540,538,118,g,'s'))}
+function draw(t){
+ c.fillStyle=ink;c.fillRect(0,0,1080,1920)
+ let scene=(start,end,fn)=>{if(t<start||t>end+.5)return;c.save();if(start){let k=ease((t-start)/.5);c.beginPath();c.rect(0,1920*(1-k),1080,1920);c.clip()}fn(t-start);c.restore()}
+ scene(0,3.6,u=>{
+ let w=1100+u*21;c.drawImage(hero,540-w/2,-95-u*14,w,w*hero.height/hero.width)
+ let g=c.createLinearGradient(0,0,0,1920);g.addColorStop(0,'#06132699');g.addColorStop(.34,'#06132600');g.addColorStop(.8,'#061326ed');g.addColorStop(1,'#061326');box(0,0,1080,1920,0,g);brand(white)
+ wave(u,1150,aqua,39,65);appear(u,()=>txt('Skip the typing.',540,1390,112,white,'s'));appear(u-.38,()=>txt('Say it instead.',540,1530,115,aqua,'s'));appear(u-.8,()=>txt('AI voice typing for Android',540,1680,48,white,500))
+ })
+ scene(3.6,9.7,u=>{
+ box(0,0,1080,1920,0,ice);brand(ink)
+ let v=u-3.25
+ if(v<0)headline(u,'Tap the mic.','Start talking.',ink,blue)
+ else headline(v,'Tap to stop.','See your words.',ink,blue)
+ c.save();c.translate(0,(1-ease(u/.8))*500)
+ c.shadowColor='#15326345';c.shadowBlur=70;c.shadowOffsetY=30;box(95,680,890,1540,95,'#152134');c.shadowColor='transparent'
+ box(112,697,856,1520,80,'#f9fcff');box(445,723,190,44,25,'#152134')
+ box(163,840,104,104,52,'#c9e5fc');txt('A',215,912,55,blue);txt('Anu',298,910,55,ink,700,'left')
+ box(118,982,844,2,0,'#deebf4');box(158,1044,523,112,45,'#e3edf6');txt('When can we meet?',420,1116,47)
+ let s='Let’s meet at five.',r=s.slice(0,Math.floor(cl((v-.43)/.62)*s.length))
+ box(159,1320,762,134,55,'#e5edf6');txt(r||'Message',203,1405,48,r?ink:'#64768b',500,'left')
+ box(114,1510,852,520,0,'#dae5f1')
+ ;['QWERTYUIOP','ASDFGHJKL','ZXCVBNM'].forEach((row,j)=>[...row].forEach((l,i)=>{let x=540+(i-(row.length-1)/2)*82;box(x-36,1540+j*112,72,97,13,white);txt(l,x,1605+j*112,43)}))
+ let active=u>1&&v<0
+ if(active){box(322,1185,436,112,56,ink);wave(u,1241,aqua,19,36)}
+ for(let tap of [1,3.25]){let k=cl((u-tap+.15)/.7);c.save();c.globalAlpha=1-k;let d=78+65*k;box(844-d,1240-d,2*d,2*d,d,'#73bfff99');c.restore()}
+ if(active){box(770,1166,148,148,74,ink);box(819,1215,50,50,10,white)}else img(logo,844,1240,149)
+ c.restore()
+ })
+ scene(9.7,15.7,u=>{
+ box(0,0,1080,1920,0,ink);brand(white);headline(u,'Speak Tamil.','Pick your script.',white,aqua)
+ wave(u,800,aqua,51,136)
+ let k=ease((u-2.65)/.6)
+ ;[['Tamil','நாளைக்கு meeting இருக்கு.'],['Tanglish','Naalaikku meeting irukku.']].forEach(([l,s],j)=>appear(u-.38-j*.65,()=>{
+ let y=1050+j*295,active=j?k:1-k;box(65,y,950,253,49,'#243650');c.save();c.globalAlpha=active;box(65,y,950,253,49,aqua);c.restore()
+ let f=active>.48?ink:white;txt(l,120,y+83,41,f,750,'left');txt(s,120,y+177,j?62:52,f,500,'left');if(active>.48){box(900,y+44,56,56,28,ink);txt('✓',928,y+87,39,aqua)}
+ }))
+ appear(u-3,()=>txt('Same words, written in English letters.',540,1740,45,white,450))
+ })
+ scene(15.7,19.1,u=>{
+ box(0,0,1080,1920,0,ice);brand(ink);headline(u,'Keep using','your keyboard.',ink,blue)
+ ;['Messages','Emails','Notes'].forEach((s,i)=>appear(u-.22-i*.22,()=>{
+ let x=110+i*36,y=780+i*273;box(x,y,800,215,65,i===1?ink:white);txt(s,x+65,y+135,82,i===1?white:ink,600,'left');img(logo,x+682,y+108,126)
+ }))
+ appear(u-.9,()=>txt('Dictate in supported text fields.',540,1740,47,ink,500))
+ })
+ scene(19.1,22,u=>{
+ c.drawImage(sky,-810-u*16,0,2700,1920);box(0,0,1080,1920,0,'#08182f65')
+ wave(u,670,white,53,116);img(logo,540,670,265+20*ease(u))
+ appear(u,()=>txt('Swaram',540,1040,191,white,'s'))
+ appear(u-.25,()=>txt('AI Voice to Text',540,1150,68,white,550))
+ appear(u-.48,()=>{box(150,1450,780,137,69,ink);txt('swaram.resonance.org.in',540,1536,50,white,550)})
+ })
+ return canvas.toDataURL('image/jpeg',.96).split(',')[1]
+}
+</script>

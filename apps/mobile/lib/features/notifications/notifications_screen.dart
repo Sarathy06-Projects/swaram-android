@@ -21,7 +21,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    Future.microtask(() => ref.read(permissionControllerProvider.notifier).refresh());
+    Future.microtask(
+        () => ref.read(permissionControllerProvider.notifier).refresh());
   }
 
   @override
@@ -37,29 +38,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     super.dispose();
   }
 
-  Future<void> _sendTestPush() async {
-    final res = await ref
-        .read(permissionControllerProvider.notifier)
-        .sendTestNotification(
-          title: 'Swaram notifications active',
-          body: 'Push alerts and dictation status updates are working on this device.',
-          route: '/notifications',
-        );
-    if (!mounted) return;
-    final sent = res['sent'] == true;
-    final openedSettings = res['openedSettings'] == true;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          sent
-              ? 'Native Android notification delivered.'
-              : (openedSettings
-                  ? 'Enable notifications in Android Settings to receive alerts.'
-                  : 'Notification permission is required to display alerts.'),
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -149,16 +127,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          IconButton(
-                            key: const Key('send_test_notification_button'),
-                            tooltip: 'Send test notification',
-                            onPressed: permState.isBusy ? null : _sendTestPush,
-                            icon: const Icon(
-                              Icons.notifications_active_outlined,
-                              size: 20,
-                              color: SvaramTheme.primaryBlue,
-                            ),
-                          ),
+
                           if (state.unreadCount > 0)
                             IconButton(
                               key: const Key('mark_all_read_button'),
@@ -221,7 +190,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                         color: cardColor,
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: SvaramTheme.primaryBlue.withValues(alpha: 0.45),
+                          color:
+                              SvaramTheme.primaryBlue.withValues(alpha: 0.45),
                         ),
                       ),
                       child: Row(
@@ -367,7 +337,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                               )
                             : ListView.separated(
                                 physics: const AlwaysScrollableScrollPhysics(),
-                                padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                                padding:
+                                    const EdgeInsets.fromLTRB(20, 4, 20, 28),
                                 itemCount: visible.length,
                                 separatorBuilder: (_, __) =>
                                     const SizedBox(height: 10),
@@ -422,8 +393,7 @@ class _FilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final activeBg =
-        isDark ? SvaramTheme.primaryBlue : SvaramTheme.textPrimary;
+    final activeBg = isDark ? SvaramTheme.primaryBlue : SvaramTheme.textPrimary;
     final inactiveBg = isDark ? SvaramTheme.darkSurface : Colors.white;
     final inactiveBorder =
         isDark ? SvaramTheme.darkBorder : SvaramTheme.borderLightCool;
@@ -491,9 +461,8 @@ class _NotificationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final timeStr = DateFormat('MMM d · h:mm a').format(item.createdAt);
-    final iconBg = isDark
-        ? SvaramTheme.darkSurfaceElevated
-        : SvaramTheme.primaryBlueLight;
+    final iconBg =
+        isDark ? SvaramTheme.darkSurfaceElevated : SvaramTheme.primaryBlueLight;
     final iconColor = item.category == 'usage' && !item.isRead
         ? SvaramTheme.warningOrange
         : SvaramTheme.primaryBlue;

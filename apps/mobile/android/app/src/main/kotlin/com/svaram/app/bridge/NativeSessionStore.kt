@@ -46,6 +46,7 @@ object NativeSessionStore {
     private const val KEY_SAVE_HISTORY = "save_history"
     private const val KEY_HAPTIC_FEEDBACK = "haptic_feedback"
     private const val KEY_FLOATING_ENABLED = "auto_bubble_active_v2"
+    private const val KEY_COPY_BUBBLE = "copy_bubble"
     private const val KEY_PINNED_SNIPPETS = "pinned_snippets"
     private const val KEY_ALL_NOTES = "all_notes_json"
     private const val KEY_NOTES_INITIALIZED = "notes_initialized"
@@ -332,6 +333,7 @@ object NativeSessionStore {
 
     fun clearSessionToken(context: Context) {
         prefs(context).edit()
+            .remove(KEY_COPY_BUBBLE)
             .remove(KEY_ENC_SESSION_TOKEN)
             .remove(KEY_ENC_TOKEN_IV)
             .apply()
@@ -373,8 +375,18 @@ object NativeSessionStore {
         prefs(context).edit().putBoolean(KEY_FLOATING_ENABLED, enabled).apply()
     }
 
+    fun wantsCopyBubble(context: Context): Boolean = prefs(context).getBoolean("copy_bubble_preferred", isCopyBubble(context))
+
+    fun preferCopyBubble(context: Context, enabled: Boolean) { prefs(context).edit().putBoolean("copy_bubble_preferred", enabled).apply() }
+
+    fun isCopyBubble(context: Context): Boolean = prefs(context).getBoolean(KEY_COPY_BUBBLE, false)
+
+    fun setCopyBubble(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_COPY_BUBBLE, enabled).apply()
+    }
+
     fun isFloatingBubbleEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_FLOATING_ENABLED, true)
+        isCopyBubble(context) || prefs(context).getBoolean(KEY_FLOATING_ENABLED, true)
 
     fun ensureDefaultAutoBubbleIfUnset(context: Context) {
         val p = prefs(context)

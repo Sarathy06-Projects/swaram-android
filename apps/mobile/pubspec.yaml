@@ -1,7 +1,7 @@
 name: svaram
 description: Svaram — Multilingual voice-to-text Android application. Your voice. Everywhere.
 publish_to: 'none'
-version: 0.1.1+2
+version: 0.1.5+6
 
 environment:
   sdk: ^3.6.0
@@ -22,6 +22,7 @@ dependencies:
   intl: ^0.20.2
   lucide_icons_flutter: ^4.0.5
   url_launcher: ^6.3.3
+  in_app_update: ^5.0.0
 
 dev_dependencies:
   flutter_test:
@@ -34,6 +35,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   fonts:
+    - family: DMSerifText
+      fonts:
+        - asset: assets/fonts/DMSerifText.ttf
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter.ttf
@@ -53,6 +57,8 @@ flutter:
       fonts:
         - asset: assets/fonts/AncizarSerif.ttf
   assets:
+    - assets/images/onboarding/
+    - assets/fonts/DMSerifText-OFL.txt
     - assets/fonts/AncizarSerif-OFL.txt
     - assets/fonts/Inter-OFL.txt
     - assets/images/sign_in.png

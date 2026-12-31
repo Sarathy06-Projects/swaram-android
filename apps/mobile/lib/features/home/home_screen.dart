@@ -1,10 +1,12 @@
+import '../../app/providers.dart';
+import '../../core/services/update_prompt.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../shared/widgets/menu_style.dart'
-    show menuBackground, menuLine, menuInk;
+    show menuBackground, menuLine, menuInk, MenuIcon, MenuTone;
 import '../../core/permissions/permission_state.dart';
 import '../../core/theme/svaram_theme.dart';
 import '../../shared/widgets/svaram_bottom_nav.dart';
@@ -32,6 +34,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) UpdatePrompt.check(context);
+    });
     _scheduleWidgetRecording();
     Future.microtask(() async {
       await ref.read(permissionControllerProvider.notifier).refresh();
@@ -178,6 +183,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               _selectedDayIndex =
                                   _selectedDayIndex == idx ? null : idx),
                         ),
+                        const SizedBox(height: 12),
+                        const _HomeBubbleControl(),
                       ])),
                 )),
               ],
@@ -562,4 +569,80 @@ class _DayBarColumn extends StatelessWidget {
       ],
     );
   }
+}
+
+class _HomeBubbleControl extends ConsumerStatefulWidget {
+  const _HomeBubbleControl();
+  @override
+  ConsumerState<_HomeBubbleControl> createState() => _HomeBubbleControlState();
+}
+
+class _HomeBubbleControlState extends ConsumerState<_HomeBubbleControl>
+    with WidgetsBindingObserver {
+  bool enabled = false, pending = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    try {
+      final v = await ref.read(nativeBridgeProvider).isCopyBubble();
+      if (mounted) setState(() => enabled = v);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) async {
+    if (s != AppLifecycleState.resumed) return;
+    await ref.read(permissionControllerProvider.notifier).refresh();
+    if (!mounted) return;
+    if (pending) {
+      pending = false;
+      if (ref.read(permissionControllerProvider).snapshot.overlay)
+        await toggle(true);
+    }
+    await refresh();
+  }
+
+  Future<void> toggle(bool v) async {
+    final controller = ref.read(permissionControllerProvider.notifier);
+    if (v && !ref.read(permissionControllerProvider).snapshot.overlay) {
+      pending = true;
+      await controller.openOverlaySettings();
+      return;
+    }
+    try {
+      await ref.read(nativeBridgeProvider).setCopyBubble(v);
+      await refresh();
+      await controller.refresh();
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Check display over other apps permission.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+      decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFE5E7EB))),
+      child: Material(color: Colors.transparent, child: SwitchListTile(
+          secondary:
+              const MenuIcon(LucideIcons.pictureInPicture2, MenuTone.blue),
+          title: const Text('Always-on bubble'),
+          subtitle: const Text(
+              'Copy dictation for pasting. No Accessibility needed.'),
+          value: enabled,
+          onChanged: toggle)));
 }

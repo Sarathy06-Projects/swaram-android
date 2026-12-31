@@ -42,3 +42,12 @@ build/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Local verification output
+apps/mobile/analyze-result.txt
+apps/mobile/test-result.txt
+apps/mobile/update-tests.log
+apps/mobile/android/compile-result.txt
+apps/mobile/android/drag-build.txt
+apps/mobile/android/drag-compile.log
+media/frame*.jpg

@@ -27,6 +27,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen>
     with WidgetsBindingObserver {
   bool _bubbleActive = false;
+  bool _copyBubble = false;
+  bool _pendingCopy = false;
+  bool _switchingCopy = false;
   bool _pendingEnableBubbleAfterResume = false;
   StreamSubscription<Map<String, dynamic>>? _overlaySub;
 
@@ -39,6 +42,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         ref.read(nativeBridgeProvider).recordingEvents.listen((event) {
       final type = event['type'];
       if (!mounted) return;
+      if (type == 'copy_bubble_disabled') {
+        setState(() => _copyBubble = false);
+      }
       if (type == 'overlay_disabled') {
         setState(() => _bubbleActive = false);
       }
@@ -56,6 +62,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     await ref.read(permissionControllerProvider.notifier).refresh();
     if (!mounted) return;
     final perms = ref.read(permissionControllerProvider).snapshot;
+    if (_pendingCopy) {
+      _pendingCopy = false;
+      if (perms.overlay) await _setCopyBubble(true);
+      return;
+    }
     if (_pendingEnableBubbleAfterResume) {
       _pendingEnableBubbleAfterResume = false;
       if (perms.overlay && perms.accessibility) {
@@ -81,7 +92,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Future<void> _accessibilitySettings({bool enableBubble = false}) async {
     final enabled =
         ref.read(permissionControllerProvider).snapshot.accessibility;
-    if (!enabled && !await confirmAccessibility(context)) return;
+    if (enabled) {
+      _pendingEnableBubbleAfterResume = false;
+      final controller = ref.read(permissionControllerProvider.notifier);
+      try {
+        if (await ref
+            .read(nativeBridgeProvider)
+            .disableAccessibilityAssistant()) {
+          for (var attempt = 0; attempt < 5; attempt++) {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            if (!mounted) return;
+            await controller.refresh();
+            if (!mounted ||
+                !ref.read(permissionControllerProvider).snapshot.accessibility)
+              return;
+          }
+        }
+      } catch (_) {
+        // Android settings remain available if the service is disconnected.
+      }
+      if (mounted) await controller.openAccessibilitySettings();
+      return;
+    }
+    if (!await confirmAccessibility(context)) return;
+    if (_copyBubble) await _setCopyBubble(false);
     if (!mounted) return;
     _pendingEnableBubbleAfterResume = enableBubble;
     await ref
@@ -89,11 +123,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         .openAccessibilitySettings();
   }
 
+  Future<void> _setCopyBubble(bool enabled) async {
+    if (_switchingCopy) return;
+    _pendingEnableBubbleAfterResume = false;
+    final controller = ref.read(permissionControllerProvider.notifier);
+    if (enabled && !ref.read(permissionControllerProvider).snapshot.overlay) {
+      _pendingCopy = true;
+      await controller.openOverlaySettings();
+      return;
+    }
+    setState(() => _switchingCopy = true);
+    try {
+      await ref.read(nativeBridgeProvider).setCopyBubble(enabled);
+      if (!mounted) return;
+      setState(() {
+        _copyBubble = enabled;
+        _bubbleActive = false;
+      });
+      await controller.refresh();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text(
+                  'Could not change the bubble. Check Display over other apps.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _switchingCopy = false);
+    }
+  }
+
   Future<void> _loadBubbleState() async {
     try {
       final active = await ref.read(nativeBridgeProvider).isOverlayActive();
+      final copy = await ref.read(nativeBridgeProvider).isCopyBubble();
       if (mounted) {
-        setState(() => _bubbleActive = active);
+        setState(() {
+          _copyBubble = copy;
+          _bubbleActive = active && !copy;
+        });
       }
     } catch (_) {}
   }
@@ -175,9 +244,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 narrow: narrow,
                 children: [
                   ListTile(
-                    leading: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.languages, MenuTone.blue),
+                    leading:
+                        const MenuIcon(LucideIcons.languages, MenuTone.blue),
                     title: const Text('Speech & Language'),
                     subtitle: Text(langPrefs.summaryLine),
                     trailing: Icon(LucideIcons.chevronRight,
@@ -185,9 +253,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     onTap: () => context.push('/languages'),
                   ),
                   SwitchListTile(
-                    secondary: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.quote, MenuTone.gold),
+                    secondary: const MenuIcon(LucideIcons.quote, MenuTone.gold),
                     title: const Text('Automatic punctuation'),
                     value: langPrefs.autoPunctuation,
                     onChanged: ref
@@ -195,9 +261,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         .setAutoPunctuation,
                   ),
                   ListTile(
-                    leading: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.timer, MenuTone.gray),
+                    leading: const MenuIcon(LucideIcons.timer, MenuTone.gray),
                     title: const Text('Recording duration limit'),
                     subtitle: stackValues ? Text(maxDurationText) : null,
                     trailing: stackValues
@@ -215,10 +279,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   narrow: narrow,
                   children: [
                     ListTile(
-                      leading: narrow
-                          ? null
-                          : const MenuIcon(
-                              LucideIcons.layoutGrid, MenuTone.blue),
+                      leading:
+                          const MenuIcon(LucideIcons.layoutGrid, MenuTone.blue),
                       title: const Text('Widget settings'),
                       subtitle: const Text('Customize the dictation widget'),
                       trailing: Icon(LucideIcons.chevronRight,
@@ -233,107 +295,105 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 narrow: narrow,
                 children: [
                   SwitchListTile(
-                    secondary: narrow
-                        ? null
-                        : const MenuIcon(
-                            LucideIcons.pictureInPicture2, MenuTone.blue),
-                    title: const Text('Auto-show floating bubble'),
-                    subtitle: Text(
-                      !perms.overlay
-                          ? 'Overlay permission needed'
-                          : (!perms.accessibility
-                              ? 'Requires Accessibility, which may affect payment apps'
-                              : 'Appears automatically above your keyboard in any text field'),
+                    key: const Key('copy_bubble'),
+                    secondary: const MenuIcon(
+                        LucideIcons.pictureInPicture2, MenuTone.blue),
+                    title: const Text('Always-on bubble'),
+                    subtitle: Text(_copyBubble
+                        ? 'Dictation copies to your clipboard. Long-press a text field to paste. Drag the bubble to × to turn it off before payments.'
+                        : 'Automatically copy transcripts instead of inserting text. Turns off Swaram Accessibility. Requires display over other apps.'),
+                    value: _copyBubble,
+                    onChanged: _switchingCopy ? null : _setCopyBubble,
+                  ),
+                  ...[
+                    SwitchListTile(
+                      secondary: const MenuIcon(
+                          LucideIcons.pictureInPicture2, MenuTone.blue),
+                      title: const Text('Auto-show floating bubble'),
+                      subtitle: Text(
+                        !perms.overlay
+                            ? 'Overlay permission needed'
+                            : (!perms.accessibility
+                                ? 'Requires Accessibility, which may affect payment apps'
+                                : 'Hidden in Google Pay and other supported payment apps'),
+                      ),
+                      value:
+                          _bubbleActive && perms.overlay && perms.accessibility,
+                      onChanged: (value) async {
+                        if (value && !perms.overlay) {
+                          _pendingEnableBubbleAfterResume = true;
+                          await ref
+                              .read(permissionControllerProvider.notifier)
+                              .openOverlaySettings();
+                          return;
+                        }
+                        if (value && !perms.accessibility) {
+                          await _accessibilitySettings(enableBubble: true);
+                          return;
+                        }
+                        if (!value) {
+                          await ref
+                              .read(permissionControllerProvider.notifier)
+                              .hideOverlayBubble();
+                        }
+                        await ref
+                            .read(languagePreferencesProvider.notifier)
+                            .setFloatingEnabled(value);
+                        if (mounted) setState(() => _bubbleActive = value);
+                      },
                     ),
-                    value:
-                        _bubbleActive && perms.overlay && perms.accessibility,
-                    onChanged: (value) async {
-                      if (value && !perms.overlay) {
-                        _pendingEnableBubbleAfterResume = true;
-                        await ref
-                            .read(permissionControllerProvider.notifier)
-                            .openOverlaySettings();
-                        return;
-                      }
-                      if (value && !perms.accessibility) {
-                        await _accessibilitySettings(enableBubble: true);
-                        return;
-                      }
-                      if (!value) {
-                        await ref
-                            .read(permissionControllerProvider.notifier)
-                            .hideOverlayBubble();
-                      }
-                      await ref
-                          .read(languagePreferencesProvider.notifier)
-                          .setFloatingEnabled(value);
-                      if (mounted) setState(() => _bubbleActive = value);
-                    },
-                  ),
-                  ListTile(
-                    leading: narrow
-                        ? null
-                        : const MenuIcon(
-                            LucideIcons.accessibility, MenuTone.green),
-                    key: const Key('settings_accessibility_tile'),
-                    title: const Text('Accessibility assistant'),
-                    subtitle: Text(perms.accessibility
-                        ? 'Turn off in Android settings if a payment app blocks payments.'
-                        : 'Optional. Some payment apps may block payments when this is enabled.'),
-                    trailing: Switch(
-                        value: perms.accessibility,
-                        onChanged: (_) => _accessibilitySettings()),
-                    onTap: () => _accessibilitySettings(),
-                  ),
+                    ListTile(
+                      leading: const MenuIcon(
+                          LucideIcons.accessibility, MenuTone.green),
+                      key: const Key('settings_accessibility_tile'),
+                      title: const Text('Accessibility assistant'),
+                      subtitle: Text(perms.accessibility
+                          ? 'Turn off before paying if Google Pay blocks UPI. This stops dictation and hides the bubble.'
+                          : 'Optional. Some payment apps may block payments when this is enabled.'),
+                      trailing: Switch(
+                          value: perms.accessibility,
+                          onChanged: (_) => _accessibilitySettings()),
+                      onTap: () => _accessibilitySettings(),
+                    ),
+                  ],
+                  if (perms.overlay)
+                    ListTile(
+                      leading:
+                          const MenuIcon(LucideIcons.layers, MenuTone.blue),
+                      title: const Text('Display over other apps'),
+                      subtitle: const Text(
+                          'If a payment app reports an overlay, turn this off in Android settings.'),
+                      trailing: const Icon(Icons.open_in_new),
+                      onTap: ref
+                          .read(permissionControllerProvider.notifier)
+                          .openOverlaySettings,
+                    ),
                   SwitchListTile(
-                    secondary: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.vibrate, MenuTone.purple),
+                    secondary:
+                        const MenuIcon(LucideIcons.vibrate, MenuTone.purple),
                     title: const Text('Haptic feedback'),
                     value: langPrefs.hapticFeedback,
                     onChanged: ref
                         .read(languagePreferencesProvider.notifier)
                         .setHapticFeedback,
                   ),
-                  ListTile(
-                    leading: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.bell, MenuTone.gold),
+                  SwitchListTile(
+                    secondary: const MenuIcon(LucideIcons.bell, MenuTone.gold),
                     key: const Key('settings_push_notifications_tile'),
-                    title: const Text('Push notifications'),
-                    subtitle: _SettingDetail(
-                      perms.notifications
-                          ? 'Tap to send a live test alert'
-                          : (perms.notificationStatus ==
-                                  NotificationPermissionStatus.permanentlyDenied
-                              ? 'Open Android Settings to allow notifications'
-                              : 'Tap to enable Android push notifications'),
-                      action: stackValues
-                          ? (perms.notifications ? 'Test alert' : 'Allow')
-                          : null,
-                    ),
-                    trailing: stackValues
-                        ? null
-                        : Text(perms.notifications ? 'Test alert' : 'Allow',
-                            style: TextStyle(
-                                color: accent,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13)),
-                    onTap: () async {
-                      final res = await ref
-                          .read(permissionControllerProvider.notifier)
-                          .sendTestNotification();
-                      if (!context.mounted) return;
-                      final sent = res['sent'] == true;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            sent
-                                ? 'Native Android notification delivered.'
-                                : 'Allow notification permission to test alerts.',
-                          ),
-                        ),
-                      );
+                    title: const Text('Notifications'),
+                    subtitle:
+                        Text(perms.notifications ? 'Enabled' : 'Disabled'),
+                    value: perms.notifications,
+                    onChanged: (enabled) async {
+                      final controller =
+                          ref.read(permissionControllerProvider.notifier);
+                      if (!enabled ||
+                          perms.notificationStatus ==
+                              NotificationPermissionStatus.permanentlyDenied) {
+                        await controller.openAppSettings();
+                      } else {
+                        await controller.requestNotifications();
+                      }
                     },
                   ),
                 ],
@@ -397,9 +457,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     onTap: () => LegalLinks.open(LegalLinks.accountDeletion),
                   ),
                   ListTile(
-                    leading: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.history, MenuTone.blue),
+                    leading: const MenuIcon(LucideIcons.history, MenuTone.blue),
                     title: const Text('Transcript history'),
                     subtitle: Text(
                       usage.isPaid
@@ -411,9 +469,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     onTap: () => context.push('/history'),
                   ),
                   SwitchListTile(
-                    secondary: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.bookmark, MenuTone.green),
+                    secondary:
+                        const MenuIcon(LucideIcons.bookmark, MenuTone.green),
                     title: const Text('Save transcription history'),
                     subtitle: const Text('Audio is never stored permanently'),
                     value: langPrefs.historyEnabled,
@@ -422,16 +479,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         .setHistoryEnabled,
                   ),
                   ListTile(
-                    leading: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.trash2, MenuTone.gray),
+                    leading: const MenuIcon(LucideIcons.trash2, MenuTone.gray),
                     title: const Text('Clear transcription history'),
                     onTap: _clearHistory,
                   ),
                   ListTile(
-                    leading: narrow
-                        ? null
-                        : const MenuIcon(LucideIcons.logOut, MenuTone.gray),
+                    leading: const MenuIcon(LucideIcons.logOut, MenuTone.gray),
                     title: const Text('Sign out'),
                     onTap: () async {
                       await ref.read(authControllerProvider.notifier).signOut();

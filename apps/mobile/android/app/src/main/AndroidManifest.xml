@@ -56,6 +56,14 @@
         </receiver>
         -->
 
+        <activity
+            android:name=".overlay.BubbleRecordingActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:noHistory="true"
+            android:theme="@style/BubbleStartTheme" />
+
         <service
             android:name=".service.SvaramRecordingService"
             android:enabled="true"

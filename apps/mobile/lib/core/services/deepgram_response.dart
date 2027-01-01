@@ -41,13 +41,16 @@ class DeepgramTranscriptionResponse {
     if (duration != null && finiteNumber(duration) == null) throw invalid;
     final results = data['results'];
     final channels = results is Map ? results['channels'] : null;
-    if (channels is! List || channels.length != 1 || channels.first is! Map)
+    if (channels is! List || channels.length != 1 || channels.first is! Map) {
       throw invalid;
+    }
     final channel = channels.first as Map;
     final alternatives = channel['alternatives'];
     if (alternatives is! List ||
         alternatives.isEmpty ||
-        alternatives.first is! Map) throw invalid;
+        alternatives.first is! Map) {
+      throw invalid;
+    }
     final alt = alternatives.first as Map;
     final transcript = alt['transcript'];
     if (transcript is! String) throw invalid;

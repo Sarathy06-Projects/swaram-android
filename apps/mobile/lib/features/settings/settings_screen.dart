@@ -104,8 +104,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             if (!mounted) return;
             await controller.refresh();
             if (!mounted ||
-                !ref.read(permissionControllerProvider).snapshot.accessibility)
+                !ref.read(permissionControllerProvider).snapshot.accessibility) {
               return;
+            }
           }
         }
       } catch (_) {
@@ -220,7 +221,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     // final themeMode = ref.watch(themeModeProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = isDark ? SvaramTheme.skyBorder : SvaramTheme.primaryBlueDark;
     final textSecondary = context.muted;
     final maxDurationText = usage.isPaid ? 'Up to 3 hours' : '2 min (Free)';
 
@@ -625,26 +625,6 @@ class _ProfileCard extends StatelessWidget {
                 Icon(LucideIcons.chevronRight, size: 18, color: context.muted),
               ]))),
     );
-  }
-}
-
-class _SettingDetail extends StatelessWidget {
-  const _SettingDetail(this.text, {required this.action});
-  final String text;
-  final String? action;
-  @override
-  Widget build(BuildContext context) {
-    if (action == null) return Text(text);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(text),
-      const SizedBox(height: 4),
-      Text(action!,
-          style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? SvaramTheme.skyBorder
-                  : SvaramTheme.primaryBlueDark)),
-    ]);
   }
 }
 

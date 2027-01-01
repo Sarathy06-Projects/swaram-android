@@ -22,7 +22,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const auth = await requireAuth(request);
-    const body = await request.json().catch(() => ({}));
+    const body = await request.json();
     const input = updateNotificationsSchema.parse(body);
 
     const db = getDb();

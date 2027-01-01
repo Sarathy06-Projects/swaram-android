@@ -10,9 +10,12 @@ export async function GET(request: Request) {
     const auth = await requireAuth(request);
     await refreshPlayEntitlements(auth.userId);
     const db = getDb();
-    const summary = await getUsageSummary(db, auth.userId);
+    const [summary, plans] = await Promise.all([
+      getUsageSummary(db, auth.userId),
+      getPlanCatalog(db),
+    ]);
 
-    return NextResponse.json({ ...summary, plans: await getPlanCatalog(db) });
+    return NextResponse.json({ ...summary, plans });
   } catch (error) {
     return handleApiError(error);
   }

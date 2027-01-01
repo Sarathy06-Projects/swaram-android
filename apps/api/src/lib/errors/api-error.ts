@@ -76,6 +76,12 @@ export class UpstreamError extends ApiError {
 }
 
 export function handleApiError(error: unknown): NextResponse {
+  if (error instanceof SyntaxError) {
+    return NextResponse.json(
+      { error: { code: "BAD_REQUEST", message: "Invalid JSON body" } },
+      { status: 400 },
+    );
+  }
   if (error instanceof ApiError) {
     const headers: Record<string, string> = {};
     if (error instanceof RateLimitError) {

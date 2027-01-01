@@ -120,7 +120,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final usage = ref.watch(usageSummaryProvider).valueOrNull ??
         const UsageSummaryModel.freeDefaults();
     final langPrefs = ref.watch(languagePreferencesProvider);
-    final dictation = ref.watch(dictationControllerProvider);
+    final phase = ref.watch(dictationControllerProvider.select((s) => s.phase));
     final notifications = ref.watch(notificationsControllerProvider);
 
     ref.listen<DictationState>(dictationControllerProvider, (previous, next) {
@@ -138,7 +138,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final maxSeconds =
         weeklyDays.fold<int>(0, (m, d) => math.max(m, d.seconds));
     return ProcessingOverlay(
-      active: dictation.phase == DictationPhase.processing,
+      active: phase == DictationPhase.processing,
       child: Scaffold(
         backgroundColor: menuBackground,
         body: SafeArea(
@@ -171,7 +171,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               : langPrefs.compactBadge,
                           onLanguageTap: () => context.push('/languages'),
                           onRecordTap: () =>
-                              _handleRecordAction(dictation.phase),
+                              _handleRecordAction(phase),
                         ),
                         const SizedBox(height: 12),
                         _WeeklyActivityCard(
@@ -607,8 +607,9 @@ class _HomeBubbleControlState extends ConsumerState<_HomeBubbleControl>
     if (!mounted) return;
     if (pending) {
       pending = false;
-      if (ref.read(permissionControllerProvider).snapshot.overlay)
+      if (ref.read(permissionControllerProvider).snapshot.overlay) {
         await toggle(true);
+      }
     }
     await refresh();
   }
@@ -625,9 +626,10 @@ class _HomeBubbleControlState extends ConsumerState<_HomeBubbleControl>
       await refresh();
       await controller.refresh();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Check display over other apps permission.')));
+      }
     }
   }
 

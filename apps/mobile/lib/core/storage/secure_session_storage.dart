@@ -46,6 +46,10 @@ class SecureSessionStorage {
 
   final FlutterSecureStorage _storage;
   static const _sessionKey = 'svaram_session_v1';
+  StoredSession? _cachedSession;
+  bool _sessionLoaded = false;
+  Future<StoredSession?>? _sessionRead;
+  int _sessionRevision = 0;
 
   Future<void> saveValue(String key, String value) async {
     await _storage.write(key: key, value: value);
@@ -62,27 +66,55 @@ class SecureSessionStorage {
   Future<void> writeValue(String key, String value) => saveValue(key, value);
 
   Future<void> saveSession(StoredSession session) async {
+    final revision = ++_sessionRevision;
+    _sessionRead = null;
+    _sessionLoaded = false;
     await _storage.write(
       key: _sessionKey,
       value: jsonEncode(session.toJson()),
     );
+    if (revision == _sessionRevision) {
+      _cachedSession = session;
+      _sessionLoaded = true;
+    }
   }
 
-  Future<StoredSession?> readSession() async {
+  Future<StoredSession?> readSession() {
+    if (_sessionLoaded) return Future.value(_cachedSession);
+    return _sessionRead ??= _readSession(_sessionRevision);
+  }
+
+  Future<StoredSession?> _readSession(int revision) async {
     try {
       final raw = await _storage.read(key: _sessionKey);
-      if (raw == null || raw.isEmpty) return null;
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      return StoredSession.fromJson(decoded);
+      final session = raw == null || raw.isEmpty
+          ? null
+          : StoredSession.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      if (revision == _sessionRevision) {
+        _cachedSession = session;
+        _sessionLoaded = true;
+      }
+      return revision == _sessionRevision ? session : _cachedSession;
     } on FormatException {
-      await clearSession();
+      if (revision == _sessionRevision) await clearSession();
       return null;
     } catch (_) {
       return null;
+    } finally {
+      if (revision == _sessionRevision) _sessionRead = null;
     }
   }
 
   Future<void> clearSession() async {
-    await _storage.delete(key: _sessionKey);
+    ++_sessionRevision;
+    _sessionRead = null;
+    _cachedSession = null;
+    _sessionLoaded = true;
+    try {
+      await _storage.delete(key: _sessionKey);
+    } catch (_) {
+      _sessionLoaded = false;
+      rethrow;
+    }
   }
 }

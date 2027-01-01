@@ -611,7 +611,9 @@ class OutputScriptFormatter {
     // A saved Hindi preference should never rewrite another selected language.
     if (table.code == 'hi' &&
         config.recognitionMode == 'auto' &&
-        config.preferredLanguageHints.contains('mr')) return false;
+        config.preferredLanguageHints.contains('mr')) {
+      return false;
+    }
     if (table.code == 'hi' &&
         config.requestLanguage != null &&
         config.requestLanguage != 'hi' &&
@@ -839,10 +841,4 @@ class OutputScriptFormatter {
     return out.toString();
   }
 
-  static String _capitalizeSentences(String input) {
-    return input.replaceAllMapped(
-      RegExp(r'(^\s*|[.!?]\s+)([a-z])'),
-      (match) => '${match.group(1)}${match.group(2)!.toUpperCase()}',
-    );
-  }
 }

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import type {
   AnyDatabaseClient,
   DatabaseClient,
@@ -44,27 +44,26 @@ export async function pruneFreeTierTranscripts(
   userId: string,
   keepCount = FREE_TRANSCRIPT_HISTORY_LIMIT,
 ): Promise<number> {
-  const rows = await db
-    .select({ id: transcripts.id })
-    .from(transcripts)
-    .where(eq(transcripts.userId, userId))
-    .orderBy(desc(transcripts.createdAt), desc(transcripts.id));
-
-  if (rows.length <= keepCount) {
-    return 0;
+  if (!Number.isInteger(keepCount) || keepCount < 0) {
+    throw new RangeError("keepCount must be a nonnegative integer");
   }
-
-  const idsToDelete = rows.slice(keepCount).map((row) => row.id);
-  await db
-    .delete(transcripts)
-    .where(
-      and(
-        eq(transcripts.userId, userId),
-        inArray(transcripts.id, idsToDelete),
-      ),
-    );
-
-  return idsToDelete.length;
+  // Prune and count inside Postgres; do not transfer the user's entire history
+  // or build a potentially enormous list of query parameters in JavaScript.
+  const result = await db.execute(sql`
+    with deleted as (
+      delete from ${transcripts}
+      where ${transcripts.userId} = ${userId}
+        and ${transcripts.id} in (
+          select ${transcripts.id} from ${transcripts}
+          where ${transcripts.userId} = ${userId}
+          order by ${transcripts.createdAt} desc, ${transcripts.id} desc
+          offset ${keepCount}
+        )
+      returning 1
+    )
+    select count(*)::int as count from deleted
+  `);
+  return Number(result.rows[0]?.count ?? 0);
 }
 
 const FREE_MAX_RECORDING_SECONDS = 120; // Free tier max 2 minutes per recording

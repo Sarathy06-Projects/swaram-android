@@ -224,7 +224,7 @@ object NativeTranscriptionClient {
                     errorMessage = if (code == "NO_SPEECH") "No speech recognized. Please try again."
                         else "Could not read the speech recognition response.")
             }
-            val returnedHints = firstAlt?.optJSONArray("languages_hinted")
+            val returnedHints = firstAlt.optJSONArray("languages_hinted")
             if (sessionConfig.requestLanguage == null && returnedHints != null) {
                 val expected = sessionConfig.recognitionLanguages.map { it.lowercase() }.toSet()
                 val echoed = (0 until returnedHints.length()).map {
@@ -239,7 +239,7 @@ object NativeTranscriptionClient {
             }
             var detectedLanguages = extractLanguages(firstChannel, firstAlt)
             val detectedLang = detectedLanguages.firstOrNull()
-            val confidence = firstAlt?.optDouble("confidence")?.takeIf { it.isFinite() && it in 0.0..1.0 }
+            val confidence = firstAlt.optDouble("confidence").takeIf { it.isFinite() && it in 0.0..1.0 }
             val transformStart = System.nanoTime()
             // 3. Apply deterministic Output Script formatting (Native / Romanized)
             val (formattedTranscript, recognized) = MixedSpeech.prepare(

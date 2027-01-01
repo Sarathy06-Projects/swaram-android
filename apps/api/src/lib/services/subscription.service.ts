@@ -122,7 +122,19 @@ export async function verifyAndSyncSubscription(
 
 // Reconcile on use, including renewals during which the app was closed.
 // A callback from the device alone cannot report a refund or payment hold.
-export async function refreshPlayEntitlements(userId: string) {
+const pendingRefreshes = new Map<string, Promise<void>>();
+
+export function refreshPlayEntitlements(userId: string): Promise<void> {
+  const pending = pendingRefreshes.get(userId);
+  if (pending) return pending;
+  const refresh = refreshPlayEntitlementsOnce(userId).finally(() => {
+    pendingRefreshes.delete(userId);
+  });
+  pendingRefreshes.set(userId, refresh);
+  return refresh;
+}
+
+async function refreshPlayEntitlementsOnce(userId: string) {
   const now = Date.now();
   const candidates = await getDb().select({
     productId: subscriptions.productId,

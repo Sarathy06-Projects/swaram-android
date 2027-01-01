@@ -101,8 +101,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       if (auth.isAuthenticated && !publicPaths.contains(path)) {
         final required = await bridge.requiresPermissionSetup();
-        if (required && path != '/setup-permissions')
+        if (required && path != '/setup-permissions') {
           return '/setup-permissions';
+        }
         if (!required && path == '/setup-permissions') return '/home';
       }
       return null;

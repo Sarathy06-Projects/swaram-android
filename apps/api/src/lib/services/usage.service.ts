@@ -109,12 +109,21 @@ export function getCalendarMonthBounds(now = new Date()): {
   return { periodStart, periodEnd };
 }
 
-let defaultProductsEnsured = false;
+const productSeeds = new WeakMap<AnyDb, Promise<void>>();
 
 export async function ensureDefaultProducts(db: AnyDb): Promise<void> {
-  if (defaultProductsEnsured) {
-    return;
-  }
+  // A transaction can roll back. Never mark a seed inside it as globally committed.
+  const existing = productSeeds.get(db);
+  if (existing) return existing;
+  const pending = seedDefaultProducts(db).catch((error: unknown) => {
+    productSeeds.delete(db);
+    throw error;
+  });
+  productSeeds.set(db, pending);
+  return pending;
+}
+
+async function seedDefaultProducts(db: AnyDb): Promise<void> {
   const config = getPlanConfig();
   await db
     .insert(subscriptionProducts)
@@ -142,7 +151,6 @@ export async function ensureDefaultProducts(db: AnyDb): Promise<void> {
       }] : []),
     ])
     .onConflictDoNothing({ target: subscriptionProducts.productId });
-  defaultProductsEnsured = true;
 }
 
 // Anchor each monthly allowance to the original purchase day in UTC.
@@ -311,16 +319,21 @@ export async function getUsageSummary(
     getOrCreateCurrentUsagePeriod(db, userId),
     db
       .select({
-        createdAt: usageLedger.createdAt,
-        secondsCharged: usageLedger.secondsCharged,
+        // At most seven rows cross the database boundary, regardless of activity.
+        createdAt: sql<string>`date_trunc('day', ${usageLedger.createdAt} at time zone 'UTC')`.mapWith(
+          (value: string) => new Date(`${value.replace(' ', 'T')}Z`),
+        ),
+        secondsCharged: sql<number>`sum(greatest(${usageLedger.secondsCharged}, 0))::int`,
       })
       .from(usageLedger)
       .where(
         and(
           eq(usageLedger.userId, userId),
           gte(usageLedger.createdAt, mondayStart),
+          lt(usageLedger.createdAt, new Date(mondayStart.getTime() + 7 * 86_400_000)),
         ),
-      ),
+      )
+      .groupBy(sql`date_trunc('day', ${usageLedger.createdAt} at time zone 'UTC')`),
   ]);
 
   const remainingSeconds = Math.max(0, period.allocatedSeconds - period.consumedSeconds);

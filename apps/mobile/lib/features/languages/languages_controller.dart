@@ -51,7 +51,7 @@ class LanguagePreferencesState {
               findSpeechLanguage(preferredLanguage)
                       ?.supportsNova3MultilingualHint ==
                   true)
-            preferredLanguage!,
+            preferredLanguage,
           ...preferredLanguageHints.where((c) =>
               findSpeechLanguage(c)?.supportsNova3MultilingualHint == true),
         }.toList(growable: false),

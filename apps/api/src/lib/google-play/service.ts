@@ -37,6 +37,20 @@ interface PlaySubscriptionV2Response {
 }
 
 const ANDROID_PUBLISHER_SCOPE = "https://www.googleapis.com/auth/androidpublisher";
+let cachedAuth: { raw: string; auth: GoogleAuth } | undefined;
+
+function getPlayAuth(raw: string): GoogleAuth {
+  if (!cachedAuth || cachedAuth.raw !== raw) {
+    cachedAuth = {
+      raw,
+      auth: new GoogleAuth({
+        credentials: parseServiceAccountCredentials(raw),
+        scopes: [ANDROID_PUBLISHER_SCOPE],
+      }),
+    };
+  }
+  return cachedAuth.auth;
+}
 
 function parseServiceAccountCredentials(raw: string): Record<string, unknown> {
   try {
@@ -79,12 +93,7 @@ export async function verifyGooglePlaySubscription(options: {
 }): Promise<VerifiedPlaySubscription> {
   const packageName = requireEnv("GOOGLE_PLAY_PACKAGE_NAME");
   const rawCredentials = requireEnv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON");
-  const credentials = parseServiceAccountCredentials(rawCredentials);
-
-  const auth = new GoogleAuth({
-    credentials,
-    scopes: [ANDROID_PUBLISHER_SCOPE],
-  });
+  const auth = getPlayAuth(rawCredentials);
 
   const client = await auth.getClient();
   const accessTokenResult = await client.getAccessToken();

@@ -79,6 +79,7 @@ class SvaramRecordingService : Service() {
     private var focusRequest: AudioFocusRequest? = null
     private var maxDurationSeconds: Int = 120
     private var isTranscribingNative = false
+    private var isFinalizingRecording = false
     // Main-thread generation invalidates late callbacks on cancel, replacement or destroy.
     private var generation = 0L
     private var activeSessionConfig = SpeechConfigSnapshot()
@@ -148,7 +149,7 @@ class SvaramRecordingService : Service() {
     }
 
     private fun handleStart(source: String) {
-        if (isTranscribingNative) {
+        if (isTranscribingNative || isFinalizingRecording) {
             RecordingEventBus.emit(
                 "processing",
                 mapOf("durationMs" to 0L, "source" to activeSource),
@@ -234,7 +235,8 @@ class SvaramRecordingService : Service() {
             onError = { errorCode ->
                 mainHandler.post {
                     if (generation != captureGeneration) return@post
-                    recorder.cancel()
+                    generation++
+                    releaseRecorderAsync()
                     SvaramAccessibilityService.onRecordingCancelled()
                     abandonAudioFocus()
                     emitError(
@@ -273,6 +275,7 @@ class SvaramRecordingService : Service() {
     }
 
     private fun handlePause() {
+        if (isFinalizingRecording) return
         if (recorder.pause()) {
             val elapsed = recorder.currentDurationMs()
             updateNotification(isPaused = true, statusText = "Dictation paused · Tap Resume or Stop")
@@ -283,6 +286,7 @@ class SvaramRecordingService : Service() {
     }
 
     private fun handleResume() {
+        if (isFinalizingRecording) return
         if (recorder.resume()) {
             val elapsed = recorder.currentDurationMs()
             updateNotification(isPaused = false, statusText = getString(R.string.recording_notification_text))
@@ -297,7 +301,9 @@ class SvaramRecordingService : Service() {
         hasRunningSession = false
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
-        recorder.cancel()
+        // Finalization owns the recorder until its worker returns. Its stale
+        // callback deletes the file after cancellation or service destruction.
+        releaseRecorderAsync()
         isTranscribingNative = false
         SvaramAccessibilityService.onRecordingCancelled()
         RecordingEventBus.emit("cancelled")
@@ -310,15 +316,46 @@ class SvaramRecordingService : Service() {
     private fun handleStop() {
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
-        if (isTranscribingNative) return
-        val result = try { recorder.stop() } catch (_: Exception) {
-            recorder.cancel()
-            SvaramAccessibilityService.onRecordingCancelled()
-            emitError(activeSource, "AUDIO_FINALIZE_FAILED", "Recording could not be saved safely.")
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return
+        if (isTranscribingNative || isFinalizingRecording) return
+        isFinalizingRecording = true
+        val stopGeneration = generation
+        val elapsed = recorder.currentDurationMs()
+        updateNotification(isPaused = false, statusText = "Preparing your recording...")
+        RecordingEventBus.emit("processing", mapOf("durationMs" to elapsed))
+        notifyListeners(ServiceStatus(phase = Phase.PROCESSING, source = activeSource, durationMs = elapsed))
+        updateOverlayIfActive(Phase.PROCESSING, elapsed)
+
+        // stop() drains the capture thread and performs WAV DSP/file IO. It can
+        // take hundreds of milliseconds and must never run on the UI thread.
+        workerExecutor.execute {
+            val stopped = runCatching { recorder.stop() }
+            if (stopped.isFailure) recorder.cancel()
+            mainHandler.post {
+                isFinalizingRecording = false
+                if (stopGeneration != generation) {
+                    stopped.getOrNull()?.let { java.io.File(it.filePath).delete() }
+                    return@post
+                }
+                if (stopped.isFailure) {
+                    hasRunningSession = false
+                    SvaramAccessibilityService.onRecordingCancelled()
+                    emitError(activeSource, "AUDIO_FINALIZE_FAILED", "Recording could not be saved safely.")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                } else {
+                    handleFinalizedRecording(stopped.getOrNull())
+                }
+            }
         }
+    }
+
+    private fun releaseRecorderAsync() {
+        if (isFinalizingRecording) return
+        isFinalizingRecording = true
+        workerExecutor.execute { recorder.cancel() }
+    }
+
+    private fun handleFinalizedRecording(result: WavAudioRecorder.RecordingResult?) {
         if (result == null) {
             hasRunningSession = false
             SvaramAccessibilityService.onRecordingCancelled()
@@ -532,8 +569,8 @@ class SvaramRecordingService : Service() {
         hasRunningSession = false
         mainHandler.removeCallbacks(durationTicker)
         abandonAudioFocus()
-        if (recorder.active()) {
-            recorder.cancel()
+        if (!isFinalizingRecording && recorder.active()) {
+            releaseRecorderAsync()
         }
         workerExecutor.shutdown()
         super.onDestroy()

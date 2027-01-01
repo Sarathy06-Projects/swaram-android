@@ -51,3 +51,7 @@ apps/mobile/android/compile-result.txt
 apps/mobile/android/drag-build.txt
 apps/mobile/android/drag-compile.log
 media/frame*.jpg
+
+# Private load-test credentials and machine-specific performance output
+private-tokens*.json
+performance-results/

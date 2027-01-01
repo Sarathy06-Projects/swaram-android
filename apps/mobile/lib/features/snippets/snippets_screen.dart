@@ -195,9 +195,10 @@ class _NoteCard extends ConsumerWidget {
             tooltip: 'Copy snippet',
             onTap: () async {
               await Clipboard.setData(ClipboardData(text: snippet.body));
-              if (context.mounted)
+              if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Snippet copied')));
+              }
             }),
       ]),
       const SizedBox(height: 6),

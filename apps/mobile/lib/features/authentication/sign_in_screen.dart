@@ -50,8 +50,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     try {
       ref.invalidate(usageSummaryProvider);
       ref.invalidate(transcriptHistoryProvider);
-      await ref.read(languagePreferencesProvider.notifier).loadFromServer();
-      await ref.read(permissionControllerProvider.notifier).refresh();
+      await Future.wait([
+        ref.read(languagePreferencesProvider.notifier).loadFromServer(),
+        ref.read(permissionControllerProvider.notifier).refresh(),
+      ]);
       if (!mounted) return;
       final perms = ref.read(permissionControllerProvider).snapshot;
       context.go(perms.isReadyForDictation ? '/home' : '/permissions');

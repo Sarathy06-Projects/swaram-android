@@ -276,8 +276,9 @@ class _TranscriptionResultScreenState
                             ),
                             Text(
                               () {
-                                if (preview)
+                                if (preview) {
                                   return 'Charged: ${state.chargedSeconds}s';
+                                }
                                 final langDisplay =
                                     state.detectedLanguages.length > 1
                                         ? state.detectedLanguages

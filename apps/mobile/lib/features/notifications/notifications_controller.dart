@@ -298,8 +298,10 @@ class NotificationsController extends StateNotifier<NotificationsState> {
 
 final notificationsControllerProvider =
     StateNotifierProvider<NotificationsController, NotificationsState>((ref) {
-  ref.watch(authControllerProvider);
-  ref.watch(permissionControllerProvider);
+  ref.watch(authControllerProvider
+      .select((state) => (state.status, state.session?.userId)));
+  ref.watch(permissionControllerProvider
+      .select((state) => state.snapshot.isReadyForDictation));
   return NotificationsController(
     ref,
     ref.watch(apiClientProvider),

@@ -15,21 +15,23 @@ export async function GET(request: Request) {
     const auth = await requireAuth(request);
     const db = getDb();
 
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(eq(users.id, auth.userId))
-      .limit(1);
+    const [[user], [preferences]] = await Promise.all([
+      db
+        .select()
+        .from(users)
+        .where(eq(users.id, auth.userId))
+        .limit(1),
+
+      db
+        .select()
+        .from(userPreferences)
+        .where(eq(userPreferences.userId, auth.userId))
+        .limit(1),
+    ]);
 
     if (!user) {
       throw new NotFoundError("User not found", "USER_NOT_FOUND");
     }
-
-    const [preferences] = await db
-      .select()
-      .from(userPreferences)
-      .where(eq(userPreferences.userId, user.id))
-      .limit(1);
 
     return NextResponse.json({
       user: {

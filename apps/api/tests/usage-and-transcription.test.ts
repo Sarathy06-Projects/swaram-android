@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   buildWeeklyActivitySeries,
   calculateChargeableSeconds,
@@ -242,34 +243,24 @@ describe("usage calculation and transcription completion", () => {
   });
 
   it("prunes transcripts beyond last 5 for Free accounts", async () => {
-    let deleteCalled = false;
-    const fakeRows = [
-      { id: "tr-7" },
-      { id: "tr-6" },
-      { id: "tr-5" },
-      { id: "tr-4" },
-      { id: "tr-3" },
-      { id: "tr-2" },
-      { id: "tr-1" },
-    ];
+    const execute = vi.fn().mockResolvedValue({ rows: [{ count: 2 }] });
     const fakeDb = {
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            orderBy: async () => fakeRows,
-          }),
-        }),
-      }),
-      delete: () => ({
-        where: async () => {
-          deleteCalled = true;
-        },
-      }),
+      execute,
     } as never;
 
     const removed = await pruneFreeTierTranscripts(fakeDb, "user-free", 5);
-    expect(deleteCalled).toBe(true);
+    expect(execute).toHaveBeenCalledTimes(1);
+    const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(query.params).toEqual(["user-free", "user-free", 5]);
+    expect(query.sql).toContain('order by "transcripts"."created_at" desc, "transcripts"."id" desc');
+    expect(query.sql).toContain('select count(*)::int as count from deleted');
     expect(removed).toBe(2);
+  });
+
+  it("rejects invalid history retention before issuing SQL", async () => {
+    const execute = vi.fn();
+    await expect(pruneFreeTierTranscripts({ execute } as never, "user", -1)).rejects.toThrow(RangeError);
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("computes Mon-Sun weekly dictation activity series and totals", () => {

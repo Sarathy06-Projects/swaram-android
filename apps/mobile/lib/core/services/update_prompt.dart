@@ -12,7 +12,9 @@ class UpdatePrompt {
     try {
       final info = await InAppUpdate.checkForUpdate();
       if (!context.mounted ||
-          info.updateAvailability != UpdateAvailability.updateAvailable) return;
+          info.updateAvailability != UpdateAvailability.updateAvailable) {
+        return;
+      }
       final update = await showModalBottomSheet<bool>(
         context: context,
         showDragHandle: true,

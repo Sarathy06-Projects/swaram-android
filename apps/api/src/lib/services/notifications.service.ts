@@ -4,7 +4,7 @@ import {
   transcripts,
   userNotifications,
 } from "@/lib/database/schema";
-import { getUsageSummary } from "./usage.service";
+import { getOrCreateCurrentUsagePeriod } from "./usage.service";
 
 export interface SerializedNotification {
   id: string;
@@ -24,14 +24,21 @@ export async function syncAndListNotifications(
   notifications: SerializedNotification[];
   unreadCount: number;
 }> {
-  const [usage, latestTranscripts] = await Promise.all([
-    getUsageSummary(db, userId),
+  const [{ period, entitlement }, latestTranscripts] = await Promise.all([
+    getOrCreateCurrentUsagePeriod(db, userId),
     db
       .select({ id: transcripts.id })
       .from(transcripts)
       .where(eq(transcripts.userId, userId))
       .limit(1),
   ]);
+  const remainingSeconds = Math.max(0, period.allocatedSeconds - period.consumedSeconds);
+  const usage = {
+    ...entitlement,
+    remainingSeconds,
+    remainingMinutes: Math.floor(remainingSeconds / 60),
+    monthlyAllowanceMinutes: entitlement.monthlyMinutes,
+  };
 
   const now = new Date();
   const monthKey = now.toISOString().slice(0, 7);

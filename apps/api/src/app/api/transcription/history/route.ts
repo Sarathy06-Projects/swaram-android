@@ -37,10 +37,10 @@ export async function GET(request: Request) {
       : Math.min(limit, FREE_TRANSCRIPT_HISTORY_LIMIT);
     const offset = (page - 1) * effectiveLimit;
 
-    const rows =
+    const [rows, [countRow]] = await Promise.all([
       !isPro && offset >= FREE_TRANSCRIPT_HISTORY_LIMIT
         ? []
-        : await db
+        : db
             .select({
               id: transcripts.id,
               jobId: transcripts.jobId,
@@ -56,12 +56,13 @@ export async function GET(request: Request) {
             .where(eq(transcripts.userId, auth.userId))
             .orderBy(desc(transcripts.createdAt), desc(transcripts.id))
             .limit(effectiveLimit)
-            .offset(offset);
+            .offset(offset),
 
-    const [countRow] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(transcripts)
-      .where(eq(transcripts.userId, auth.userId));
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(transcripts)
+        .where(eq(transcripts.userId, auth.userId)),
+    ]);
 
     const total = isPro
       ? (countRow?.count ?? 0)
